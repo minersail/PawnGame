@@ -247,6 +247,7 @@ const threatSquares = e => threatOffsets(e.type).map(([lx, lz]) =>
   [e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]]);
 const STUN_BAKE = i => [30 + 3 * i, 0, 60];   // stun orbs bake on their own, away from everything
 const ARROW_REST = (k, reflected) => [30 + 2 * k, 0, reflected ? 90 : 80];   // arrows, each look on its own
+const HALO_REST = i => [40 + 3 * i, 0, 140];   // soft halos, one per piece (-1: the player), baked away from everything
 const KILLS_MAX = Math.max(...LEVELS.map(L => L.goal.kills));
 const GOAL_REST = [0, 0, 110], COUNTER_REST = n => [6 + 3 * n, 0, 120];        // the goal and its kill counters
 const STUN_Y = 1.78;                          // orbs circle this high, just above an enemy's head
@@ -364,6 +365,13 @@ function bakeWorld() {
   ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
   ART.sculptFireRing(S, [GOAL_REST[0], GOAL_REST[2]], 'fire', SQ); S.bake();
   for (let n = 1; n <= KILLS_MAX; n++) { ART.sculptKillCounter(tagged(S, `count${n}`), n, COUNTER_REST(n)); S.bake(); }
+  // Soft halos (Jordan's outline pick D): a translucent card the shape of each piece's silhouette, facing the camera
+  // behind it, and a ring under its base, so the board round each piece reads a step darker. Moved, never turned.
+  ART.sculptHalo(S, ART.pawnSil, ART.PAWN_H, HALO_REST(-1), 'halo'); S.bake();
+  for (let i = 0; i < ENEMIES; i++) {
+    const brute = POOL[i] === 'brute';
+    ART.sculptHalo(S, brute ? ART.bruteSil : ART.pawnSil, brute ? ART.BRUTE_H : ART.PAWN_H, HALO_REST(i), `e${i}halo`); S.bake();
+  }
   for (let i = 0; i < ENEMIES; i++) rig.part(`e${i}cut`);
   rig.part('pawncut');   // the player's top half, when the last hit point goes   // the half a sword hit slices off, filled in on a hit
 
@@ -1505,6 +1513,8 @@ function start() {
         rig.child('sword', 'pawn', p.swordA, HAND, p.grip);
         rig.child('shield', 'pawn', p.shieldA, SHIELD_BAKE, p.shieldAt);
       }
+      if (state.dead || params.get('halo') === '0') rig.set('halo', ...HIDDEN);
+      else rig.set('halo', I3, HALO_REST(-1), [p.x, p.y, p.z]);
       const sh = 1 - 0.45 * Math.min(1, p.y / 0.8);
       rig.set('shadow', [sh, 0, 0, 0, 1, 0, 0, 0, sh], [0, 0, 0], [p.x, 0, p.z]);
       for (const e of enemies) {
@@ -1533,11 +1543,12 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks, `e${e.i}halo`, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
           const d = dyingPoses(e.cut, p.now - e.t0, EREST(e.i), false);
+          rig.set(`e${e.i}halo`, ...HIDDEN);
           rig.set(body, d.baseA, d.rest, d.basePos);
           rig.set(cut, d.topA, d.hinge, d.topP);
           rig.child(sword, body, I3, swordAt, swordAt); strings();
@@ -1546,6 +1557,8 @@ function start() {
         }
         const ep = enemyPose(e, p.now);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
+        if (params.get('halo') === '0') rig.set(`e${e.i}halo`, ...HIDDEN);
+        else rig.set(`e${e.i}halo`, I3, HALO_REST(e.i), [ep.x, ep.y, ep.z]);
         if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);

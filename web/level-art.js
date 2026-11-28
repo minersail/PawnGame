@@ -356,3 +356,43 @@ export function sculptKillCounter(S, n, [x, y, z], { yaw = 20 * Math.PI / 180, p
   SKULL.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') tile(c, r); }));
   [...digits].forEach((d, k) => GLYPH[d].forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') tile(6 + k * 4 + c, r); })));
 }
+
+// ---------- soft halo (the "tinted outline") ----------
+
+// A soft dark halo round a piece, as seen from the fixed camera: the board just round the piece's silhouette reads
+// a step darker, with no hard line. It is a translucent card the shape of the piece's silhouette, padded by `pad`,
+// standing behind the piece and facing the camera (so the piece covers all but its rim), plus a translucent ground
+// ring under the base. Bake it as its own part per piece and move it with the piece's position only: it must not
+// turn with the piece, since it always faces the camera. `sil(y)` gives the piece's half-width at height y (0 = base),
+// for y in [0, H]. Camera: yaw / pitch of the fixed view (game.js CAM).
+export function sculptHalo(S, sil, H, [x, y0, z], tag, { yaw = 20 * Math.PI / 180, pitch = 35 * Math.PI / 180,
+  pad = 0.09, back = 0.45, mat = { r: [21, 21], a: 0.55 }, res = 0.05 } = {}) {
+  const toCam = [Math.sin(yaw), 0, Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const drop = back * Math.tan(pitch);               // pushing the card back moves it up the screen; lower it to match
+  const c = [x - toCam[0] * back, y0 - drop, z - toCam[2] * back];
+  const N = 40, pts = [];
+  for (let k = 0; k <= N; k++) { const y = H * k / N; pts.push([sil(y) + pad, y]); }
+  pts.push([pad * 0.6, H + pad], [-pad * 0.6, H + pad]);
+  for (let k = N; k >= 0; k--) { const y = H * k / N; pts.push([-(sil(y) + pad), y]); }
+  S.extrude([pts], c, 0.01, mat, { res, tag, ax: [right, [0, 1, 0], toCam] });
+  S.lathe([x, y0 + 0.003, z], 0.004, [sil(0) + pad * 1.4, sil(0) + pad * 1.4], mat, { res, tag });   // ground ring
+}
+// Silhouette half-width of the regular pawn (game.js sculptPawn, PK = 0.5) and of the brute, for sculptHalo
+export const pawnSil = (y, PK = 0.5) => {
+  const H = 1.9 * PK, prof = t => PK * (t < 0.12 ? 0.95 : t < 0.2 ? 0.95 - (t - 0.12) * 2.5
+    : t < 0.3 ? 0.75 - (t - 0.2) * 1.2 : 0.63 - Math.pow((t - 0.3) / 0.7, 0.6) * 0.35);
+  let w = y <= H ? prof(y / H) : 0;
+  if (Math.abs(y - (1.85 + 0.08) * PK) < 0.08 * PK) w = Math.max(w, 0.52 * PK);
+  const dy = y - 2.55 * PK, R = 0.55 * PK;
+  if (Math.abs(dy) < R) w = Math.max(w, Math.sqrt(R * R - dy * dy));
+  return w;
+};
+export const PAWN_H = 3.1 * 0.5;
+export const bruteSil = y => {
+  const H = 1.85 * BK; let w = y <= H ? bruteProfile(y / H) : 0;
+  if (Math.abs(y - 1.88 * BK) < 0.1 * BK) w = Math.max(w, 0.62 * BK);
+  const dy = (y - 2.45 * BK) / (0.54 * BK);
+  if (Math.abs(dy) < 1) w = Math.max(w, 0.6 * BK * Math.sqrt(1 - dy * dy));
+  return w;
+};
+export const BRUTE_H = 2.99 * BK;
