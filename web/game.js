@@ -9,7 +9,7 @@ const K = KIT;
 const params = new URLSearchParams(location.search);
 // hop.js palette (0 bg, 1-5 ivory, 6-8 dark squares, 9-11 light squares) plus 12-16 ebony for the enemy pawns
 const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
-  0x1c2230, 0x2a3448, 0x3a4862, 0x4d5d7c, 0x6a7da0, 0x8a9cc0,
+  0x4a3b30, 0x56463a, 0x625244, 0x7a6651, 0x86725c, 0x927e67,   // 6–8 walnut and 9–11 maple squares (value-compressed, 2026-11-28)
   0x120d0e, 0x241a1a, 0x3b2c29, 0x5a4540, 0x7e655b,
   0x6e2622, 0xa8443a,     // 17–18: danger-square marks
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
@@ -1604,6 +1604,9 @@ function start() {
   // ?level=N opens that level (its intro card first, unless ?intro=0); otherwise the level select
   if (LEVEL_PARAM) { loadLevel(levelIndex); if (params.get('intro') === '0') state.hold = null; }
   else openMenu();
+  // A warm desk lamp overhead that follows the camera target (the art thread's contrast pass); ?lamp=0 turns it off
+  const lamp = { id: 'lamp', at: [0, 6, 0], normal: [0, -1, 0], shape: 'disk', size: [0.8, 0.8], color: '#ffd9a0', intensity: 6, radius: 9, shadows: false, visible: false };
+  if (params.get('lamp') !== '0') world.areaLights = [lamp];
   const perf = PERF ? createPerf() : null;
   let last = performance.now(), prev = null;
   function frame(ms) {
@@ -1636,6 +1639,7 @@ function start() {
     world.anim.update(dt, now);
     const tRender = performance.now();
     const { width, height } = artSize();
+    lamp.at[0] = state.target[0]; lamp.at[2] = state.target[2];   // the desk lamp follows the camera
     renderer.render(world, {
       width, height, time: now, instances: board, changedRows: changedRows(),
       // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view

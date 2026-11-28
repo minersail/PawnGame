@@ -187,6 +187,7 @@ cd web && python3 -m http.server 8080   # open http://localhost:8080
 | `?level=3&intro=0` | Opens level 3 directly, without its intro card. |
 | `?range=4&draw=0.6&arest=1.4&aspeed=2` | Archer range in squares, bow draw and rest in seconds, arrow speed in squares a second. |
 | `?hp=3&invuln=1` | Sets the player's hit points and the invulnerable time after a hit. |
+| `?lamp=0` | Turns off the warm desk lamp that follows the camera. |
 | `?perf=1` | Shows a frame-time readout: fps, and milliseconds per frame for game logic, posing, the render call (including the depth sort) and everything else (GPU and browser). |
 | `?bones=0` | Poses pieces on the CPU instead of with GPU bones (`K.bones`). |
 | `?sort=full` | Sorts every splat each frame instead of merging the moving splats into the cached board and arena order. |
@@ -204,6 +205,7 @@ cd web && python3 -m http.server 8080   # open http://localhost:8080
 - **GPU bones.** Every piece splat is tagged with its part's bone (`K.bones.tag`), so the shader poses it. The CPU no longer rewrites and re-uploads piece splats each frame.
 - **Cached sort.** The camera never rotates, so the depth order of the board and arena instances only changes when a row changes. The renderer patch in `web/ink/src/webgl/view.mjs` keeps that order and merges in the counting-sorted world splats each frame.
 - **Hidden parts.** Parts posed with the hidden pose are left out of the sort and the draw (`world.sortSkip`).
+- **Desk lamp.** A warm area light (`world.areaLights`) follows the camera target. The renderer re-lights every world splat on the CPU each frame for it; a patch in `web/ink/src/webgl/light-emitters.mjs` adds a fast path for still and GPU-skinned splats (about 100 ms down to about 8 ms a frame in the cloud).
 - **Measured.** In the cloud on SwiftShader, the JavaScript per frame went from about 6.8 ms to about 5.3 ms. Almost all of the frame there is the software GPU.
 
 ## Offline scenes

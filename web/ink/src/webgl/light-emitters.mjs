@@ -576,14 +576,34 @@ uniform vec3 u_fogMin,u_fogExtent,u_fogSize;uniform int u_fogSlice;out vec4 colo
     const rows = normalRows?.length === world.count * 8 ? normalRows : new Float32Array(world.count * 8);
     if (!reuse) {
       const sample = K.splatFrames.create(world, time, K.M);
+      // PawnGame patch: a fast path for still splats (kind 0) and single-bone GPU-skinned ones (kind 12), which are
+      // nearly all of them; the general sampler is far too slow to run over every splat each frame
+      const D = world.data, N = world.renderMetadata?.normals, B = world.anim?.bones, skip = world.sortSkip;
       for (let i = 0; i < world.count; i++) {
-        const q = i * 8,
-          o = i * 16,
+        const q = i * 8, o = i * 16, kind = Math.round(D[o + 11]);
+        if (N && (kind === 0 || (kind === 12 && B))) {
+          let x = D[o], y = D[o + 1], z = D[o + 2], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2];
+          if (kind === 12) {
+            const b = D[o + 12] * 12;
+            const px = B[b] * x + B[b + 1] * y + B[b + 2] * z + B[b + 9], py = B[b + 3] * x + B[b + 4] * y + B[b + 5] * z + B[b + 10];
+            z = B[b + 6] * x + B[b + 7] * y + B[b + 8] * z + B[b + 11]; x = px; y = py;
+            const mx = B[b] * nx + B[b + 1] * ny + B[b + 2] * nz, my = B[b + 3] * nx + B[b + 4] * ny + B[b + 5] * nz;
+            nz = B[b + 6] * nx + B[b + 7] * ny + B[b + 8] * nz; nx = mx; ny = my;
+            const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+            receiverStatic = false;
+          }
+          rows[q] = x; rows[q + 1] = y; rows[q + 2] = z; rows[q + 3] = skip?.[i] ? 0 : D[o + 3];
+          rows[q + 4] = nx; rows[q + 5] = ny; rows[q + 6] = nz; rows[q + 7] = D[o + 7];
+          continue;
+        }
+        const
           f = sample(i),
           n = f.normal,
           p = f.position();
         if ((Math.round(world.data[o + 11]) & 15) !== 0) receiverStatic = false;
-        rows.set([...p, world.data[o + 3], ...(n ?? [0, 0, 0]), world.data[o + 7]], q);
+        // PawnGame patch: plain writes instead of a spread array per splat (this loop runs over every splat each frame)
+        rows[q] = p[0]; rows[q + 1] = p[1]; rows[q + 2] = p[2]; rows[q + 3] = world.data[o + 3];
+        rows[q + 4] = n ? n[0] : 0; rows[q + 5] = n ? n[1] : 0; rows[q + 6] = n ? n[2] : 0; rows[q + 7] = world.data[o + 7];
         if (Math.round(world.data[o + 11]) & (32 | 64 | 256) || !n) rows[q + 3] = 0;
       }
     }
