@@ -62,27 +62,76 @@ const CHAIN_AT = 0.9;    // a held key starts the next hop once the landing has 
 const ART_DENSITY = 24;
 const HAND = [0.1, 0.55, -0.32];   // sword grip at rest: in front of the pawn (pawn faces -z), blade straight up
 const BLADE = [0.14, 1.36];      // blade runs from just above the grip to the tip, along the sword's local +y
-// ---------- the level ----------
-// A 12×12 arena framed by a low wall. Squares are [file, rank-row]: x 0..11 left to right (files a–l), z 0..11 far to
-// near (ranks 12..1). Directions are board steps; [0, -1] faces away from the player's starting edge.
-const BOARD = 12;
-const LEVEL = {
-  start: { sq: [5, 11], dir: [0, -1] },          // centre of the near edge, facing in
-  pawns: [                                        // regular pawns: where they drop in and which way they walk
-    { sq: [1, 2], dir: [1, 0] },
-    { sq: [10, 3], dir: [-1, 0] },
-    { sq: [3, 5], dir: [0, 1] },
-    { sq: [8, 1], dir: [0, 1] },
-    { sq: [6, 7], dir: [0, -1] },
-    { sq: [10, 8], dir: [0, -1] },
-    { sq: [1, 9], dir: [1, 0] }
-  ],
-  boss: { sq: [5, 2], dir: [0, 1] }               // the pawn brute drops in here once every pawn is down
-};
-const EMPTY = params.get('empty') === '1';        // tests: an empty board (no pawns drop in, and no boss)
-const ENEMIES = LEVEL.pawns.length + 1;           // pool: one per pawn, and the brute last
-const BOSS = ENEMIES - 1;
-const inBoard = (x, z) => x >= 0 && z >= 0 && x < BOARD && z < BOARD;
+// ---------- levels ----------
+// Levels are data. `grid` is the board as rows of text, '#' a square and anything else none; row 0 is the far edge.
+// Squares are [x, z]: x is the column (files a, b, ...), z the row (ranks count up from the near edge). Directions
+// are board steps; [0, -1] faces the far edge. Each enemy has a type ('pawn', 'archer' or 'brute'), a square and a
+// facing; `still` ones never walk (they only turn to swing or shoot), and `after: n` ones drop in once n enemies are
+// down. The goal square is ringed by fire until `kills` enemies are down; stepping onto it then wins the level.
+const UP = [0, -1], DOWN = [0, 1], LEFT = [-1, 0], RIGHT = [1, 0];
+const LEVELS = [
+  { name: 'First Steps', frame: 'cells',
+    grid: ['#########', '#########', '#########', '###', '###', '###', '###'],   // an L: 7 up, then 6 right
+    start: { sq: [1, 6], dir: UP },
+    enemies: [
+      { type: 'pawn', sq: [0, 4], dir: RIGHT },               // walks across the corridor: easy to flank
+      { type: 'pawn', sq: [4, 1], dir: RIGHT, still: true },  // faces away: come at it from behind
+      { type: 'pawn', sq: [7, 2], dir: LEFT, still: true }    // faces the way you come: take it from the side
+    ],
+    goal: { sq: [8, 1], kills: 2 },
+    intro: ['Swipe toward a square to hop. Swipe sideways on the right half to swing, which also turns you.',
+      'Enemies only see the three squares in front of them.'] },
+  { name: 'Double Step', frame: 'cells',
+    grid: Array(9).fill('#####'),
+    start: { sq: [2, 8], dir: UP },
+    enemies: [0, 1, 2, 3, 4].map(x => ({ type: 'pawn', sq: [x, 4], dir: DOWN, still: true })),   // a wall, shoulder to shoulder
+    goal: { sq: [2, 0], kills: 3 },
+    intro: ['Long swipe toward your facing to dash two squares, even through enemies.',
+      'Dashing costs stamina, and kills refill it.'] },
+  { name: 'Turn the Blade', frame: 'cells',
+    grid: Array.from({ length: 12 }, (_, z) => z === 5 || z === 6 ? '############' : '.....##'),   // a plus, arms 2 wide
+    start: { sq: [5, 5], dir: UP },
+    enemies: [
+      { type: 'archer', sq: [5, 0], dir: DOWN, still: true },    // end of the up arm, aiming down it
+      { type: 'archer', sq: [11, 5], dir: LEFT, still: true },   // end of the right arm, aiming along it
+      { type: 'pawn', sq: [0, 6], dir: RIGHT, after: 2 }         // walks in from the left once both archers are down
+    ],
+    goal: { sq: [5, 11], kills: 3 },
+    intro: ['Swipe sideways on the left half to parry. Parry toward an arrow to send it back twice as fast.',
+      'Parry a sword to stun its owner.'] },
+  { name: 'The Arena', frame: 'chess',
+    grid: Array(12).fill('############'),
+    start: { sq: [5, 11], dir: UP },
+    enemies: [
+      { type: 'pawn', sq: [1, 2], dir: RIGHT },
+      { type: 'pawn', sq: [10, 3], dir: LEFT },
+      { type: 'pawn', sq: [3, 5], dir: DOWN },
+      { type: 'pawn', sq: [8, 1], dir: DOWN },
+      { type: 'pawn', sq: [6, 7], dir: UP },
+      { type: 'pawn', sq: [10, 8], dir: UP },
+      { type: 'pawn', sq: [1, 9], dir: RIGHT },
+      { type: 'brute', sq: [5, 2], dir: DOWN, after: 7 }        // the pawn brute drops in once every pawn is down
+    ],
+    goal: { sq: [6, 0], kills: 8 } }
+];
+for (const L of LEVELS) {
+  L.cells = ART.cellsFrom(L.grid);
+  L.has = new Set(L.cells.map(([x, z]) => x + ',' + z));
+  L.w = Math.max(...L.grid.map(r => r.length)); L.h = L.grid.length;
+}
+const LEVEL_PARAM = num('level', 0);   // ?level=N (from 1) jumps straight to a level; otherwise the level select opens
+let levelIndex = Math.min(LEVELS.length, Math.max(1, LEVEL_PARAM || 1)) - 1;
+let LV = LEVELS[levelIndex];
+const EMPTY = params.get('empty') === '1';        // tests: an empty board (no enemies drop in)
+// The enemy pool: enough of each type for the busiest level; pawns first, then archers, then the brute
+const POOL = ['pawn', 'archer', 'brute'].flatMap(type =>
+  Array(Math.max(...LEVELS.map(L => L.enemies.filter(e => e.type === type).length))).fill(type));
+const ENEMIES = POOL.length;
+const inBoard = (x, z) => LV.has.has(x + ',' + z);
+const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
+const goalLit = () => state.taken < LV.goal.kills;
+// Squares an enemy may walk onto: on the board, and never the goal
+const walkable = (x, z) => inBoard(x, z) && !isGoal(x, z);
 const ENEMY_TURN = 0.4;          // seconds for a pawn to turn round at the edge
 const STUCK_TURN = num('stuck', 2);   // a pawn blocked by another this long turns round
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
@@ -95,6 +144,15 @@ const BRUTE_DAMAGE = num('bdamage', 2);          // PLACEHOLDER: hit points a ha
 const BRUTE_ARC = 2.6;                           // the hammer sweeps ±149° round from the front
 const HAMMER = [0.3, 1.66];                      // contact runs along the handle up through the head
 const HAMMER_R = 0.13;                           // the head's half-size, for contact
+// The archer pawn: a pawn with a bow and no sword. It looks straight ahead only, draws when the player is within
+// ARCHER_RANGE squares in its lane, and looses an arrow that flies until it hits something or leaves the board.
+const ARCHER_RANGE = num('range', 4);            // PLACEHOLDER: squares
+const ARCHER_DRAW = num('draw', 0.6);            // PLACEHOLDER: the bow draw, its tell
+const ARCHER_REST = num('arest', 1.4);           // PLACEHOLDER: seconds between shots
+const ARROW_SPEED = num('aspeed', 2);            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
+const ARROW_Y = 0.62;                            // flight height: the bow's grip
+const ARROWS = 6;                                // arrows in flight at once, at most
+const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer's left hand (the pawn faces -z)
 const ART_MAX = num('artmax', 1024);
 const GPU_BONES = params.get('bones') !== '0';   // pose rigged splats on the graphics card (?bones=0: the old CPU path)
 const PERF = params.get('perf') === '1';         // ?perf=1: a frame-time readout in the corner
@@ -161,12 +219,14 @@ function protoOf(w, keepFn) {
 // The arena round the board, from the art thread: the walnut frame with rank and file inlays (its rails are the walls),
 // the oak tabletop, and the board-game props round it. Baked once as its own world and drawn as one static instance;
 // splats facing down are dropped, since nothing sees them.
-function bakeArena() {
+function bakeArena(L) {
   const B = makeBuilder(31, PALETTE);
   const S = K.sculpt(makeSculpt(B));
-  const mid = (BOARD - 1) * SQ / 2;
-  ART.sculptTable(S, [mid, mid], 20); S.bake();
-  const edges = ART.sculptBoardFrame(S, { n: BOARD, sq: SQ }); S.bake();
+  // a square board keeps level 1's frame; any other shape gets the art thread's frame that follows its outline
+  const edges = L.frame === 'chess' ? ART.sculptBoardFrame(S, { n: L.w, sq: SQ }) : ART.sculptBoardFrameCells(S, L.cells, { sq: SQ });
+  S.bake();
+  const half = Math.max(edges.hi[0] - edges.lo[0], edges.hi[1] - edges.lo[1]) / 2;
+  ART.sculptTable(S, [(edges.lo[0] + edges.hi[0]) / 2, (edges.lo[1] + edges.hi[1]) / 2], Math.max(20, half + 12)); S.bake();
   ART.sculptTableProps(S, edges, () => S.bake());
   const w = B.finish({ detail: 14, dither: 0.2, radius: 30 });
   const nm = w.renderMetadata?.normals;
@@ -179,13 +239,17 @@ const PK = 0.5;
 // and a neighbour's geometry would darken the baked lighting. The rig moves them from here.
 const EREST = i => [30 + 3 * i, 0, 40];
 // Squares an enemy threatens, in its own frame (x right, -z ahead): a pawn's front three, the brute's seven
-const threatOffsets = boss => boss
+const threatOffsets = type => type === 'brute'
   ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
+  : type === 'archer' ? Array.from({ length: ARCHER_RANGE }, (_, k) => [0, -1 - k])   // its lane
   : [[-1, -1], [0, -1], [1, -1]];
 // ...as board squares, for an enemy on e.sq facing e.dir
-const threatSquares = e => threatOffsets(e.boss).map(([lx, lz]) =>
+const threatSquares = e => threatOffsets(e.type).map(([lx, lz]) =>
   [e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]]);
 const STUN_BAKE = i => [30 + 3 * i, 0, 60];   // stun orbs bake on their own, away from everything
+const ARROW_REST = (k, reflected) => [30 + 2 * k, 0, reflected ? 90 : 80];   // arrows, each look on its own
+const KILLS_MAX = Math.max(...LEVELS.map(L => L.goal.kills));
+const GOAL_REST = [0, 0, 110], COUNTER_REST = n => [6 + 3 * n, 0, 120];        // the goal and its kill counters
 const STUN_Y = 1.78;                          // orbs circle this high, just above an enemy's head
 const pawnProfile = t => PK * (t < 0.12 ? 0.95 : t < 0.2 ? 0.95 - (t - 0.12) * 2.5
   : t < 0.3 ? 0.75 - (t - 0.2) * 1.2 : 0.63 - Math.pow((t - 0.3) / 0.7, 0.6) * 0.35);
@@ -236,6 +300,16 @@ function shieldSDF(p) {
   return (k - 1) * Math.min(...SHIELD_R);
 }
 
+// A sculpt toolkit that tags everything it adds as one rig part (for art functions that take no tag)
+const tagged = (S, tag) => new Proxy(S, { get(o, k) {
+  const f = o[k];
+  if (typeof f !== 'function' || !['box', 'ball', 'lathe', 'extrude'].includes(k)) return typeof f === 'function' ? f.bind(o) : f;
+  return (...a) => {
+    const last = a[a.length - 1], plain = last && typeof last === 'object' && !Array.isArray(last) && !('r' in last);
+    return plain ? f.call(o, ...a.slice(0, -1), { ...last, tag }) : f.call(o, ...a, { tag });
+  };
+} });
+
 function bakeWorld() {
   const B = makeBuilder(11, PALETTE);
   const S = K.sculpt(makeSculpt(B));
@@ -246,11 +320,11 @@ function bakeWorld() {
   // Blob shadows first (thin dark discs just above the board), so nothing bakes a shadow onto them
   S.lathe([0, 0.005, 0], 0.01, 0.42, { r: [6, 6] }, { res: 0.05, tag: 'shadow' });
   S.bake();
-  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (i === BOSS ? BRUTE_K : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
+  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
   // Danger marks: a small red pip on each square an enemy threatens (baked facing -z, turned by the rig): a pawn's
   // front three; the brute's seven (all but straight behind)
   for (let i = 0; i < ENEMIES; i++) {
-    for (const [dx, dz] of threatOffsets(i === BOSS)) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz` });
+    for (const [dx, dz] of threatOffsets(POOL[i])) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz` });
     S.bake();
   }
 
@@ -269,10 +343,11 @@ function bakeWorld() {
 
   // Enemy pool: identical dark pawns, all baked at the origin and placed by the rig
   for (let i = 0; i < ENEMIES; i++) {
-    const boss = i === BOSS;
+    const boss = POOL[i] === 'brute';
     if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i)); else sculptPawn(S, ebony, `e${i}`, false, EREST(i));
     S.bake();
     if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`);
+    else if (POOL[i] === 'archer') ART.sculptBow(S, add(EREST(i), BOW_GRIP), `e${i}sword`);   // limbs; the string is e{i}swordStrTop / StrBot
     else sculptSword(S, add(EREST(i), HAND), { blade: { r: [13, 14, 15] }, guard: { r: [12, 13, 14] }, grip: { r: [12, 12, 13] }, pommel: { r: [13, 14, 15] } }, `e${i}sword`, 0.022);
     S.bake();
   }
@@ -280,10 +355,16 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), STUN_Y * (i === BOSS ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
+  // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
+  for (let k = 0; k < ARROWS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
+  // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
+  ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
+  ART.sculptFireRing(S, [GOAL_REST[0], GOAL_REST[2]], 'fire', SQ); S.bake();
+  for (let n = 1; n <= KILLS_MAX; n++) { ART.sculptKillCounter(tagged(S, `count${n}`), n, COUNTER_REST(n)); S.bake(); }
   for (let i = 0; i < ENEMIES; i++) rig.part(`e${i}cut`);
   rig.part('pawncut');   // the player's top half, when the last hit point goes   // the half a sword hit slices off, filled in on a hit
 
@@ -519,7 +600,7 @@ function moveToward({ sdir, dash, shield }) {
 }
 
 // Enemies: { i, mode: 'off' | 'drop' | 'idle' | 'hop' | 'swing' | 'dying', sq, dir, t0, wait, cut, struck, blocked }
-const enemies = Array.from({ length: ENEMIES }, (_, i) => ({ i, boss: i === BOSS, mode: 'off', sq: [0, 0], dir: [0, -1], t0: 0, wait: 0, dirty: true }));
+const enemies = Array.from({ length: ENEMIES }, (_, i) => ({ i, type: POOL[i], boss: POOL[i] === 'brute', mode: 'off', sq: [0, 0], dir: [0, -1], t0: 0, wait: 0, dirty: true }));
 window.__enemies = enemies; // for tests
 const sqKey = (x, z) => x + ',' + z;
 
@@ -559,28 +640,37 @@ function gainStamina(now) {
   showStamina();
 }
 
-// Start (or restart) the level: the player back on its start square, every pawn dropping in where the level says
+// Start (or restart) the level: the player back on its start square, and each enemy dropping in where the level says
+// (or waiting for its kill count). While the level select or an intro card is up (state.hold), the enemies stay away.
 function startLevel(now) {
-  Object.assign(state, { sq: LEVEL.start.sq.slice(), phi: phiOf(LEVEL.start.dir), act: null, dead: null, hp: PLAYER_HP,
-    hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, phase: EMPTY ? 'empty' : 'pawns', restore: true });
-  queued = null; followUp = null;
+  Object.assign(state, { sq: LV.start.sq.slice(), phi: phiOf(LV.start.dir), act: null, dead: null, hp: PLAYER_HP,
+    hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true,
+    phase: EMPTY ? 'empty' : state.hold || 'play' });
+  queued = null; followUp = null; arrows.length = 0;
   for (const e of enemies) {
     if (e.mode !== 'off' || e.cut) { e.dirty = true; if (e.cut) e.restore = true; }
-    Object.assign(e, { mode: 'off', stunUntil: 0, rested: 0, stuckSince: null });
+    Object.assign(e, { mode: 'off', stunUntil: 0, rested: 0, stuckSince: null, def: null });
   }
-  if (!EMPTY) LEVEL.pawns.forEach((d, i) => Object.assign(enemies[i], { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true }));
-  taken.textContent = 0; showHp(); showStamina(); banner.hidden = true;
+  if (state.phase === 'play') {
+    const used = new Set();
+    for (const d of LV.enemies) {
+      const e = enemies.find(e => e.type === d.type && !used.has(e));
+      if (!e) continue;
+      used.add(e); e.def = d;
+      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true });
+    }
+  }
+  taken.textContent = 0; showHp(); showStamina(); showLevel();
 }
-// Every pawn down: the brute drops in on its square, or the nearest free one
-function bringBoss(now) {
-  const taken = occupied(), want = LEVEL.boss.sq;
+// An enemy that waits for a kill count drops in on its square, or the nearest free one
+function dropIn(e, now) {
+  const busy = occupied(), want = e.def.sq;
   let sq = want;
-  for (let r = 0; r < BOARD && taken.has(sqKey(...sq)); r++)
+  for (let r = 0; r < Math.max(LV.w, LV.h) && (busy.has(sqKey(...sq)) || !walkable(...sq)); r++)
     sq = [...Array((2 * r + 1) ** 2).keys()].map(k => [want[0] + (k % (2 * r + 1)) - r, want[1] + Math.floor(k / (2 * r + 1)) - r])
-      .find(q => inBoard(...q) && !taken.has(sqKey(...q))) ?? sq;
-  Object.assign(enemies[BOSS], { mode: 'drop', sq, dir: LEVEL.boss.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true });
-  state.phase = 'boss';
-  flash('The brute');
+      .find(q => walkable(...q) && !busy.has(sqKey(...q))) ?? sq;
+  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 } });
+  if (e.boss) flash('The brute');
 }
 
 // Is the player on the square ahead of this enemy or either front diagonal? (Counts where the player is
@@ -610,6 +700,11 @@ function enemySwingSide(e) {
 const swingLength = e => e.boss ? BRUTE_SWING : ENEMY_SWING;
 function stepEnemies(now) {
   for (const e of enemies) {
+    if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
+    if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW) {   // the arrow leaves the string
+      fireArrow(e, now);
+      Object.assign(e, { mode: 'idle', t0: now, wait: rand(0.6, 2), rested: now + ARCHER_REST });
+    }
     if (e.mode === 'drop' && now - e.t0 >= 0.75) { e.mode = 'idle'; e.t0 = now; }
     if (e.mode === 'hop' && now - e.t0 >= ENEMY_HOP) {
       e.sq = [e.sq[0] + e.dir[0], e.sq[1] + e.dir[1]];
@@ -619,28 +714,93 @@ function stepEnemies(now) {
     if (e.mode === 'swing' && now - e.t0 >= swingLength(e)) { e.mode = 'idle'; e.t0 = now; e.wait = rand(0.4, 2.8); e.rested = now + ENEMY_SWING_REST; }
     // On a square, it swings once the player stands on a square it threatens; once committed it plays out
     if (e.mode === 'idle' && now < (e.stunUntil ?? 0)) continue;   // stunned: no moves, no swings
-    if ((e.mode === 'idle') && !state.dead && now >= (e.rested ?? 0) && playerInFront(e)) {
-      Object.assign(e, { mode: 'swing', t0: now, side: enemySwingSide(e), struck: false, blocked: false });
+    if ((e.mode === 'idle') && !state.dead && state.phase !== 'won' && now >= (e.rested ?? 0) && playerInFront(e)) {
+      if (e.type === 'archer') Object.assign(e, { mode: 'draw', t0: now });
+      else Object.assign(e, { mode: 'swing', t0: now, side: enemySwingSide(e), struck: false, blocked: false });
       continue;
     }
-    if (e.mode === 'idle' && now - e.t0 >= e.wait) {
+    if (e.mode === 'idle' && e.def?.still) e.t0 = now;   // still ones hold their square
+    else if (e.mode === 'idle' && now - e.t0 >= e.wait) {
       const nx = e.sq[0] + e.dir[0], nz = e.sq[1] + e.dir[1], next = sqKey(nx, nz);
       const byEnemy = enemySquares(e).has(next);
       e.stuckSince = byEnemy ? e.stuckSince ?? now : null;
       // at the edge, or stuck behind another piece too long: turn round and walk back
-      if (!inBoard(nx, nz) || (byEnemy && now - e.stuckSince >= STUCK_TURN)) {
+      if (!walkable(nx, nz) || (byEnemy && now - e.stuckSince >= STUCK_TURN)) {
         Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]], stuckSince: null });
       } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; }
       else { e.t0 = now; e.wait = rand(0.3, 1.2); }
     }
     if (e.mode === 'dying' && now - e.t0 >= 1.6) { e.mode = 'off'; e.dirty = true; e.restore = true; }
   }
-  // Every pawn down brings the brute; the brute down wins the level
-  if (state.phase === 'pawns' && enemies.every(e => e.boss || e.mode === 'off')) bringBoss(now);
-  if (state.phase === 'boss' && enemies[BOSS].mode === 'off' && !state.dead) {
-    state.phase = 'won';
-    bannerTitle.textContent = 'Board cleared'; banner.hidden = false;
+}
+
+// ---------- arrows ----------
+// { k: slot, sq: [x, z] in squares (fractional), dir, speed (squares a second), reflected, t0 }
+const arrows = [];
+window.__arrows = arrows; // for tests
+function fireArrow(e, now) {
+  const used = new Set(arrows.map(a => a.k));
+  let k = [...Array(ARROWS).keys()].find(k => !used.has(k));
+  if (k === undefined) k = arrows.shift().k;   // all in flight: the oldest goes
+  arrows.push({ k, sq: [e.sq[0] + 0.45 * e.dir[0], e.sq[1] + 0.45 * e.dir[1]], dir: e.dir.slice(), speed: ARROW_SPEED, reflected: false, t0: now, at: now });
+}
+// An arrow as a blade (local +y along its flight), so the cut and contact code can treat it like a sword: the
+// point t along it is t world units ahead of its centre
+function arrowBlade(a, now) {
+  const [x, z] = toRender([a.sq[0] + a.dir[0] * a.speed * (now - a.at), a.sq[1] + a.dir[1] * a.speed * (now - a.at)]);
+  return { x, y: ARROW_Y, z, A: I3, grip: [0, 0, 0], swordA: K.M.rot([a.dir[1], 0, -a.dir[0]], Math.PI / 2), now };
+}
+const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), -ART.ARROW.tip);
+const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw'];
+// Fly each arrow from prevNow to now in sub-steps: off the board it is gone; an archer's arrow meets the player's
+// shield (a parry sends it back the way the player faces after the parry, twice as fast) or the player (1 damage);
+// a parried arrow cuts down the first enemy it meets.
+function stepArrows(prevNow, now, stage, rig) {
+  const STEPS = 4;
+  for (const a of [...arrows]) {
+    for (let s = 1; s <= STEPS; s++) {
+      const t0 = prevNow + (now - prevNow) * (s - 1) / STEPS, tm = prevNow + (now - prevNow) * s / STEPS;
+      a.at = t0;
+      const tip = arrowTip(a, tm);
+      a.sq = [a.sq[0] + a.dir[0] * a.speed * (tm - t0), a.sq[1] + a.dir[1] * a.speed * (tm - t0)];
+      a.at = tm;
+      if (!inBoard(Math.round(a.sq[0]), Math.round(a.sq[1]))) { arrows.splice(arrows.indexOf(a), 1); break; }
+      if (!a.reflected) {
+        if (state.dead || state.phase === 'won') continue;
+        const p = pose(tm);
+        if (p.parrying && touchesShield(p, tip, ART.ARROW.r)) {
+          const act = state.act;
+          a.dir = facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
+          a.speed *= 2; a.reflected = true; flash('Parried');
+          continue;
+        }
+        if (touchesPawn(p, tip, ART.ARROW.r)) {
+          arrows.splice(arrows.indexOf(a), 1);
+          if (tm - state.hurtAt >= INVULN) {
+            state.hurtAt = tm; state.hp -= 1; showHp();
+            if (state.hp <= 0) killPlayerBy(tn => arrowBlade(a, tn), -ART.ARROW.tip, p, stage, tm);
+            else flash('Hit');
+          }
+          break;
+        }
+      } else {
+        const e = enemies.find(e => LIVE.includes(e.mode) && touchesPawn(enemyPose(e, tm), tip, ART.ARROW.r));
+        if (e) {
+          arrows.splice(arrows.indexOf(a), 1);
+          const ep = enemyPose(e, tm);
+          killEnemy(e, ep, null, -ART.ARROW.tip, stage, rig, tm, tn => arrowBlade(a, tn));
+          break;
+        }
+      }
+    }
   }
+}
+
+// The level ends when the player stands on the goal once its fire is out
+function checkGoal() {
+  if (state.phase !== 'play' || state.act || state.dead || goalLit() || !same(state.sq, LV.goal.sq)) return;
+  state.phase = 'won';
+  showBanner('won');
 }
 
 // Cancel a swing or parry into another, outside its active frames. Directions are read against the facing before
@@ -678,6 +838,8 @@ const heldForward = () => [...held.values()].some(sdir => same(boardDir(sdir), f
 
 function step(now) {
   if (state.restartPending || !state.phase) { state.restartPending = false; startLevel(now); }
+  if (state.dead && now - state.dead.t0 > 2.2 && state.phase === 'play') state.restartPending = true;   // dying restarts the level
+  if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won') { queued = null; followUp = null; held.clear(); }
   if (state.staminaAt !== null && now >= state.staminaAt) gainStamina(now);
   const a = state.act;
   if (a) {
@@ -704,13 +866,15 @@ function step(now) {
       // its first square, enemy or not.
       const n = next.kind === 'dash' ? DASH_SQUARES : 1;
       const land = sqKey(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]);
-      if (inBoard(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]) && !enemySquares().has(land)) {   // the wall stops it
+      const lit = goalLit() && [...Array(n).keys()].some(k => isGoal(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
+      if (inBoard(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]) && !enemySquares().has(land) && !lit) {   // the wall (and the fire) stops it
         state.act = { kind: next.kind, dir, t0: now };
         if (next.kind === 'dash') spendStamina(now);
       }
     } else if (next) state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now };
   }
   stepEnemies(now);
+  checkGoal();
   // Rebase so render coordinates stay small however far the pawn walks.
   // Shifts are even, so every square keeps its colour and nothing visibly moves.
   for (const i of [0, 1]) {
@@ -724,6 +888,7 @@ function step(now) {
   }
 }
 
+let rebuildBoard = () => {};   // set once the board's pieces are baked (start)
 const DURATION = { hop: HOP, dash: DASH, swing: SWING, parry: PARRY };
 const toRender = sq => [(sq[0] - state.origin[0]) * SQ, (sq[1] - state.origin[1]) * SQ];
 
@@ -834,6 +999,9 @@ function enemyPose(e, now) {
     const h = hopPose(Math.min(1, u / ENEMY_HOP));
     x += e.dir[0] * SQ * h.along; z += e.dir[1] * SQ * h.along; y = h.y;
     A = K.M.mul(hopMatrix(h, e.dir), A);
+  } else if (e.mode === 'draw') {   // the tell: it sinks a little into its stance and trembles as the string comes back
+    const w = ease(Math.min(1, u / ARCHER_DRAW));
+    A = K.M.mul(scaleY(1 - 0.06 * w), K.M.mul(rotY(0.03 * Math.sin(u * 40) * w), A));
   } else if (e.mode === 'swing') {
     const s = e.boss ? bruteSwingPose(u, e.side) : enemySwingPose(u, e.side);
     if (s) {
@@ -878,7 +1046,7 @@ const stepsFor = dt => Math.min(40, Math.max(4, Math.ceil(dt / 0.004)));
 function checkHits(prev, cur, stage, rig) {
   if (state.dead || (!cur.slashing && !prev?.slashing)) return;
   for (const e of enemies) {
-    if (!['idle', 'hop', 'drop', 'swing', 'turn'].includes(e.mode)) continue;
+    if (!LIVE.includes(e.mode)) continue;
     const STEPS = prev ? stepsFor(cur.now - prev.now) : 1;
     for (let s = 1; s <= STEPS && e.mode !== 'dying'; s++) {
       const tm = !prev ? cur.now : prev.now + (cur.now - prev.now) * s / STEPS;
@@ -891,7 +1059,7 @@ function checkHits(prev, cur, stage, rig) {
 
 // Each swinging enemy's blade against the player's shield, then the player's shape
 function checkEnemyHits(prevNow, now, stage, rig) {
-  if (state.dead) return;
+  if (state.dead || state.phase === 'won') return;
   for (const e of enemies) {
     if (e.mode !== 'swing' || e.struck || e.blocked) continue;
     const STEPS = stepsFor(now - prevNow);
@@ -942,8 +1110,8 @@ function cutPiece({ blade, t, now, rows, rest, pos, cutPart, stage, rig, phi }) 
   return { g, n, h, slide, pos, split, phi, t0: now };
 }
 
-function killEnemy(e, ep, p, t, stage, rig, now) {
-  e.cut = cutPiece({ blade: tm => pose(tm), t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, 0, ep.z],
+function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm)) {
+  e.cut = cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, 0, ep.z],
     cutPart: `e${e.i}cut`, stage, rig, phi: ep.phi });
   e.mode = 'dying'; e.t0 = now; e.dirty = true;
   state.taken++;
@@ -951,11 +1119,12 @@ function killEnemy(e, ep, p, t, stage, rig, now) {
   if (state.stamina < STAMINA) gainStamina(now);   // a kill refills one unit
 }
 
-function killPlayer(e, ep, p, t, stage, now) {
-  state.dead = cutPiece({ blade: tm => enemyPose(e, tm), t, now, rows: state.pawnRows, rest: [0, 0, 0], pos: [p.x, 0, p.z],
+function killPlayer(e, ep, p, t, stage, now) { killPlayerBy(tm => enemyPose(e, tm), t, p, stage, now); }
+function killPlayerBy(blade, t, p, stage, now) {
+  state.dead = cutPiece({ blade, t, now, rows: state.pawnRows, rest: [0, 0, 0], pos: [p.x, 0, p.z],
     cutPart: 'pawncut', stage, rig: state.rig, phi: p.phi });
   state.act = null;
-  bannerTitle.textContent = 'Cut down'; banner.hidden = false;
+  showBanner('dead');
 }
 
 // Death: the top half slides off along the cut and topples to the board; the base wobbles.
@@ -989,8 +1158,49 @@ const stEl = document.getElementById('stamina');
 function showStamina() { stEl.textContent = '◆'.repeat(Math.max(0, state.stamina)) + '◇'.repeat(Math.max(0, STAMINA - state.stamina)); }
 showHp(); showStamina();
 // Restart the whole level: R or the button, after being cut down or clearing the board (R also works mid-level)
-function restart() { state.restartPending = true; }
+function restart() { if (state.phase === 'menu' || state.phase === 'intro') return; state.restartPending = true; }
 document.getElementById('restart').addEventListener('click', restart);
+
+// Levels: the level select, each level's intro card, and the banner when it ends
+const menuEl = document.getElementById('menu'), introEl = document.getElementById('intro'), levelNameEl = document.getElementById('level-name');
+const nextBtn = document.getElementById('next');
+function showLevel() {
+  levelNameEl.textContent = LV.name;
+  menuEl.hidden = state.phase !== 'menu';
+  introEl.hidden = state.phase !== 'intro';
+  if (state.phase !== 'won' && !state.dead) banner.hidden = true;
+}
+function showBanner(kind) {
+  bannerTitle.textContent = kind === 'won' ? 'Level cleared' : 'Cut down';
+  nextBtn.hidden = kind !== 'won' || levelIndex >= LEVELS.length - 1;
+  document.getElementById('restart').hidden = kind !== 'won';   // dying restarts the level by itself
+  banner.hidden = false;
+}
+// Load level k: its board, then its intro card (if it has one) before the enemies come
+function loadLevel(k) {
+  levelIndex = k; LV = LEVELS[k];
+  rebuildBoard();
+  document.getElementById('intro-title').textContent = LV.name;
+  document.getElementById('intro-text').replaceChildren(...(LV.intro ?? []).map(t => Object.assign(document.createElement('p'), { textContent: t })));
+  state.hold = LV.intro ? 'intro' : null;
+  state.restartPending = true;
+}
+function openMenu() { state.hold = 'menu'; state.restartPending = true; }
+function startPlay() { if (state.phase !== 'intro') return; state.hold = null; state.restartPending = true; }
+document.getElementById('level-list').replaceChildren(...LEVELS.map((L, k) => {
+  const b = Object.assign(document.createElement('div'), { className: 'level', tabIndex: 0 });
+  b.append(Object.assign(document.createElement('b'), { textContent: k + 1 }), L.name);
+  const go = () => loadLevel(k);
+  b.addEventListener('click', go);
+  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  return b;
+}));
+document.getElementById('intro-go').addEventListener('click', startPlay);
+introEl.addEventListener('pointerup', startPlay);
+nextBtn.addEventListener('click', () => loadLevel(Math.min(LEVELS.length - 1, levelIndex + 1)));
+document.getElementById('to-menu').addEventListener('click', openMenu);
+document.getElementById('levels').addEventListener('click', openMenu);
+window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 
 // ---------- input ----------
 
@@ -1005,6 +1215,10 @@ const zoomOut = () => { state.zoomOut = true; };
 const SDIR = { KeyW: 0, ArrowUp: 0, KeyA: 1, ArrowLeft: 1, KeyS: 2, ArrowDown: 2, KeyD: 3, ArrowRight: 3 };
 let spaceHeld = false, spaceUsed = false;
 addEventListener('keydown', e => {
+  if (state.phase === 'menu') return;
+  if (state.phase === 'intro') { if (!e.repeat) startPlay(); e.preventDefault(); return; }   // any key starts the level
+  if (e.code === 'KeyM' && !e.repeat) { openMenu(); return; }
+  if (state.phase === 'won' && e.code === 'Enter' && !nextBtn.hidden) { nextBtn.click(); return; }
   if (e.code === 'KeyR' && !e.repeat) { restart(); return; }
   if (e.code === 'KeyZ' && !e.repeat) { if (state.zoomOut) state.zoomOut = false; else zoomOut(); return; }
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) { spaceHeld = true; spaceUsed = false; } return; }
@@ -1081,7 +1295,7 @@ function viewHalfHeight(width, height) {
 }
 // The zoom that fits the whole arena and its frame on screen, from the fixed camera's yaw and pitch
 function arenaZoom(aspect, half0) {
-  const L = BOARD * SQ / 2 + 0.95,   // the board and its frame rails
+  const L = Math.max(LV.w, LV.h) * SQ / 2 + 0.95,   // the board and its frame rails
      c = Math.abs(Math.cos(CAM.yaw)), sn = Math.abs(Math.sin(CAM.yaw));
   const across = L * (c + sn), up = L * (c + sn) * Math.sin(CAM.pitch) + 0.8 * Math.cos(CAM.pitch);
   return 1.04 * Math.max(up, across / aspect) / half0;
@@ -1119,13 +1333,17 @@ function start() {
   const dark = bakeSquare({ r: [6, 7, 8] }, 22);
   const { world, rig, capture, sun } = bakeWorld();
 
-  // The arena: 12 × 12 squares in the art thread's frame on its tabletop, all drawn as instances
-  const arena = bakeArena();
-  state.window = BOARD;
-  const placements = [{ id: 'arena', prototype: 'arena', position: [0, 0, 0] }];
-  for (let i = 0; i < BOARD; i++)
-    for (let j = 0; j < BOARD; j++) placements.push({ id: `sq-${i}-${j}`, prototype: (i + j) & 1 ? 'dark' : 'light', position: [i * SQ, 0, j * SQ] });
-  const board = createSplatInstances({ light, dark, arena }, placements);
+  // The level's board: its squares in the art thread's frame on the tabletop, all drawn as instances. Each level's
+  // frame and table bake the first time it loads.
+  const arenas = new Map();
+  let board = null;
+  rebuildBoard = () => {
+    if (!arenas.has(LV)) arenas.set(LV, bakeArena(LV));
+    const placements = [{ id: 'arena', prototype: 'arena', position: [0, 0, 0] }];
+    for (const [i, j] of LV.cells) placements.push({ id: `sq-${i}-${j}`, prototype: (i + j) & 1 ? 'dark' : 'light', position: [i * SQ, 0, j * SQ] });
+    board = createSplatInstances({ light, dark, arena: arenas.get(LV) }, placements);
+  };
+  rebuildBoard();
 
   const stage = K.stage(world);
   rig.bind(stage);
@@ -1190,7 +1408,7 @@ function start() {
         const body = `e${e.i}`, cut = `e${e.i}cut`, shadow = `e${e.i}sh`, sword = `e${e.i}sword`, marks = `e${e.i}dz`, orbs = `e${e.i}stun`;
         const stunned = p.now < (e.stunUntil ?? 0) && e.mode !== 'off' && e.mode !== 'dying';
         // Danger marks follow the enemy across the board, once it has landed and until it dies
-        if (DANGER_MARKS && !stunned && (e.mode === 'idle' || e.mode === 'hop' || e.mode === 'swing')) {
+        if (DANGER_MARKS && !stunned && (e.mode === 'idle' || e.mode === 'hop' || e.mode === 'swing' || e.mode === 'draw')) {
           let [mx, mz] = toRender(e.sq);
           if (e.mode === 'hop') { const k = hopPose(Math.min(1, (p.now - e.t0) / ENEMY_HOP)).along * SQ; mx += e.dir[0] * k; mz += e.dir[1] * k; }
           rig.set(marks, rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]);
@@ -1199,29 +1417,65 @@ function start() {
           const [ox, oz] = toRender(e.sq), bob = 0.04 * Math.sin(p.now * 9);
           rig.set(orbs, rotY(p.now * 5), STUN_BAKE(e.i), [ox, bob, oz]);
         } else rig.set(orbs, ...HIDDEN);
-        const swordAt = add(EREST(e.i), HANDOF(e));
+        const archer = e.type === 'archer', swordAt = add(EREST(e.i), archer ? BOW_GRIP : HANDOF(e));
+        // the bow's string: each half turns about its limb tip so the nock comes back by up to BOW.draw
+        const pull = archer && e.mode === 'draw' ? ease(Math.min(1, (p.now - e.t0) / ARCHER_DRAW)) : 0;
+        const strings = () => { if (archer) for (const [half, tip] of [['StrTop', ART.BOW.tipTop], ['StrBot', ART.BOW.tipBot]]) {
+          const vy = ART.BOW.nock[1] - tip[1], vz = ART.BOW.nock[2] - tip[2];
+          const turn = Math.atan2(vz + ART.BOW.draw * pull, vy) - Math.atan2(vz, vy), at = add(swordAt, tip);
+          rig.child(sword + half, body, K.M.rot([1, 0, 0], turn), at, at);
+        } };
         if (e.restore) {   // put a sliced enemy back together for its next life
           if (e.cut?.split) rig.assign(body, e.rows);
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
           const d = dyingPoses(e.cut, p.now - e.t0, EREST(e.i), false);
           rig.set(body, d.baseA, d.rest, d.basePos);
           rig.set(cut, d.topA, d.hinge, d.topP);
-          rig.child(sword, body, I3, swordAt, swordAt);
+          rig.child(sword, body, I3, swordAt, swordAt); strings();
           rig.set(shadow, uniform(Math.max(0.001, 0.9 * d.shrink)), d.rest, d.basePos);
           continue;
         }
         const ep = enemyPose(e, p.now);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
-        rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
+        if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
+        else rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);
         const s = 1 - 0.6 * Math.min(1, ep.y / 2);
         rig.set(shadow, [s, 0, 0, 0, 1, 0, 0, 0, s], EREST(e.i), [ep.x, 0, ep.z]);
+      }
+      // Arrows in flight, in the look they have now; the rest parked
+      const flying = new Map(arrows.map(a => [a.k, a]));
+      for (let k = 0; k < ARROWS; k++) {
+        const a = flying.get(k);
+        for (const r of [false, true]) {
+          if (a && a.reflected === r) {
+            const [ax, az] = toRender([a.sq[0] + a.dir[0] * a.speed * (p.now - a.at), a.sq[1] + a.dir[1] * a.speed * (p.now - a.at)]);
+            rig.set(`arrow${k}${r ? 'r' : ''}`, rotY(phiOf(a.dir)), ARROW_REST(k, r), [ax, ARROW_Y, az]);
+          } else rig.set(`arrow${k}${r ? 'r' : ''}`, ...HIDDEN);
+        }
+      }
+      // The goal: a slow breath on the tile; the fire flickers until the kill count is met, then shrinks away
+      const [gx, gz] = toRender(LV.goal.sq), inMenu = state.phase === 'menu';
+      if (inMenu) rig.set('goal', ...HIDDEN);
+      else rig.set('goal', uniform(1 + 0.02 * Math.sin(p.now * 2.4)), GOAL_REST, [gx, 0, gz]);
+      const lit = goalLit() && !inMenu;
+      if (lit) state.fireOut = null; else state.fireOut ??= p.now;
+      const fade = lit ? 1 : Math.max(0, 1 - (p.now - state.fireOut) / 0.5);
+      for (let k = 0; k < ART.FIRE.tongues; k++) {
+        if (fade <= 0) { rig.set(`fire${k}`, ...HIDDEN); continue; }
+        const sy = (0.95 + 0.25 * Math.sin(p.now * (9 + k % 3) + k * 2.1)) * fade, sx = Math.max(0.001, fade);
+        rig.set(`fire${k}`, [sx, 0, 0, 0, Math.max(0.001, sy), 0, 0, 0, sx], GOAL_REST, [gx, 0, gz]);
+      }
+      const left = inMenu ? 0 : Math.max(0, LV.goal.kills - state.taken);
+      for (let n = 1; n <= KILLS_MAX; n++) {
+        if (n === left) rig.set(`count${n}`, I3, COUNTER_REST(n), [gx + 1.1, 1.4 + 0.05 * Math.sin(p.now * 2), gz + 0.2]);
+        else rig.set(`count${n}`, ...HIDDEN);
       }
       rig.apply();
     }
@@ -1244,6 +1498,9 @@ function start() {
     const out = [...changed].sort((a, b) => a - b); changed.clear();
     return out;
   };
+  // ?level=N opens that level (its intro card first, unless ?intro=0); otherwise the level select
+  if (LEVEL_PARAM) { loadLevel(levelIndex); if (params.get('intro') === '0') state.hold = null; }
+  else openMenu();
   const perf = PERF ? createPerf() : null;
   let last = performance.now(), prev = null;
   function frame(ms) {
@@ -1256,14 +1513,14 @@ function start() {
     p = pose(now);
     checkHits(prev, p, stage, rig);
     checkEnemyHits(prev ? prev.now : now, now, stage, rig);
+    stepArrows(prev ? prev.now : now, now, stage, rig);
     prev = p;
     p = followThrough(p, dt);   // what is drawn; contact used the unsprung pose
     window.__frames = (window.__frames || 0) + 1;
 
     // Fixed camera: follows the pawn's position, never its turns
     // (zoomed out, it frames the whole arena instead)
-    const mid = (BOARD - 1) * SQ / 2;
-    const goal = state.zoomOut ? [mid, 0.6, mid] : [p.x, 0.6, p.z];
+    const goal = state.zoomOut ? [(LV.w - 1) * SQ / 2, 0.6, (LV.h - 1) * SQ / 2] : [p.x, 0.6, p.z];
     const follow = 1 - Math.exp(-dt * 4);
     for (const i of [0, 1, 2]) state.target[i] += (goal[i] - state.target[i]) * follow;
     // zooming out is limited so the art grid (max ART_MAX px) keeps at least 20 art pixels per world unit
@@ -1281,7 +1538,7 @@ function start() {
       // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
       camera: { target: state.target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' }
     });
-    coords.textContent = 'abcdefghijkl'[state.sq[0]] + (BOARD - state.sq[1]);   // chess notation: files a–l, ranks 1–12
+    coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
     const zl = state.zoomOut ? 'Zoom in' : 'Zoom out';
     if (zoomBtn.textContent !== zl) zoomBtn.textContent = zl;
     if (perf) perf.add(interval, tPose - tGame, tRender - tPose, performance.now() - tRender, width, height);

@@ -13,12 +13,15 @@ export const LEVEL_PALETTE = [
   0x5c1a1a, 0x93302a, 0xc8503f,   // 28–30 red: checkers, hotel, Stratego piece, box lid
   0x1f4a2a, 0x2f7040, 0x52a05a,   // 31–33 green: houses
   0x1a2650, 0x2b4384, 0x4a6cc0,   // 34–36 blue: the box lid's field
-  0x2c2f36, 0x4a4f5a, 0x7a808c    // 37–39 iron: the warhammer head
+  0x2c2f36, 0x4a4f5a, 0x7a808c,   // 37–39 iron: the warhammer head
+  0xe0742a, 0xffd36a, 0xfff6cf,   // 40–42 fire: orange, flame yellow, white-hot core (also the goal glow)
+  0x2a9fb8, 0x8ff0ff              // 43–44 cyan: a parried (reflected) arrow
 ];
 export const L = {   // ramps by name
   walnut: { r: [21, 22, 23] }, inlay: { r: [23, 24, 24] }, oak: { r: [25, 26, 27] },
   red: { r: [28, 29, 30] }, green: { r: [31, 32, 33] }, blue: { r: [34, 35, 36] }, iron: { r: [37, 38, 39] },
-  ivory: { r: [2, 3, 4, 5] }, ebony: { r: [12, 13, 14, 15] }, gold: { r: [19, 20] }, pip: { r: [12, 13] }
+  ivory: { r: [2, 3, 4, 5] }, ebony: { r: [12, 13, 14, 15] }, gold: { r: [19, 20] }, pip: { r: [12, 13] },
+  fire: { r: [29, 40, 41] }, flame: { r: [40, 41, 42] }, glow: { r: [20, 41, 42] }, cyan: { r: [43, 44, 42] }
 };
 
 export const TABLE_Y = -0.2;    // the tabletop: the board squares (0.2 thick) rest on it
@@ -215,4 +218,141 @@ export function sculptWarhammer(S, [hx, hy, hz], tag, res = 0.028) {
   S.extrude([[[-0.14, 0], [0.14, 0], [0, HAMMER.spike - 0.1]]], [hx, hy + hmid, hz + HAMMER.face * 0.62 - 0.08], 0.12, L.iron,
     { res, tag, ax: [[0, 1, 0], [0, 0, 1], [1, 0, 0]] });                                                    // back spike
   S.box([hx, hy + HAMMER.haft[1] + 0.04, hz], [0.03, 0.06, 0.03], L.iron, { res, tag });                     // top cap
+}
+
+// ---------- boards of any shape ----------
+
+// The frame and table round an arbitrary set of board cells (any shape: an L corridor, a plus, a single row).
+// `cells` is a list of [i, j] square indices; squares are centred at x0 + i·sq, z0 + j·sq. A rail runs along every
+// cell edge that has no neighbour, outside it; posts fill the outer corners, and rails overlapping at inner corners
+// simply merge. Files (A, B, ..., by i) are inlaid on rails facing +z (the near side) and ranks (1, 2, ..., by j
+// counted from the nearest row) on rails facing -x, each once per column / row, on the nearest / leftmost such rail.
+// Returns { lo, hi } (the cells' bounding box edges, for the table and props) and `walls`, the open edges.
+export function sculptBoardFrameCells(S, cells, { sq = 1.3, x0 = 0, z0 = 0, marks = true } = {}) {
+  const has = new Set(cells.map(([i, j]) => i + ',' + j)), at = (i, j) => has.has(i + ',' + j);
+  const h = (RAIL_TOP - TABLE_Y) / 2, cy = (RAIL_TOP + TABLE_Y) / 2, res = 0.1, hs = sq / 2;
+  const walls = [];
+  const iMin = Math.min(...cells.map(c => c[0])), iMax = Math.max(...cells.map(c => c[0]));
+  const jMin = Math.min(...cells.map(c => c[1])), jMax = Math.max(...cells.map(c => c[1]));
+  const fileAt = new Map(), rankAt = new Map();   // nearest +z rail per column, leftmost -x rail per row
+  for (const [i, j] of cells) {
+    const x = x0 + i * sq, z = z0 + j * sq;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (at(i + di, j + dj)) continue;
+      walls.push([i, j, di, dj]);
+      if (di) S.box([x + di * (hs + RAIL / 2), cy, z], [RAIL / 2, h, hs], L.walnut, { res });
+      else S.box([x, cy, z + dj * (hs + RAIL / 2)], [hs, h, RAIL / 2], L.walnut, { res });
+      // maple lip on the inner edge of the rail
+      if (di) S.box([x + di * (hs + 0.075), RAIL_TOP + 0.004, z], [0.025, 0.012, hs], L.inlay, { res: 0.07 });
+      else S.box([x, RAIL_TOP + 0.004, z + dj * (hs + 0.075)], [hs, 0.012, 0.025], L.inlay, { res: 0.07 });
+      if (dj === 1 && (!fileAt.has(i) || j > fileAt.get(i))) fileAt.set(i, j);
+      if (di === -1 && (!rankAt.has(j) || i < rankAt.get(j))) rankAt.set(j, i);
+    }
+    // corner posts where two open edges meet (outer corners) and where the diagonal is open with both sides open
+    for (const [di, dj] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+      if (!at(i + di, j) && !at(i, j + dj))
+        S.box([x + di * (hs + RAIL / 2), cy, z + dj * (hs + RAIL / 2)], [RAIL / 2, h, RAIL / 2], L.walnut, { res });
+  }
+  if (marks) {
+    const px = 0.085;
+    for (const [i, j] of fileAt) inlayText(S, 'ABCDEFGHIJKLMNOP'[i - iMin] || '', [x0 + i * sq, RAIL_TOP, z0 + j * sq + hs + RAIL * 0.55], px, L.inlay, 0.045);
+    for (const [j, i] of rankAt) inlayText(S, String(jMax - j + 1), [x0 + i * sq - hs - RAIL * 0.55, RAIL_TOP, z0 + j * sq], px, L.inlay, 0.045);
+  }
+  return { lo: [x0 + iMin * sq - hs, z0 + jMin * sq - hs], hi: [x0 + iMax * sq + hs, z0 + jMax * sq + hs], walls };
+}
+// Board cells from rows of text, '#' = a square, anything else = none; row 0 is the far (-z) side.
+// e.g. cellsFrom(['#####', '#....', '#....']) is an L.
+export function cellsFrom(rows) {
+  const out = [];
+  rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '#') out.push([i, j]); }));
+  return out;
+}
+
+// ---------- the archer pawn: bow and arrows ----------
+
+// A short recurve bow held upright in the left hand at [hx, hy, hz], drawn toward -z (the pawn's facing) before `yaw`
+// turns it about the grip (same rotY convention as game.js: yaw = π/2 faces -x). The limbs are one part (`tag`);
+// the string is two halves, `tag + 'StrTop'` and `tag + 'StrBot'`, each a thin rod from a limb tip to the nock point,
+// so the rig can draw the bow by rotating each half about its tip (BOW.tipTop / BOW.tipBot, grip-relative, unturned)
+// until both meet at the pulled nock, BOW.nock + [0, 0, BOW.draw · d]. `draw` (0–1) bakes it already drawn.
+export const BOW = { tipTop: [0, 0.62, 0.1], tipBot: [0, -0.62, 0.1], nock: [0, 0, 0.16], draw: 0.34 };
+export function sculptBow(S, [hx, hy, hz], tag, { yaw = 0, draw = 0, res = 0.022 } = {}) {
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const R = ([x, y, z]) => [x * c + z * sn, y, -x * sn + z * c];          // rotY(yaw)
+  const P = v => { const r = R(v); return [hx + r[0], hy + r[1], hz + r[2]]; };
+  // a rod in the y–z plane from local a to b (grip-relative), as a thin extruded slab
+  const rod = (a, b, thick, depth, mat, o) => {
+    const len = Math.hypot(b[1] - a[1], b[2] - a[2]), ang = Math.atan2(b[2] - a[2], b[1] - a[1]);
+    S.extrude([[[-thick, -len / 2], [thick, -len / 2], [thick, len / 2], [-thick, len / 2]]],
+      P([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]), depth, mat,
+      { ...o, ax: [R([0, -Math.sin(ang), Math.cos(ang)]), R([0, Math.cos(ang), Math.sin(ang)]), R([1, 0, 0])] });
+  };
+  // the limbs: short slabs along a recurve curve (bellied forward to -z, tips curling back toward the string)
+  const curve = t => { const a = Math.abs(t); return [0, 0.62 * t, -0.16 * (1 - a * a) + (a > 0.8 ? 0.35 * (a - 0.8) : 0) + 0.1 * a * a]; };
+  const N = 14;
+  for (let k = 0; k < N; k++) {
+    const t0 = -1 + 2 * k / N, t1 = -1 + 2 * (k + 1) / N, a = curve(t0), b = curve(t1);
+    const ext = 0.004 / Math.hypot(b[1] - a[1], b[2] - a[2]);   // overlap neighbours slightly so the limb is continuous
+    rod([0, a[1] - (b[1] - a[1]) * ext, a[2] - (b[2] - a[2]) * ext], [0, b[1] + (b[1] - a[1]) * ext, b[2] + (b[2] - a[2]) * ext],
+      0.034 * (1 - 0.45 * Math.abs((t0 + t1) / 2)), 0.05, { r: [25, 27, 24] }, { res, tag });   // pale ash, so it reads against ebony
+  }
+  S.box(P([0, 0, -0.15]), [0.045, 0.09, 0.045], L.walnut, { res, tag });     // leather grip wrap (square, so unturned is fine)
+  const nock = [BOW.nock[0], BOW.nock[1], BOW.nock[2] + BOW.draw * draw];
+  rod(BOW.tipTop, nock, 0.009, 0.018, { r: [4, 5] }, { res: 0.012, tag: tag && tag + 'StrTop' });
+  rod(BOW.tipBot, nock, 0.009, 0.018, { r: [4, 5] }, { res: 0.012, tag: tag && tag + 'StrBot' });
+}
+// An arrow centred at `at`, pointing -z: ash shaft, iron head, red fletching. `reflected` makes the parried look:
+// a cyan shaft with a white-hot head and longer glowing fletching, so it reads as "yours now" at a glance.
+// About 0.95 long. ARROW.tip / ARROW.tail are the ends' local z, for contact tests.
+export const ARROW = { tip: -0.53, tail: 0.42, r: 0.05 };
+export function sculptArrow(S, [x, y, z], tag, reflected = false, res = 0.018) {
+  const shaft = reflected ? L.cyan : L.oak, head = reflected ? L.glow : L.iron, fl = reflected ? L.cyan : L.red;
+  S.box([x, y, z], [0.016, 0.016, 0.4], shaft, { res, tag });
+  S.extrude([[[-0.05, 0], [0.05, 0], [0, 0.13]]], [x, y, z - 0.4], 0.02, head, { res: res * 0.8, tag, ax: [[1, 0, 0], [0, 0, -1], [0, 1, 0]] });
+  const flen = reflected ? 0.24 : 0.16;
+  for (const ax of [[[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[1, 0, 0], [0, 0, 1], [0, 1, 0]]])   // two crossed fins
+    S.extrude([[[-0.055, 0], [0.055, 0], [0.02, flen], [-0.02, flen]]], [x, y, z + 0.42 - flen], 0.01, fl, { res: res * 0.8, tag, ax });
+  if (reflected) for (let k = 1; k <= 3; k++)   // a short trail of glowing motes behind it
+    S.ball([x, y, z + 0.44 + 0.16 * k], 0.04 * (1 - 0.22 * k), L.glow, { res: 0.015, tag });
+}
+
+// ---------- the level goal ----------
+
+// The goal square at board square centre [x, z]: a raised gold-and-white glowing tile with a pawn-crown emblem.
+// Bake it as its own part so the rig can pulse it (a slow 1 → 1.04 scale breath reads as a glow).
+export function sculptGoalSquare(S, [x, z], tag, sq = 1.3) {
+  S.box([x, 0.02, z], [sq * 0.46, 0.02, sq * 0.46], L.glow, { res: 0.05, tag });
+  S.box([x, 0.045, z], [sq * 0.34, 0.01, sq * 0.34], { r: [41, 42] }, { res: 0.04, tag });
+  // a small star of four gold points in the middle
+  for (const [a, b] of [[1, 0], [0, 1]]) S.box([x, 0.06, z], [0.05 + 0.2 * a, 0.01, 0.05 + 0.2 * b], L.gold, { res: 0.03, tag });
+}
+// The ring of fire round the goal: `count` flame tongues spaced round the square's edge, each its own small part
+// (`tag + k`) so the rig can flicker them (scale y between 0.7 and 1.2 with offset phases) and shrink them to
+// nothing when the kill count reaches 0. Each tongue: an orange outer flame with a yellow core and a white tip.
+export const FIRE = { tongues: 16, height: 0.62 };
+export function sculptFireRing(S, [x, z], tag, sq = 1.3) {
+  const n = FIRE.tongues, half = sq * 0.58;
+  for (let k = 0; k < n; k++) {
+    // walk the square's perimeter
+    const u = (k + 0.5) / n * 4, side = Math.floor(u), f = u - side - 0.5;
+    const [px, pz] = [[f * 2 * half, -half], [half, f * 2 * half], [-f * 2 * half, half], [-half, -f * 2 * half]][side];
+    const h = FIRE.height * (0.75 + 0.25 * Math.abs(Math.sin(k * 2.3))), base = [x + px, 0, z + pz];
+    S.lathe(base, h, t => 0.13 * Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.95)) * (1 - 0.5 * t), L.fire, { res: 0.03, tag: tag + k });
+    S.lathe([base[0], 0.03, base[2]], h * 0.6, t => 0.07 * Math.sin(Math.PI * Math.min(1, 0.2 + t)) * (1 - 0.4 * t), L.flame, { res: 0.025, tag: tag + k });
+  }
+}
+// The kill counter that floats beside the goal: a pixel skull and a number, standing upright and facing the fixed
+// camera (yaw 20°), at [x, y, z]. Bake one small world per value (0–9, or more) and swap instances as kills land.
+// Pixel tiles are ivory on a dark walnut plate so it reads on both the board and the table.
+const SKULL = ['.###.', '#####', '#.#.#', '#####', '.#.#.'];
+export function sculptKillCounter(S, n, [x, y, z], { yaw = 20 * Math.PI / 180, px = 0.07 } = {}) {
+  const right = [Math.cos(yaw), 0, -Math.sin(yaw)], fwd = [Math.sin(yaw), 0, Math.cos(yaw)];
+  const P = (u, v, d) => [x + right[0] * u + fwd[0] * d, y + v, z + right[2] * u + fwd[2] * d];
+  const ax = [right, [0, 1, 0], fwd];
+  const digits = String(n), cols = 5 + 1 + digits.length * 4 - 1, w = cols * px;
+  S.extrude([[[-w / 2 - px, -3.5 * px], [w / 2 + px, -3.5 * px], [w / 2 + px, 3.5 * px], [-w / 2 - px, 3.5 * px]]], P(0, 0, 0), 0.05, L.walnut, { res: 0.04, ax, rd: 0.015 });
+  const tile = (c, r) => S.extrude([[[-px / 2, -px / 2], [px / 2, -px / 2], [px / 2, px / 2], [-px / 2, px / 2]]],
+    P(-w / 2 + (c + 0.5) * px, (2 - r) * px, 0.035), 0.025, L.ivory, { res: 0.022, ax });
+  SKULL.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') tile(c, r); }));
+  [...digits].forEach((d, k) => GLYPH[d].forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') tile(6 + k * 4 + c, r); })));
 }

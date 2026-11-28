@@ -15,7 +15,7 @@ let src = fs.readFileSync(root + '/web/game.js', 'utf8');
 src = src.replace(/^import .*$/mg, '');
 // level-art.js is an ES module: inline it as ART
 const art = fs.readFileSync(root + '/web/level-art.js', 'utf8').replace(/^export /mg, '');
-src = `const ART = (function () { ${art}; return { LEVEL_PALETTE, bruteSDF, TABLE_Y, HAMMER }; })();\n` + src;
+src = `const ART = (function () { ${art}; return { LEVEL_PALETTE, bruteSDF, TABLE_Y, HAMMER, cellsFrom, ARROW, BOW, FIRE }; })();\n` + src;
 src = src.slice(0, src.indexOf('// ---------- HUD ----------'));
 const el = () => ({ textContent: '', hidden: true, addEventListener() {}, classList: { add() {}, remove() {} } });
 const prelude = `const location = { search: ${JSON.stringify(query)} }; const document = { getElementById: () => (${el.toString()})() };

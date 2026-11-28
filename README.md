@@ -1,6 +1,6 @@
 # PawnGame
 
-A small browser game in pixel-art Gaussian splats. The player is an ivory chess pawn with a sword and shield in a 12×12 chessboard arena. Level 1: seven dark pawns drop in and patrol the board; clear them and the pawn brute, a big pawn with a warhammer, drops in. Beat it to clear the board. A sword hit cuts a piece in two along the blade's path.
+A small browser game in pixel-art Gaussian splats. The player is an ivory chess pawn with a sword and shield. There are four levels, picked from a level select: three tutorials (moving and attacking, the dash, the parry) and the 12×12 arena, where seven dark pawns patrol and the pawn brute drops in once they are down. Each level's goal square is ringed by fire until enough enemies are down; stepping onto it then clears the level. A sword hit cuts a piece in two along the blade's path.
 
 Play it at **https://minersail.github.io/PawnGame/web/** (GitHub Pages serves `main`; the path is case-sensitive).
 
@@ -14,8 +14,9 @@ Play it at **https://minersail.github.io/PawnGame/web/** (GitHub Pages serves `m
 | `scenes/pawn.js` | Offline scene: the static pawn on a small ground patch. |
 | `scenes/hop.js` | Offline scene: the pawn hopping across a 3×4 board. The game's hop curve comes from here. |
 | `renders/` | Offline renders of the two scenes, a turntable, the hop clip (GIF, MP4, APNG, contact sheet) and a six-panel pipeline breakdown. |
-| `web/level-art.js` | Level 1 art from the art thread (sculpt-only): palette extension (indices 21–39), the board frame, tabletop and props, the brute and its warhammer. |
+| `web/level-art.js` | Level art from the art thread (sculpt-only): palette extension (indices 21–44), board frames (12×12, and any shape from cells), tabletop and props, the brute and its warhammer, the bow and arrows, the goal square, fire ring and kill counter. |
 | `tools/sim-cancel.js` | Runs swing / parry cancels in Node and reports the largest per-frame jump in each pose channel and the final facing. |
+| `tools/sim-arrow.js` | Runs arrow parries in Node: for each facing and parry side, which press times send the arrow back, sideways or let it hit. |
 | `tools/sim-parry.js` | Runs the game's pose and contact maths in Node, without rendering, to check parry timing against an enemy swing in seconds. |
 | `tools/vendor-ink.js` | Copies the ink-studio files the page imports into `web/ink/`. |
 | `tools/dump_stages.js`, `tools/draw_stages.py` | Produce `renders/pipeline-stages.png`. Panels 2–5 use a standalone Python splat projection, not the library renderer. |
@@ -34,7 +35,8 @@ Controls are screen directions: you point where you want to go or face, and the 
 | Behind it | Spins round in a 180° slash and ends facing behind | W A S D or arrows | Swipe starting on the right half |
 | Behind it, with the shield | Spins round in a 180° block and ends facing behind | Shift + W A S D or arrows | Swipe starting on the left half |
 | | Zoom out until the next move (again to zoom back) | Z or **Zoom out** | **Zoom out** (or pinch in) |
-| | Restart after being cut down | R | Restart |
+| | Restart the level | R | Replay |
+| | Level select | M | **Levels** |
 | | Zoom | Scroll (double-click resets) | |
 
 The camera is turned 20°, so each direction snaps to the board direction nearest to it on screen. A swipe counts as long (a dash) past 35% of the screen's short side, and at least 150 px (`?dashswipe=0.35` sets the fraction). Forward swipes hop or dash from either half.
@@ -82,11 +84,24 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 - **Palette.** The `hop.js` palette (background, five ivory steps, three steps each for the dark and light squares) plus five ebony steps for enemies.
 - **Timing.** The whole bake takes about 0.2 s and produces about 23,600 splats in the main world.
 
-### The arena and level 1
+### Levels
+
+- **Data.** `LEVELS` at the top of `web/game.js`. Each level has a name, the board as rows of text (`grid`: `#` a square, anything else none; row 0 is the far edge), the player's start square and facing, its enemies (type `pawn`, `archer` or `brute`; square; facing; `still: true` never walks; `after: n` drops in once n enemies are down), the goal square with the kills that put its fire out, and optional intro lines.
+- **Boards of any shape.** The squares come from the grid, and the frame follows its outline (`ART.sculptBoardFrameCells`); a full square board keeps the arena's frame. Each level's frame and table bake the first time it loads.
+- **Goal.** A glowing goal square (`sculptGoalSquare`) ringed by 16 flickering fire tongues (`sculptFireRing`), with a skull and the kills still needed floating beside it (`sculptKillCounter`, one rig part per count). The fire blocks hops and dashes; at 0 it shrinks away, and standing on the square clears the level.
+- **Flow.** The page opens on the level select (`?level=N` jumps straight to level N; `?intro=0` skips its intro card). A tutorial shows its intro card first; a tap or any key starts it. A cleared level offers **Next level**, **Replay** and **Levels** (M). Dying restarts the level after about 2 s. R restarts at any time; the **Levels** button or M opens the select.
+- **Levels now.** 1 First Steps (an L corridor, 3 pawns, 2 kills), 2 Double Step (5 × 9, a wall of 5 still pawns, 3 kills), 3 Turn the Blade (a plus, 2 archers, then a pawn, 3 kills), 4 The Arena (below; 8 kills: all seven pawns and the brute).
+
+### The archer
+
+- **Behaviour.** A pawn with a bow (`sculptBow`, in its left hand) and no sword; one cut kills it. It looks straight ahead only: when the player is within 4 squares in its lane (`?range=`), shown by 4 danger pips, it draws for 0.6 s (`?draw=`, the tell: the string comes back) and looses an arrow, then rests 1.4 s (`?arest=`). All placeholders.
+- **Arrows.** An arrow flies straight at 2 squares a second (`?aspeed=`) until it hits something or leaves the board, and passes through other enemies. It costs the player 1 HP. A sword swing doesn't touch it.
+- **Parrying an arrow.** An arrow that meets the shield during a parry's active frames flies back at twice the speed, the way the player faces after the parry, in its cyan look (`sculptArrow(..., true)`). Facing sideways and parrying toward the arrow sends it straight back at the archer. A parried arrow cuts down the first enemy it meets and can't hurt the player. Parrying an arrow stuns no one.
+
+### The arena (level 4)
 
 - **Arena.** 12×12 squares (`BOARD`), shared from two baked squares with `createSplatInstances`, framed by the art thread's walnut frame with rank and file inlays, on an oak tabletop ringed with board-game props (checkers, Monopoly houses and a hotel, dice, Othello discs, a Stratego piece, the game box lid). The frame, table and props come from `web/level-art.js` and bake once as their own world, drawn as one static instance (splats facing down are dropped); the frame's rails are the walls. Hops and dashes that would land off the board are refused. The HUD shows the square in chess notation (files a–l, ranks 1–12; the player starts on f1).
-- **Level data.** `LEVEL` at the top of `web/game.js` holds the player's start (centre of the near edge, facing in), the seven pawns (square and walking direction each) and the brute's square. Edit it to change the layout.
-- **Flow.** The pawns drop in at the start. Once every pawn is down, the brute drops in on its square (or the nearest free one). Beating it shows **Board cleared**; being cut down shows **Cut down**. R or **Restart** restarts the whole level, at any time. `?empty=1` starts an empty board with no pawns or brute, for tests.
+- **Flow.** The pawns drop in at the start. Once all seven are down, the brute drops in on its square (or the nearest free one). Beating it puts the goal's fire out. `?empty=1` starts an empty board with no enemies, for tests.
 - **Zoom-out.** Z or the button frames the whole arena; the art grid may grow to 1024 px tall (`?artmax=`) to keep 20 art pixels per world unit.
 - A soft frame on the page fades the screen edges into the background. There is no fog: under an orthographic camera it formed horizontal dither bands that looked like board seams.
 
@@ -107,7 +122,7 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 
 ### Enemies
 
-- **Pool.** One rig part set per pawn in the level (`e0`, `e1`, …), and the brute last.
+- **Pool.** One rig part set per enemy, enough of each type for the busiest level (`POOL`: pawns, then archers, then the brute; `e0`, `e1`, …). A level takes the ones it needs.
 - **Movement.** It hops forward at random intervals of 0.4–2.8 s and waits when the next square is taken. At the board's edge it turns round (0.4 s) and walks back. Stuck behind another piece for 2 s (`?stuck=`), it turns round too. It never turns toward the player.
 - **The pawn brute.** A burly pawn 1.35× the size (the art thread's `sculptBrute`, with an iron collar; contact uses its `bruteSDF`), on one square, with a warhammer (`sculptWarhammer`). It moves like a pawn. It swings when the player is on any of the seven squares round it except the one straight behind, and the hammer sweeps all seven (±149° from its front); all seven show danger pips. Its wind-up is 0.8 s (`?bwindup=`) against a pawn's 0.5 s, with the hammer shaking as it comes up. One sword hit kills it (1 HP, for testing). A hammer blow takes 2 HP (`?bdamage=`, placeholder). It can be parried like any swing, which stuns it for 1 s (placeholder).
 
@@ -156,6 +171,8 @@ cd web && python3 -m http.server 8080   # open http://localhost:8080
 | `?windup=0.5` | Sets the enemy wind-up in seconds. |
 | `?passive=1` | Lets the resting shield block blades too. |
 | `?eside=-1` | Makes enemies swing right instead of left at a player straight ahead. |
+| `?level=3&intro=0` | Opens level 3 directly, without its intro card. |
+| `?range=4&draw=0.6&arest=1.4&aspeed=2` | Archer range in squares, bow draw and rest in seconds, arrow speed in squares a second. |
 | `?hp=3&invuln=1` | Sets the player's hit points and the invulnerable time after a hit. |
 | `?perf=1` | Shows a frame-time readout: fps, and milliseconds per frame for game logic, posing, the render call (including the depth sort) and everything else (GPU and browser). |
 | `?bones=0` | Poses pieces on the CPU instead of with GPU bones (`K.bones`). |

@@ -95,10 +95,12 @@ function depthBounds(row, view) {
 // once per view direction and placement revision, and each frame only the world's own splats are sorted and merged in.
 // world.sortSkip (a Uint8Array, one per world splat) leaves splats out of the order entirely, so they are not drawn.
 function createStaticOrder() {
-  let key = null, depth = null, order = null, refs = null, rowOf = null, visible = null;
+  let key = null, depth = null, order = null, refs = null, rowOf = null, visible = null, nextId = 0;
+  const ids = new WeakMap();
   return {
     prepare(placements, m2, m6, m10) {
-      let versions = placements.length + ':' + m2.toFixed(6) + ',' + m6.toFixed(6) + ',' + m10.toFixed(6);
+      if (!ids.has(placements)) ids.set(placements, ++nextId);   // a new instance set (a new level's board) sorts afresh
+      let versions = ids.get(placements) + ':' + placements.length + ':' + m2.toFixed(6) + ',' + m6.toFixed(6) + ',' + m10.toFixed(6);
       for (const row of placements) versions += ',' + (row.version ?? 0) + (row.authored.visible ? '' : 'h');
       if (versions === key) return;
       key = versions;
