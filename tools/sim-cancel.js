@@ -21,10 +21,10 @@ vm.runInContext(`const location = { search: ${JSON.stringify(query)} }; const do
 const flash = () => {}; const showHp = () => {}; const showStamina = () => {}; const banner = {}; ` + src + `
 state.phase = "empty";   // no level: the sims place pieces themselves
 this.run = function (first, second, at) {
-  state.phi = 0; state.sq = [0, 0]; state.act = null; state.nextSpawn = 1e9; queued = { kind: first[0], side: first[1], q: first[2] };
+  state.phi = 0; state.sq = [0, 0]; state.act = null; state.nextSpawn = 1e9; state.staggerUntil = 0; queue.length = 0; enqueue({ kind: first[0], side: first[1], q: first[2] });
   let prev = null, jump = { yaw: 0 }, cancelled = false, kinds = [];
   for (let t = 0; t < 2.5; t += 1 / 60) {
-    if (!cancelled && t >= at && second) { queued = { kind: second[0], side: second[1], q: second[2] }; cancelled = true; }
+    if (!cancelled && t >= at && second) { enqueue({ kind: second[0], side: second[1], q: second[2] }); cancelled = true; }
     step(t);
     const p = pose(t);
     const id = state.act && state.act.kind + state.act.side + (state.act.q === 2 ? '(180)' : '');
@@ -41,11 +41,11 @@ this.run = function (first, second, at) {
 // An enemy on square (ex, ez) facing the player swings at t = 0; the player presses a move at pressAt. Returns
 // 'P' parried, 'h' hit, 'k' killed it first, '-' nothing.
 this.duel = function (ex, ez, move, pressAt) {
-  state.hp = 99; state.hurtAt = -Infinity; state.dead = null; state.phi = 0; state.sq = [0, 0]; state.act = null; state.nextSpawn = 1e9; queued = null;
+  state.hp = 99; state.hurtAt = -Infinity; state.dead = null; state.phi = 0; state.sq = [0, 0]; state.act = null; state.nextSpawn = 1e9; state.staggerUntil = 0; queue.length = 0;
   const e = enemies[0]; Object.assign(e, { mode: 'swing', sq: [ex, ez], dir: ez ? [0, -Math.sign(ez)] : [-Math.sign(ex), 0], t0: 0, side: ENEMY_SWING_SIDE, struck: false, blocked: false, stunUntil: 0, rows: [] });
   let prev = null;
   for (let t = 0; t < 1.6; t += 1 / 60) {
-    if (!queued && !state.act && t >= pressAt && t < pressAt + 0.02) queued = { kind: move[0], side: move[1], q: move[2] };
+    if (!queue.length && !state.act && t >= pressAt && t < pressAt + 0.02) enqueue({ kind: move[0], side: move[1], q: move[2] });
     step(t); const p = pose(t);
     if (prev && (p.slashing || prev.slashing))
       for (let k = 1; k <= 10; k++) {
@@ -60,11 +60,11 @@ this.duel = function (ex, ez, move, pressAt) {
 };
 // An idle enemy on (ex, ez) facing dir, the player standing still: which side does it swing, and does it land?
 this.ambush = function (ex, ez, dir, idx = 0, parryAt = null, parrySide = 1) {
-  state.hp = 99; state.hurtAt = -Infinity; state.dead = null; state.phi = 0; state.sq = [0, 0]; state.act = null; state.nextSpawn = 1e9; queued = null;
+  state.hp = 99; state.hurtAt = -Infinity; state.dead = null; state.phi = 0; state.sq = [0, 0]; state.act = null; state.nextSpawn = 1e9; state.staggerUntil = 0; queue.length = 0;
   for (const o of enemies) o.mode = 'off';
   const e = enemies[idx]; Object.assign(e, { mode: 'idle', sq: [ex, ez], dir, t0: 0, wait: 1e9, rested: 0, stunUntil: 0, struck: false, blocked: false });
   for (let t = 0, prev = 0; t < 2.5; prev = t, t += 1 / 60) {
-    if (parryAt !== null && t >= parryAt && !state.act && !queued && t < parryAt + 0.02) queued = { kind: 'parry', side: parrySide };
+    if (parryAt !== null && t >= parryAt && !state.act && !queue.length && t < parryAt + 0.02) enqueue({ kind: "parry", side: parrySide });
     step(t); checkEnemyHits(prev, t, null, null); if (e.struck || e.blocked) break;
   }
   return { mode: e.mode, side: e.side, hit: e.struck, parried: e.blocked };

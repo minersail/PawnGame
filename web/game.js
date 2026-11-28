@@ -35,7 +35,6 @@ const PARRY_TURNS = true;          // a parry turns the pawn a quarter turn towa
 // The new move starts partway in, at the wind-up frame nearest the current pose, and cross-fades from it.
 const ACTIVE = { swing: [0.25, 0.55], parry: [0.15 * PARRY_BASE / PARRY, (0.6 * PARRY_BASE + PARRY_HOLD) / PARRY] };   // the slash; the shield up (bash and hold)
 const BLEND = num('blend', 0.15);           // seconds of cross-fade into a cancelling move
-const CANCEL_BUFFER = num('buffer', 0.15);  // a press during active frames still cancels if the window opens within this
 // PLACEHOLDER: a cancelled move's quarter turn still counts, so swing left into parry right ends facing the same way,
 // and left into left turns 180°.
 const STUN = num('stun', 1.0);              // seconds an enemy is stunned after its blade meets an active parry
@@ -578,7 +577,6 @@ const state = {
 };
 window.__endless = state; // for tests
 const held = new Map();   // held direction keys -> screen direction (0 up, 1 left, 2 down, 3 right)
-let queued = null;         // { kind: 'dir', sdir, dash, shield } or { kind, side }, waiting for the current action
 let followUp = null;       // a second move to run straight after (two swings for BEHIND = 'double')
 
 // Screen direction (0 up, 1 left, 2 down, 3 right) -> the board direction nearest to it as seen on screen
@@ -646,7 +644,7 @@ function startLevel(now) {
   Object.assign(state, { sq: LV.start.sq.slice(), phi: phiOf(LV.start.dir), act: null, dead: null, hp: PLAYER_HP,
     hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true,
     phase: EMPTY ? 'empty' : state.hold || 'play' });
-  queued = null; followUp = null; arrows.length = 0;
+  clearQueue(); state.staggerUntil = 0; arrows.length = 0;
   for (const e of enemies) {
     if (e.mode !== 'off' || e.cut) { e.dirty = true; if (e.cut) e.restore = true; }
     Object.assign(e, { mode: 'off', stunUntil: 0, rested: 0, stuckSince: null, def: null });
@@ -777,7 +775,7 @@ function stepArrows(prevNow, now, stage, rig) {
         if (touchesPawn(p, tip, ART.ARROW.r)) {
           arrows.splice(arrows.indexOf(a), 1);
           if (tm - state.hurtAt >= INVULN) {
-            state.hurtAt = tm; state.hp -= 1; showHp();
+            state.hurtAt = tm; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
             if (state.hp <= 0) killPlayerBy(tn => arrowBlade(a, tn), -ART.ARROW.tip, p, stage, tm);
             else flash('Hit');
           }
@@ -803,25 +801,47 @@ function checkGoal() {
   showBanner('won');
 }
 
-// Cancel a swing or parry into another, outside its active frames. Directions are read against the facing before
-// the move (in its wind-up) or after it (in its recovery, once the body has visibly turned).
-function cancelInto(now) {
-  const a = state.act;
-  if (!a || !(a.kind === 'swing' || a.kind === 'parry') || !queued || state.dead) return;
-  const u = actU(a, now), [s0, s1] = ACTIVE[a.kind];
-  if (u >= s0 && u < s1) return;                       // active frames can't be cancelled
-  if (now - queued.at > CANCEL_BUFFER) return;         // pressed too early: it runs after the move instead
-  let next = queued;
-  if (next.kind === 'dir') {
-    const phi0 = state.phi;
-    state.phi += u >= s1 ? a.side * (a.q || 1) * Math.PI / 2 : 0;
-    next = moveToward(next);
-    state.phi = phi0; followUp = null;
-  }
-  if (!next || !(next.kind === 'swing' || next.kind === 'parry')) return;   // hops and dashes wait for the move to end
-  const from = sideChannels(a, now), yaw = state.phi + from.turn;
-  state.phi += a.side * (a.q || 1) * Math.PI / 2;      // the cancelled move's turn still counts
-  // enter the new move at the wind-up frame nearest the current pose (sword and shield channels)
+// ---------- the player's state machine ----------
+// Every action runs three phases on the game clock: windup (cancellable), active (committed: the blade is live, the
+// shield is up, or the pawn is in the air) and recovery (cancellable). TRANSITIONS says which queued moves may start
+// from each action and phase; any other move waits in the queue. The animation follows from the same clock
+// (sideChannels cross-fades a cancel), so gameplay drives the look and contact can sample any instant.
+const PHASES = { hop: [0.22, 0.7], dash: [0.15, 0.72], swing: ACTIVE.swing, parry: ACTIVE.parry };
+const ANY = ['swing', 'parry', 'hop', 'dash'];
+// A hop's or dash's wind-up (the crouch) lasts 0.13 s, too short to react in, so a swing or parry pressed then is
+// almost always the next move of a combo (an L swipe's second leg lands there). It waits for the recovery instead of
+// cancelling the hop. ?hopcancel=1 lets it cancel the hop and stay on the square, as the design's table has it.
+const HOP_CANCEL = params.get('hopcancel') === '1' ? ['swing', 'parry'] : [];   // PLACEHOLDER
+const TRANSITIONS = {
+  hop: { windup: HOP_CANCEL, recovery: ANY },
+  dash: { windup: HOP_CANCEL, recovery: ANY },
+  swing: { windup: ['parry'], recovery: ANY },
+  parry: { windup: ['swing'], recovery: ANY }
+};
+function phaseOf(a, now) {
+  const u = actU(a, now), [s0, s1] = PHASES[a.kind];
+  return u < s0 ? 'windup' : u < s1 ? 'active' : 'recovery';
+}
+const turnOf = a => (a.kind === 'swing' || (a.kind === 'parry' && PARRY_TURNS)) ? a.side * (a.q || 1) * Math.PI / 2 : 0;
+// The combo queue: up to QUEUE_MAX moves, first in first out. The move at the head expires QUEUE_EXPIRY seconds after
+// it got there if it still can't start. A screen direction becomes a pawn move only when that move starts, against
+// the facing at that moment, so the gesture is always where you want to go or face.
+const QUEUE_MAX = num('queue', 3);           // PLACEHOLDER
+const QUEUE_EXPIRY = num('expiry', 0.4);     // PLACEHOLDER: seconds
+const HIT_STAGGER = num('stagger', 0.3);     // PLACEHOLDER: seconds the player can't act after a hit
+const queue = [];
+const enqueue = m => { if (queue.length < QUEUE_MAX) queue.push(m); };
+const clearQueue = () => { queue.length = 0; followUp = null; };
+window.__queue = queue; // for tests
+
+// The side-move channels of a hop or dash in progress (the body at rest, squashed as the hop has it), so a swing or
+// parry that cancels it can cross-fade from there
+function hopChannels(a, now) {
+  const h = (a.kind === 'dash' ? dashPose : hopPose)(Math.min(1, (now - a.t0) / DURATION[a.kind]));
+  return { ...REST_CH, sy: h.sy };
+}
+// Start a swing or parry partway in, at the wind-up frame nearest the pose `from` (channels) at body yaw `yaw`
+function enterSide(next, from, yaw, now) {
   let u0 = 0, best = Infinity;
   for (let i = 0; i <= 12; i++) {
     const t = 0.9 * ACTIVE[next.kind][0] * i / 12, c = moveChannels(next.kind, t, next.side, next.q);
@@ -830,7 +850,74 @@ function cancelInto(now) {
   }
   const debt = yaw - (state.phi + moveChannels(next.kind, u0, next.side, next.q).turn);
   state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now - u0 * DURATION[next.kind], u0, tb: now, from, debt };
-  queued = null;
+}
+// Start a hop or dash the way the pawn faces, if it may: never onto an enemy (its square, or the one it is hopping
+// into), off the board or through a lit goal. A dash passes over its first square, enemy or not. Out of stamina, a
+// dash is a plain hop. Returns whether it started.
+function startHop(kind, now) {
+  const [fx, fz] = facingVec(state.phi), dir = [Math.round(fx), Math.round(fz)];
+  if (kind === 'dash' && state.stamina < 1) kind = 'hop';
+  const n = kind === 'dash' ? DASH_SQUARES : 1;
+  const land = sqKey(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]);
+  const lit = goalLit() && [...Array(n).keys()].some(k => isGoal(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
+  if (!inBoard(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]) || enemySquares().has(land) || lit) return false;
+  state.act = { kind, dir, t0: now };
+  if (kind === 'dash') spendStamina(now);
+  return true;
+}
+// End the current action where it stands: a hop or dash lands (only from its recovery, where it already has), and a
+// swing's or parry's quarter turn counts, cancelled or not
+function settle(a, landed) {
+  if (a.kind === 'hop' || a.kind === 'dash') {
+    if (landed) { const n = a.kind === 'dash' ? DASH_SQUARES : 1; state.sq[0] += n * a.dir[0]; state.sq[1] += n * a.dir[1]; }
+  } else state.phi += turnOf(a);
+  state.act = null;
+}
+// Try to start the move at the head of the queue (or a held forward key's hop)
+function advance(now) {
+  if (state.dead || now < (state.staggerUntil ?? 0)) return;
+  const a = state.act;
+  const ph = a ? phaseOf(a, now) : 'idle';
+  let entry = followUp ?? queue[0];
+  if (ph === 'active') { if (entry) entry.headAt = now; return; }
+  if (!entry) {   // a held key that points the way the pawn faces keeps it hopping, once each landing has mostly settled
+    if (heldForward() && (!a || (a.kind === 'hop' && actU(a, now) >= CHAIN_AT))) { if (a) settle(a, true); startHop('hop', now); }
+    return;
+  }
+  if (entry.headAt === undefined) entry.headAt = now;   // the expiry clock runs only while a move could start (see above)
+  if (!followUp && now - entry.headAt > QUEUE_EXPIRY) { queue.shift(); return; }   // waited too long at the head
+  // resolve a screen direction against the facing the move will start from: after the current move's turn once
+  // that has visibly happened (its recovery), before it during its wind-up
+  let next = entry;
+  if (entry.kind === 'dir') {
+    const phi0 = state.phi;
+    if (a && ph === 'recovery') state.phi += turnOf(a);
+    const fu = followUp; next = moveToward(entry);
+    if (fu) followUp = fu;   // keep a pending second swing, if any (BEHIND = 'double')
+    state.phi = phi0;
+  }
+  const take = () => { if (followUp && entry === followUp) followUp = null; else queue.shift(); };
+  if (!next) { take(); return; }   // no move that way (behind, with ?behind=none)
+  const side = next.kind === 'swing' || next.kind === 'parry';
+  if (a && !TRANSITIONS[a.kind][ph].includes(next.kind)) return;   // not from here: it waits (until it expires)
+  if (!a) {
+    take();
+    if (side) state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now };
+    else startHop(next.kind, now);
+    return;
+  }
+  take();
+  if (side) {
+    const fromSide = a.kind === 'swing' || a.kind === 'parry';
+    const from = fromSide ? sideChannels(a, now) : hopChannels(a, now);
+    const yaw = state.phi + (fromSide ? from.turn : 0);
+    settle(a, ph === 'recovery');
+    enterSide(next, from, yaw, now);
+  } else {
+    const from = a.kind === 'swing' || a.kind === 'parry' ? sideChannels(a, now) : null;
+    settle(a, ph === 'recovery');
+    if (startHop(next.kind, now) && from) Object.assign(state.act, { from, tb: now });   // sword and shield cross-fade home
+  }
 }
 
 // A held direction key that points the way the pawn faces keeps it hopping
@@ -839,40 +926,12 @@ const heldForward = () => [...held.values()].some(sdir => same(boardDir(sdir), f
 function step(now) {
   if (state.restartPending || !state.phase) { state.restartPending = false; startLevel(now); }
   if (state.dead && now - state.dead.t0 > 2.2 && state.phase === 'play') state.restartPending = true;   // dying restarts the level
-  if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won') { queued = null; followUp = null; held.clear(); }
+  if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won') { clearQueue(); held.clear(); }
   if (state.staminaAt !== null && now >= state.staminaAt) gainStamina(now);
   const a = state.act;
-  if (a) {
-    const u = (now - a.t0) / DURATION[a.kind];
-    const chain = a.kind === 'hop' && u >= CHAIN_AT && (heldForward() || queued);
-    if (u >= 1 || chain) {
-      if (a.kind === 'hop') { state.sq[0] += a.dir[0]; state.sq[1] += a.dir[1]; }
-      else if (a.kind === 'dash') { state.sq[0] += DASH_SQUARES * a.dir[0]; state.sq[1] += DASH_SQUARES * a.dir[1]; }
-      else if (a.kind === 'swing' || (a.kind === 'parry' && PARRY_TURNS)) state.phi += a.side * (a.q || 1) * Math.PI / 2;
-      state.act = null;
-    }
-  }
-  if (state.dead) { state.act = null; queued = null; followUp = null; }
-  if (queued && queued.at === undefined) queued.at = now;
-  cancelInto(now);
-  if (!state.act && !state.dead) {
-    let next = followUp ?? queued ?? (heldForward() ? { kind: 'hop' } : null);
-    if (followUp) followUp = null; else queued = null;
-    if (next?.kind === 'dir') next = moveToward(next);
-    if (next?.kind === 'hop' || next?.kind === 'dash') {
-      const [fx, fz] = facingVec(state.phi), dir = [Math.round(fx), Math.round(fz)];
-      if (next.kind === 'dash' && state.stamina < 1) next = { kind: 'hop' };   // out of stamina: a plain hop
-      // Never land on an enemy: its square, or the square it is hopping into, refuses the move. A dash passes over
-      // its first square, enemy or not.
-      const n = next.kind === 'dash' ? DASH_SQUARES : 1;
-      const land = sqKey(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]);
-      const lit = goalLit() && [...Array(n).keys()].some(k => isGoal(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
-      if (inBoard(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]) && !enemySquares().has(land) && !lit) {   // the wall (and the fire) stops it
-        state.act = { kind: next.kind, dir, t0: now };
-        if (next.kind === 'dash') spendStamina(now);
-      }
-    } else if (next) state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now };
-  }
+  if (a && actU(a, now) >= 1) settle(a, true);   // the action ran its course
+  if (state.dead) { state.act = null; clearQueue(); }
+  advance(now);
   stepEnemies(now);
   checkGoal();
   // Rebase so render coordinates stay small however far the pawn walks.
@@ -945,6 +1004,10 @@ function pose(now) {
     x += a.dir[0] * d; z += a.dir[1] * d; y = h.y;
     A = K.M.mul(hopMatrix(h, a.dir), rotY(phi));
     if (dash) { c.lean = -0.5 * Math.min(1, Math.max(0, -h.tilt / 0.4)); c.shR += 0.04; }   // sword and shield swept back by the rush
+    if (a.from) {   // started from a swing's or parry's recovery: the sword and shield blend back from where it left them
+      const k = ease(Math.min(1, Math.max(0, (now - a.tb) / BLEND)));
+      for (const n of CHANNELS) if (n !== 'sy') c[n] = a.from[n] + (c[n] - a.from[n]) * k;
+    }
   } else if (a?.kind === 'swing' || a?.kind === 'parry') {
     u = actU(a, now); side = a.side;
     c = sideChannels(a, now);
@@ -1078,7 +1141,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       e.struck = true;
       if (tm - state.hurtAt < INVULN) break;
       state.hurtAt = tm; state.hp -= e.boss ? BRUTE_DAMAGE : 1;
-      showHp();
+      showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) killPlayer(e, ep, p, hit[0], stage, tm);
       else flash('Hit');
       break;
@@ -1205,8 +1268,8 @@ window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 // ---------- input ----------
 
 // Any control brings the camera back from the zoomed-out view
-const press = (kind, side = 0) => { state.zoomOut = false; queued = { kind, side }; };
-const pressDir = (sdir, dash, shield) => { state.zoomOut = false; queued = { kind: 'dir', sdir, dash, shield }; };
+const press = (kind, side = 0) => { state.zoomOut = false; enqueue({ kind, side }); };
+const pressDir = (sdir, dash, shield) => { state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
 const zoomOut = () => { state.zoomOut = true; };
 
 // Keyboard: W A S D or the arrows are screen directions. F toggles sword / shield mode, and holding Shift uses the
@@ -1253,12 +1316,50 @@ function swipe(dx, dy, shield = false) {
 window.__swipe = swipe; // for tests
 zoomBtn.addEventListener('click', () => { if (state.zoomOut) state.zoomOut = false; else zoomOut(); });
 
-const touches = new Map();   // pointerId -> { x, y, x0, y0 }
+// One stroke (finger down to finger up) can hold several legs: a new leg starts where the stroke turns by CORNER° or
+// more and the new part is at least LEG_MIN of the screen's short side. Each leg enqueues as soon as it is recognised,
+// mid-stroke; the last one on lift. Whether sideways legs swing or parry is set by the half the stroke started on.
+const CORNER = num('corner', 60);   // PLACEHOLDER: degrees
+const LEG_MIN = num('leg', 0.06);   // PLACEHOLDER: fraction of the screen's short side
+function createStroke(x0, y0) {
+  let ax = x0, ay = y0, ex = x0, ey = y0, legs = 0;
+  const minLeg = () => LEG_MIN * Math.min(innerWidth, innerHeight), cosCorner = Math.cos(CORNER * DEG);
+  return {
+    // a point of the stroke; returns a finished leg [dx, dy] when this point turns a corner
+    move(x, y) {
+      const L = Math.hypot(ex - ax, ey - ay), vx = x - ex, vy = y - ey, vl = Math.hypot(vx, vy);
+      if (L < minLeg()) {   // the leg has no direction yet: follow the point furthest from where it started
+        if (Math.hypot(x - ax, y - ay) > L) { ex = x; ey = y; }
+        return null;
+      }
+      if (!vl) return null;
+      if ((vx * (ex - ax) + vy * (ey - ay)) / (vl * L) >= cosCorner) { ex = x; ey = y; return null; }   // still going its way
+      if (vl < minLeg()) return null;   // turning, but not far enough yet to be a leg of its own
+      const leg = [ex - ax, ey - ay];
+      ax = ex; ay = ey; ex = x; ey = y; legs++;
+      return leg;
+    },
+    // the lift: the last leg, if it is long enough (any length past a tap for a stroke of one leg)
+    end(x, y) {
+      this.move(x, y);
+      const dx = ex - ax, dy = ey - ay, len = Math.hypot(dx, dy);
+      return len >= (legs ? minLeg() : SWIPE_MIN) ? [dx, dy] : null;
+    }
+  };
+}
+// for tests: run a stroke through the points [[x, y], ...]; shield as for a swipe
+window.__stroke = (pts, shield = false) => {
+  const st = createStroke(...pts[0]);
+  for (const q of pts.slice(1, -1)) { const leg = st.move(...q); if (leg) swipe(...leg, shield); }
+  const last = st.end(...pts[pts.length - 1]); if (last) swipe(...last, shield);
+};
+
+const touches = new Map();   // pointerId -> { x, y, x0, y0, stroke }
 let pinch = null;            // starting distance between two fingers
 canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') return;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
-  touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, stroke: createStroke(e.clientX, e.clientY) });
   if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
 });
 canvas.addEventListener('pointermove', e => {
@@ -1269,14 +1370,16 @@ canvas.addEventListener('pointermove', e => {
     const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
     if (d < 0.7 * pinch) zoomOut();
     else if (d > 1.3 * pinch) state.zoomOut = false;
+    return;
   }
+  if (touches.size === 1) { const leg = t.stroke.move(t.x, t.y); if (leg) swipe(...leg, t.x0 < innerWidth / 2); }   // a leg mid-stroke
 });
 const lift = e => {
   const t = touches.get(e.pointerId);
   if (!t) return;
   touches.delete(e.pointerId);
   if (pinch) { if (!touches.size) pinch = null; return; }   // fingers of a pinch don't swipe
-  if (e.type === 'pointerup') swipe(t.x - t.x0, t.y - t.y0, t.x0 < innerWidth / 2);   // left half parries
+  if (e.type === 'pointerup') { const leg = t.stroke.end(e.clientX, e.clientY); if (leg) swipe(...leg, t.x0 < innerWidth / 2); }   // left half parries
 };
 canvas.addEventListener('pointerup', lift);
 canvas.addEventListener('pointercancel', lift);
