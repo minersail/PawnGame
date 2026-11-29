@@ -176,7 +176,7 @@ Only two; every other setting is a constant at the top of `web/game.js` (many ar
 
 | Option | Effect |
 | --- | --- |
-| `?halo=0` | Turns off the screen-space halo round the pieces (on by default). |
+| `?halo=1` | Turns on the screen-space halo round the pieces (off by default: it is slow, and breaks when a pawn is cut). |
 | `?perf=1` | Shows the debug frame-time readout: fps, and milliseconds per frame for game logic, posing, the render calls (including the depth sort) and everything else (GPU and browser). |
 
 ### Testing hooks
@@ -194,8 +194,7 @@ Only two; every other setting is a constant at the top of `web/game.js` (many ar
 - **GPU bones.** Every piece splat is tagged with its part's bone (`K.bones.tag`), so the shader poses it. The CPU no longer rewrites and re-uploads piece splats each frame.
 - **Cached sort.** The camera never rotates, so the depth order of the board and arena instances only changes when a row changes. The renderer patch in `web/ink/src/webgl/view.mjs` keeps that order and merges in the counting-sorted world splats each frame.
 - **Hidden parts.** Parts posed with the hidden pose are left out of the sort and the draw (`world.sortSkip`).
-- **Halo.** The board darkens in a soft 2-art-pixel band round every piece (Jordan's outline pick D). The frame and a pieces-only mask (the same world with everything but the pieces skipped, and no board) render at art resolution into textures, and `web/halo-pass.js` (the art thread's) composites them to the canvas. It costs a second render each frame; `?halo=0` turns it off.
-- **Halo.** The board darkens in a soft 2-art-pixel band round every piece (Jordan's outline pick D). The frame and a pieces-only mask (the same world with everything but the pieces skipped, and no board) render at art resolution into textures, and `web/halo-pass.js` (the art thread's) composites them to the canvas. It costs a second render each frame; `?halo=0` turns it off.
+- **Halo.** The board darkens in a soft 2-art-pixel band round every piece (Jordan's outline pick D). The frame and a pieces-only mask (the same world with everything but the pieces skipped, and no board) render at art resolution into textures, and `web/halo-pass.js` (the art thread's) composites them to the canvas. It costs a second render each frame. It is off by default, since it slows the game and breaks when a pawn is cut; `?halo=1` turns it on.
 - **Desk lamp.** A warm area light (`world.areaLights`) follows the camera target. The renderer re-lights every world splat on the CPU each frame for it; a patch in `web/ink/src/webgl/light-emitters.mjs` adds a fast path for still and GPU-skinned splats (about 100 ms down to about 8 ms a frame in the cloud).
 - **Measured.** In the cloud on SwiftShader, the JavaScript per frame went from about 6.8 ms to about 5.3 ms. Almost all of the frame there is the software GPU.
 
