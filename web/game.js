@@ -146,7 +146,9 @@ const courtyard = Array.from({ length: 9 }, (_, z) => z === 0 ? '....G....' : z 
 LEVELS.push(
   fromMap('The Gauntlet', ['#.G.#', '#...#', '#.D.#', '#x.x#', '#.d.#', '#^^^#', '#...#', '#.r.#', '#vvv#', '#...#', '#x.x#', '#...#', '#^^^#', '#.@.#'], 2,
     { intro: ['Spikes rise on a beat: red, then blue. Watch them shimmer before they come up.', 'A sword cut breaks a cardboard box.'] }),
-  fromMap('Crate Rooms', ['r..#..D#..G', '...x...#...', '...#...x...', '#x###.###x#', '..d#...#.l.', '...x.u.x...', '...#...#...', '###x###.###', '...#...#...', '.@.x...x.L.', '...#...#...'], 4),
+  // Crate Rooms' row 7 as sketched ('###x###.###') put its box and door against walls, which cut the bottom rooms off
+  // from the rest; it now lines up with row 3: a box into the left room, a door into the middle one
+  fromMap('Crate Rooms', ['r..#..D#..G', '...x...#...', '...#...x...', '#x###.###x#', '..d#...#.l.', '...x.u.x...', '...#...#...', '#x###.#####', '...#...#...', '.@.x...x.L.', '...#...#...'], 4),
   fromMap('Islands', ['...o...o..G.', '.R.o.d.o....', '...o...o....', '...o...o.L..', '.@.o.l.o....', '...o...o....'], 3,
     { intro: ['A dash carries you over one pit, if it lands on a square. A hop never will.'] }),
   fromMap('Spike Courtyard', courtyard, 3),
@@ -228,7 +230,7 @@ const CAM_SPRING = 4.7 / HOP;
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.)
-const CHUNK = { r: 0.18, playerR: 0.12, min: 10, pieces: 6, speed: 1.4, up: 0.9, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
+const CHUNK = { r: 0.26, playerR: 0.2, min: 24, pieces: 8, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
 const FPS_CAP = 30;   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
@@ -1227,12 +1229,19 @@ const stepsFor = dt => Math.min(40, Math.max(4, Math.ceil(dt / 0.004)));
 // The player's blade against each enemy's shape
 function checkHits(prev, cur, stage, rig) {
   if (state.dead || (!cur.slashing && !prev?.slashing)) return;
-  if (cur.slashing) for (const b of state.boxes) {   // a cut through a cardboard box breaks it
-    if (b.broken) continue;
-    const [bx, bz] = toRender(b.sq), m = 0.05;
-    const t = BLADE_TS.find(t => { const q = bladePoint(cur, t);
-      return Math.abs(q[0] - bx) < ART.BOX.w + m && Math.abs(q[2] - bz) < ART.BOX.d + m && q[1] < ART.BOX.h + m; });
-    if (t !== undefined) breakBox(b, bladePoint(cur, t), cur);
+  // a cut through a cardboard box breaks it, sampled between frames like the enemy check below (a box dead ahead is
+  // only grazed by the blade's sweep, and at 30 fps a single sample per frame missed it: Crate Rooms' doorway boxes)
+  const BSTEPS = prev ? stepsFor(cur.now - prev.now) : 1;
+  for (let s = 1; s <= BSTEPS; s++) {
+    const tm = !prev ? cur.now : prev.now + (cur.now - prev.now) * s / BSTEPS, p = s === BSTEPS || !prev ? cur : pose(tm);
+    if (!p.slashing) continue;
+    for (const b of state.boxes) {
+      if (b.broken) continue;
+      const [bx, bz] = toRender(b.sq), m = 0.1;
+      const t = BLADE_TS.find(t => { const q = bladePoint(p, t);
+        return Math.abs(q[0] - bx) < ART.BOX.w + m && Math.abs(q[2] - bz) < ART.BOX.d + m && q[1] < ART.BOX.h + m; });
+      if (t !== undefined) breakBox(b, bladePoint(p, t), p);
+    }
   }
   for (const e of enemies) {
     if (!LIVE.includes(e.mode)) continue;

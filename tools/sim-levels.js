@@ -25,6 +25,18 @@ check('kills: 2, 4, 3, 3, 4', levels.map(L => L.kills).join() === '2,4,3,3,4');
 check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS[7]; return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
 check('archers and the brute guard; pawns march', run(`LEVELS.slice(4).every(L => L.enemies.every(e => e.type === 'pawn' ? !e.still : e.still))`));
 
+// every map level can be finished: the goal and enough enemies reachable from the start by hops (boxes break) and
+// dashes over one pit
+const reach = run(`LEVELS.slice(4).map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
+  const floor = k => L.has.has(k) && !L.wallSet.has(k);
+  while (q.length) { const [x, z] = q.shift();
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const n of [[x + dx, z + dz], [x + 2 * dx, z + 2 * dz]]) {
+      const k = n.join(), mid = (x + dx) + ',' + (z + dz);
+      if (seen.has(k) || !floor(k) || (n[0] !== x + dx || n[1] !== z + dz) && !L.pitSet.has(mid)) continue;
+      seen.add(k); q.push(n); } }
+  return { name: L.name, goal: seen.has(L.goal.sq.join()), enemies: L.enemies.filter(e => seen.has(e.sq.join())).length, kills: L.goal.kills }; })`);
+for (const r of reach) check(`${r.name} can be finished`, r.goal && r.enemies >= r.kills, JSON.stringify(r));
+
 // ---- movement ----
 run(`use('The Keep')`);
 check('hop into a pit refused', !ctx.hopFrom([1, 0], [0, 1], 'hop'));
