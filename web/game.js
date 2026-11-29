@@ -1863,7 +1863,9 @@ function start() {
       if (has(n)) for (const i of rig.list[rig.part(n)]) { owner[i] = e.i + 1; rowsOf[e.i].push(i); }
     }
     const turns = [0, 1, 2, 3].map(k => rotY(k * Math.PI / 2));
-    const probe = K.light.system(stage, capture, [], { ...sun, parts: enemies.flatMap(e => [`e${e.i}`, `e${e.i}sword`]).filter(has) });
+    // (the sun goes in as o.sun: passed flat, as it was until 2026-11-29, the probe had no sun, so all four tables came
+    // out the same rest shading and an enemy's light turned with it)
+    const probe = K.light.system(stage, capture, [], { sun: { ...sun, parts: enemies.flatMap(e => [`e${e.i}`, `e${e.i}sword`]).filter(has) } });
     const tables = turns.map(A => {
       for (const e of enemies) {
         rig.set(`e${e.i}`, A, EREST(e.i), EREST(e.i));
