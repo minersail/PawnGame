@@ -1513,7 +1513,7 @@ function start() {
         rig.child('sword', 'pawn', p.swordA, HAND, p.grip);
         rig.child('shield', 'pawn', p.shieldA, SHIELD_BAKE, p.shieldAt);
       }
-      if (state.dead || params.get('halo') === '0') rig.set('halo', ...HIDDEN);
+      if (state.dead || params.get('halo') !== '1') rig.set('halo', ...HIDDEN);
       else rig.set('halo', I3, HALO_REST(-1), [p.x, p.y, p.z]);
       const sh = 1 - 0.45 * Math.min(1, p.y / 0.8);
       rig.set('shadow', [sh, 0, 0, 0, 1, 0, 0, 0, sh], [0, 0, 0], [p.x, 0, p.z]);
@@ -1557,7 +1557,7 @@ function start() {
         }
         const ep = enemyPose(e, p.now);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
-        if (params.get('halo') === '0') rig.set(`e${e.i}halo`, ...HIDDEN);
+        if (params.get('halo') !== '1') rig.set(`e${e.i}halo`, ...HIDDEN);
         else rig.set(`e${e.i}halo`, I3, HALO_REST(e.i), [ep.x, ep.y, ep.z]);
         if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
