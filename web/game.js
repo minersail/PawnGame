@@ -1662,6 +1662,18 @@ function start() {
   // board renders live instead). It covers every view the camera can reach: the camera follows the pawn over the
   // board, so its target stays within the squares' extent.
   const allSkip = new Uint8Array(N).fill(1);
+  // The canvas is the art grid plus a one-pixel margin all round, stretched so the margin sits just off screen; it
+  // then slides by the fraction of an art pixel (fx right, fy up, each within ±0.5) that the snapped camera left out.
+  let slid = '';
+  function slideCanvas(art, fx, fy) {
+    const sx = innerWidth / art.width, sy = innerHeight / art.height;
+    const size = `${art.width}|${art.height}|${innerWidth}|${innerHeight}`;
+    if (slid !== size) {
+      slid = size;
+      Object.assign(canvas.style, { left: -sx + 'px', top: -sy + 'px', width: innerWidth + 2 * sx + 'px', height: innerHeight + 2 * sy + 'px' });
+    }
+    canvas.style.transform = `translate(${(-fx * sx).toFixed(2)}px, ${(fy * sy).toFixed(2)}px)`;
+  }
   let boardPic = null;   // { key, base: [r, u] of the first tile's target, tb }
   function bakeBoardPicture(key, width, height, px, cam, rows, now) {
     const { right, up, back, along } = cam;
@@ -1746,10 +1758,13 @@ function start() {
     const tPose = performance.now();
     world.anim.update(dt, now);
     const tRender = performance.now();
-    const { width, height } = artSize();
+    const art = artSize();
     // Pixel-snapped camera: the target moves across the screen only in whole art pixels, so the still board scrolls
-    // as one rigid picture instead of re-resolving its splats at a new sub-pixel offset every frame (the shimmer)
-    const px = 2 * viewHalfHeight(width, height) * state.camZoom / height;
+    // as one rigid picture instead of re-resolving its splats at a new sub-pixel offset every frame (the shimmer).
+    // The art grid renders one pixel wider on every side than the screen shows; the canvas then slides by the part of
+    // a pixel the snapping left out (CSS, below), so the view still glides smoothly. px: one art pixel in world units.
+    const px = 2 * viewHalfHeight(art.width, art.height) * state.camZoom / art.height;
+    const width = art.width + 2, height = art.height + 2;
     const cy = Math.cos(CAM.yaw), sy = Math.sin(CAM.yaw), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
     const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy];
     const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
@@ -1763,7 +1778,7 @@ function start() {
     const target = [0, 1, 2].map(k => right[k] * sr + up[k] * su + back[k] * tb);
     lamp.at[0] = target[0]; lamp.at[2] = target[2];   // the desk lamp follows the camera
     // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
-    const camera = { target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
+    const camera = { target, dist: px * height / 2 / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
     if (settled && boardPic?.key !== key) bakeBoardPicture(key, width, height, px, { right, up, back, along, camera, tb }, rows, now);
     const split = boardPic?.key === key;   // the board from its picture; else (the zoom easing) the board renders live
     window.__split = split;   // for tests: whether the board came from its picture this frame
@@ -1775,6 +1790,7 @@ function start() {
       shift: split ? [Math.round((sr - boardPic.base[0]) / px), Math.round((su - boardPic.base[1]) / px)] : [0, 0],
       lamp: { px, pitch: CAM.pitch, foot: 0.6 * Math.cos(CAM.pitch), height: lamp.at[1], reach: lamp.radius, gain: LAMP_GLOW, color: LAMP_LINEAR } });
     else if (!passWarned) { passWarned = true; console.warn('frame pass: the renderer gave no ownership or depth texture this frame'); }
+    slideCanvas(art, (tr - sr) / px, (tu - su) / px);
     coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
     const zl = state.zoomOut ? 'Zoom in' : 'Zoom out';
     if (zoomBtn.textContent !== zl) zoomBtn.textContent = zl;
