@@ -201,6 +201,7 @@ const BRUTE_K = 1.35;                            // size against a pawn
 const BRUTE_WINDUP = 0.8;        // the tell (a pawn's is 0.5 s)
 const BRUTE_SLASH = 0.45, BRUTE_RECOVER = 0.6;
 const BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
+const BRUTE_HP = 3;              // hit points (Jordan, 2026-11-29); every other enemy has 1
 const BRUTE_DAMAGE = 2;          // PLACEHOLDER: hit points a hammer blow takes
 const BRUTE_ARC = 2.6;                           // the hammer sweeps ±149° round from the front
 const HAMMER = [0.3, 1.66];                      // contact runs along the handle up through the head
@@ -774,7 +775,7 @@ function startLevel(now) {
       const e = enemies.find(e => e.type === d.type && !used.has(e));
       if (!e) continue;
       used.add(e); e.def = d;
-      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true });
+      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
     }
   }
   taken.textContent = 0; showHp(); showStamina(); showLevel();
@@ -786,7 +787,7 @@ function dropIn(e, now) {
   for (let r = 0; r < Math.max(LV.w, LV.h) && (busy.has(sqKey(...sq)) || !walkable(...sq)); r++)
     sq = [...Array((2 * r + 1) ** 2).keys()].map(k => [want[0] + (k % (2 * r + 1)) - r, want[1] + Math.floor(k / (2 * r + 1)) - r])
       .find(q => walkable(...q) && !busy.has(sqKey(...q))) ?? sq;
-  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 } });
+  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 }, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
   if (e.boss) flash('The brute');
 }
 
@@ -910,6 +911,7 @@ function stepArrows(prevNow, now, stage, rig) {
         if (e) {
           arrows.splice(arrows.indexOf(a), 1);
           const ep = enemyPose(e, tm), dir = [a.dir[0], 0, a.dir[1]];
+          if (!wound(e, a)) break;   // the brute takes it and stands
           knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: tip, dir, r: CHUNK.r, now: tm });
           killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, 0, ep.z], ep.phi, dir, tm));
           break;
@@ -1257,7 +1259,7 @@ function checkHits(prev, cur, stage, rig) {
       const tm = !prev ? cur.now : prev.now + (cur.now - prev.now) * s / STEPS;
       const p = s === STEPS || !prev ? cur : pose(tm), ep = enemyPose(e, tm);
       const t = BLADE_TS.find(t => touchesPawn(ep, bladePoint(p, t)));
-      if (t !== undefined) killEnemy(e, ep, p, t, stage, rig, tm);
+      if (t !== undefined && state.act !== e.hitBy) { if (wound(e, state.act)) killEnemy(e, ep, p, t, stage, rig, tm); else break; }
     }
   }
 }
@@ -1398,6 +1400,13 @@ function restoreChunks(owner) {
 // An arrow's kill: nothing is sliced (the cut has no top), the piece wobbles and goes down as in a sword death
 const arrowCut = (pos, phi, dir, now) => ({ g: pos, n: [0, 1, 0], h: 0.6, slide: norm([dir[0], 0, dir[2]]), pos, split: false, phi, t0: now });
 
+// A hit on an enemy: one per swing or arrow (`by`). True when it is the last hit point; the brute has BRUTE_HP.
+function wound(e, by) {
+  e.hitBy = by;
+  e.hp = (e.hp ?? 1) - 1;
+  if (e.hp > 0) { flash(`Brute: ${e.hp} left`); return false; }
+  return true;
+}
 function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
   e.cut = cut ?? cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, 0, ep.z],
     cutPart: `e${e.i}cut`, stage, rig, phi: ep.phi });

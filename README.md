@@ -146,6 +146,7 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 
 ### Enemies
 
+- **Hit points.** Every enemy has 1, the brute `BRUTE_HP` (3): each swing or parried arrow takes one, and only the last one cuts it down.
 - **Pool.** One rig part set per enemy, enough of each type for the busiest level (`POOL`: pawns, then archers, then the brute; `e0`, `e1`, …). A level takes the ones it needs.
 - **Movement.** It hops forward at random intervals of 0.4–2.8 s and waits when the next square is taken. At the board's edge it turns round (0.4 s) and walks back. Stuck behind another piece for 2 s, it turns round too. It never turns toward the player.
 - **The pawn brute.** A burly pawn 1.35× the size (the art thread's `sculptBrute`, with an iron collar; contact uses its `bruteSDF`), on one square, with a warhammer (`sculptWarhammer`). It moves like a pawn. It swings when the player is on any of the seven squares round it except the one straight behind, and the hammer sweeps all seven (±149° from its front); all seven show danger pips. Its wind-up is 0.8 s against a pawn's 0.5 s, with the hammer shaking as it comes up. One sword hit kills it (1 HP, for testing). A hammer blow takes 2 HP. It can be parried like any swing, which stuns it for 1 s (placeholder).
