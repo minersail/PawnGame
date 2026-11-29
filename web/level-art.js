@@ -417,45 +417,45 @@ export function sculptPit(S, [x, z], sq = 1.3) {
 // with a maple lip round its top edge (the frame's lip) so blocks read as part of the same furniture.
 // Static: bake it into the level's arena. The faded look (when it stands between the camera and the player) is a
 // frame-pass effect: a 1-px maple (24) outline of the wall's silhouette, its inside a 50% checker over what's behind.
-export const WALL = { h: 2.4, planks: false };
-export function sculptWall(S, [x, z], { sq = 1.3, h = WALL.h } = {}) {
+export const WALL = { h: 2.4, planks: true };
+export function sculptWall(S, [x, z], { sq = 1.3, h = WALL.h, planks = WALL.planks } = {}) {
   const hw = sq / 2, top = h, bot = TABLE_Y;
-  S.box([x, (top + bot) / 2, z], [hw, (top - bot) / 2, hw], L.walnut, { res: 0.05, rd: 0.02 });
+  const mat = planks ? { ...L.walnut, rf: wallPlanks(x, z, hw, bot, top) } : L.walnut;
+  S.box([x, (top + bot) / 2, z], [hw, (top - bot) / 2, hw], mat, { res: 0.05, rd: 0.02 });
   const lip = 0.06, t = 0.018;
   for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
     const c = [x + dx * (hw - lip / 2), top + t, z + dz * (hw - lip / 2)];
     S.box(c, dx ? [lip / 2, t, hw] : [hw, t, lip / 2], L.inlay, { res: 0.03 });
   }
-  if (WALL.planks) wallPlanks(S, x, z, hw, bot, top);   // off for now: ~26.6k splats a cell made a level load take ~40 s (coding thread, 2026-11-29)
 }
 
-// Plank cladding on the two faces the fixed camera sees (+z, +x): four boards per face, each its own walnut tone,
-// near-black gaps between them, a few darker grain lines (fixed seed, so every wall matches run to run), and two
-// crossbars with iron nail heads. Walls bake into the static board picture, so these splats cost load time only.
-function wallPlanks(S, x, z, hw, bot, top) {
-  const e = 0.006, H = top - bot, mid = (top + bot) / 2, n = 4, pw = 2 * hw / n;
-  const gap = { r: [12, 12] }, grain = { r: [21, 21] }, batten = { r: [22, 23, 23] }, nail = { r: [38, 39] };
-  const tones = [{ r: [22, 23] }, { r: [21, 22] }, { r: [22, 22, 23] }, { r: [21, 22, 22] }];
-  // a strip just proud of face (fx, fz): centred at u along the face and v up, half-size su × sv, `lift` further out
-  const strip = ([fx, fz], u, v, su, sv, mat, res, lift = 0) => fx
-    ? S.box([x + fx * (hw + e + lift), v, z + u], [e + lift, sv, su], mat, { res })
-    : S.box([x + u, v, z + fz * (hw + e + lift)], [su, sv, e + lift], mat, { res });
-  for (const f of [[0, 1], [1, 0]]) {
-    let seed = 11 + f[0] * 3 + f[1]; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let k = 0; k < n; k++) {
-      const u0 = -hw + k * pw;
-      strip(f, u0 + pw / 2, mid, pw / 2 - 0.016, H / 2 - 0.01, tones[k], 0.05);
-      if (k) strip(f, u0, mid, 0.018, H / 2, gap, 0.02);
-      for (let g = 0; g < 3; g++) {
-        const len = H * (0.25 + rnd() * 0.4), v = bot + len / 2 + rnd() * (H - len);
-        strip(f, u0 + 0.05 + rnd() * (pw - 0.1), v, 0.007, len / 2, grain, 0.02);
-      }
+// Battened plank cladding, painted onto the wall's own splats (a per-point ramp, so it adds no splats): four boards
+// per face, each its own walnut tone, near-black gaps, darker grain streaks, and two lighter crossbars with iron nail
+// heads. Returns the material's rf(x, y, z) -> ramp; the top face and the corners stay plain walnut.
+function wallPlanks(x0, z0, hw, bot, top) {
+  const n = 4, pw = 2 * hw / n, H = top - bot;
+  const gap = [12, 12], grain = [21, 21], batten = [22, 23, 23], nail = [38, 39];   // ramps (palette indices), as rf returns them
+  const tones = [[22, 23], [21, 22], [22, 22, 23], [21, 22, 22]];
+  const bars = [bot + H * 0.16, top - H * 0.16], barH = 0.06;
+  const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+  return (x, y, z) => {
+    if (y > top - 0.03) return null;                                  // top face: plain walnut
+    const dx = x - x0, dz = z - z0;
+    const u = Math.abs(dz) >= Math.abs(dx) ? dx : dz;                 // position along whichever side face this is
+    const side = Math.abs(dz) >= Math.abs(dx) ? (dz > 0 ? 0 : 1) : (dx > 0 ? 2 : 3);
+    const uu = u + hw, k = Math.min(n - 1, Math.max(0, Math.floor(uu / pw))), du = uu - k * pw;
+    for (const v of bars) if (Math.abs(y - v) < barH) {
+      return Math.abs(du - pw / 2) < 0.03 && Math.abs(y - v) < 0.03 ? nail : batten;
     }
-    for (const v of [bot + H * 0.16, top - H * 0.16]) {
-      strip(f, 0, v, hw - 0.01, 0.06, batten, 0.03, 0.02);
-      for (let k = 0; k < n; k++) strip(f, -hw + (k + 0.5) * pw, v, 0.018, 0.018, nail, 0.015, 0.03);
+    if (k > 0 && du < 0.045) return gap;                              // the seam between boards
+    // grain: a few thin darker streaks per board, each a short run up the board at its own offset
+    for (let g = 0; g < 3; g++) {
+      const gu = 0.05 + hash(side * 7 + k, g) * (pw - 0.1), len = H * (0.25 + 0.4 * hash(k, g + side * 5));
+      const gv = bot + hash(g * 3 + side, k + 9) * (H - len);
+      if (Math.abs(du - gu) < 0.014 && y > gv && y < gv + len) return grain;
     }
-  }
+    return tones[k];
+  };
 }
 
 // Spikes: a flush iron plate (`${tag}base`) and a 3×3 cluster of iron spikes (`tag`), baked raised at a local
