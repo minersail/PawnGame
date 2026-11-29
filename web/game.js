@@ -308,7 +308,10 @@ function bakeArena(L) {
   if (L.walls.length || L.pits.length || L.spikes.length) S.bake();
   const w = B.finish({ detail: 14, dither: 0.2, radius: 30 });
   const nm = w.renderMetadata?.normals;
-  return protoOf(w, i => w => w.data[i * 16 + 1] > ART.TABLE_Y - 0.03 && !(nm && nm[i * 3 + 1] < -0.5));
+  // the tabletop's big top splats under a pit poke their grain through its floor: they go (the art thread, 2026-11-29)
+  const underPit = (x, y, z) => y < ART.TABLE_Y + 0.03 && L.pits.some(([px, pz]) => Math.abs(x - px * SQ) < SQ / 2 - 0.01 && Math.abs(z - pz * SQ) < SQ / 2 - 0.01);
+  return protoOf(w, i => w => w.data[i * 16 + 1] > ART.TABLE_Y - 0.03 && !(nm && nm[i * 3 + 1] < -0.5)
+    && !underPit(w.data[i * 16], w.data[i * 16 + 1], w.data[i * 16 + 2]));
 }
 
 // The pawn from hop.js, scaled to fit a square. `fine` = the player's resolution; enemies bake a little coarser.
