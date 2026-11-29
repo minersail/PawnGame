@@ -157,7 +157,9 @@ const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer
 const ART_MAX = 1024;
 const GPU_BONES = true;   // pose rigged splats on the graphics card
 const PERF = params.get('perf') === '1';         // ?perf=1: the debug frame-time readout in the corner (off by default)
-const HALO = params.get('halo') !== '0';         // the screen-space halo round the pieces (on by default; ?halo=0 turns it off)
+// The screen-space halo round the pieces: ?halo=0 none, 1 (default) a 1-px ring at 60%, 2 a 2-px ring at 60% / 82%
+const HALO_STYLE = { 0: null, 1: [0.60, 1.0], 2: [0.60, 0.82] }[params.get('halo') ?? '1'] ?? [0.60, 1.0];
+const HALO = params.get('halo') !== '0';
 globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
 const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
@@ -1648,7 +1650,7 @@ function start() {
   // frame without it, and the pass merges the two by depth, adds the lamp's pool as a 2D glow on the board, and draws
   // the screen-space halo round the pieces (outline style D; ?halo=0 leaves it out). Which pixels are pieces comes from
   // the renderer's ownership pass (the splat that won each pixel), looked up in isChar.
-  const pass = createHaloPass(canvas.getContext('webgl2'));
+  const pass = createHaloPass(canvas.getContext('webgl2'), HALO_STYLE ? { inner: HALO_STYLE[0], outer: HALO_STYLE[1] } : {});
   let passWarned = false;
   {
     const isChar = new Uint8Array(N);

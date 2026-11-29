@@ -176,7 +176,7 @@ Only two; every other setting is a constant at the top of `web/game.js` (many ar
 
 | Option | Effect |
 | --- | --- |
-| `?halo=0` | Turns off the screen-space halo round the pieces (on by default). |
+| `?halo=0`, `1`, `2` | The screen-space halo round the pieces: 0 none, 1 (default) a 1-px ring darkening the board to 60%, 2 a 2-px ring at 60% and 82%. |
 | `?perf=1` | Shows the debug frame-time readout: fps, and milliseconds per frame for game logic, posing, the render calls (including the depth sort) and everything else (GPU and browser). |
 
 ### Testing hooks
