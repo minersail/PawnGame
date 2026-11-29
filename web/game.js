@@ -154,7 +154,7 @@ const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer
 const ART_MAX = 1024;
 const GPU_BONES = true;   // pose rigged splats on the graphics card
 const PERF = params.get('perf') === '1';         // ?perf=1: the debug frame-time readout in the corner (off by default)
-const HALO = params.get('halo') === '1';         // the screen-space halo round the pieces (off by default; ?halo=1 turns it on)
+const HALO = params.get('halo') !== '0';         // the screen-space halo round the pieces (on by default; ?halo=0 turns it off)
 globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
 const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
