@@ -182,11 +182,12 @@ cd web && python3 -m http.server 8080   # open http://localhost:8080
 
 ### URL options
 
-Only two; every other setting is a constant at the top of `web/game.js` (many are marked `PLACEHOLDER`).
+Only these; every other setting is a constant at the top of `web/game.js` (many are marked `PLACEHOLDER`).
 
 | Option | Effect |
 | --- | --- |
 | `?halo=0`, `1`, `2` | The screen-space halo round the pieces: 0 none, 1 (default) a 1-px ring darkening the board to 60%, 2 a 2-px ring at 60% and 82%. |
+| `?elight=1` | Test flag: enemies are shaded live by the sun every frame, like the player, instead of from four pre-lit facings (about 3 ms more CPU a frame in the cloud). To be locked in or removed once tested. |
 | `?perf=1` | Shows the debug frame-time readout: fps, and milliseconds per frame for game logic, posing, the render calls (including the depth sort) and everything else (GPU and browser). |
 
 ### Testing hooks

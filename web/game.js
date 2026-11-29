@@ -216,6 +216,7 @@ const ARROWS = 6;                                // arrows in flight at once, at
 const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer's left hand (the pawn faces -z)
 const ART_MAX = 1024;
 const GPU_BONES = true;   // pose rigged splats on the graphics card
+const ENEMY_LIVE_LIGHT = params.get('elight') === '1';   // TEST FLAG (Jordan, 2026-11-29): ?elight=1 shades enemies live like the player instead of from 4 facing tables
 const PERF = params.get('perf') === '1';         // ?perf=1: the debug frame-time readout in the corner (off by default)
 // The screen-space halo round the pieces: ?halo=0 none, 1 (default) a 1-px ring at 60%, 2 a 2-px ring at 60% / 82%
 const HALO_STYLE = { 0: null, 1: [0.60, 1.0], 2: [0.60, 0.82] }[params.get('halo') ?? '1'] ?? [0.60, 1.0];
@@ -1842,19 +1843,21 @@ function start() {
   // It looks again only at the rig's movers, which would be every rigged splat (~6.6 ms a frame in the cloud), so it gets
   // a view of the stage whose rig shows only the player's parts as rigged: about 6k splats.
   if (LIVE_LIGHT) {
-    const own = new Set(['pawn', 'pawncut', 'sword', 'shield'].filter(n => rig.has(n)).map(n => rig.part(n)));
+    const enemyParts = ENEMY_LIVE_LIGHT ? enemies.flatMap(e => [`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`]) : [];
+    const lit = ['pawn', 'pawncut', 'sword', 'shield', ...enemyParts].filter(n => rig.has(n));
+    const own = new Set(lit.map(n => rig.part(n)));
     const mask = new rig.bid.constructor(rig.bid.length);
     for (let i = 0; i < N; i++) if (own.has(rig.bid[i])) mask[i] = rig.bid[i];
     state.sunMask = (ids) => { for (const i of ids) mask[i] = own.has(rig.bid[i]) ? rig.bid[i] : 0; };
     const playerRig = new Proxy(rig, { get(o, k) { if (k === 'bid') return mask; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
     const view = Object.create(stage, { rig: { value: playerRig } });
-    const sunLight = K.light.system(view, capture, [], { sun });
+    const sunLight = K.light.system(view, capture, [], { sun: { ...sun, parts: lit } });
     sunLight.live = true; stage.add(sunLight); window.__sunLight = sunLight;
   }
   // Enemies are lit for four facings, baked once: they only ever face along the board's four directions, so when one
   // turns, its splats repaint from the table for its new facing (the swing's tilt and a death fall keep that shade).
   // The tables come from a throwaway sun system run over the enemies at each quarter turn, then read back.
-  const facingLight = (() => {
+  const facingLight = ENEMY_LIVE_LIGHT ? { face() {} } : (() => {
     // rig.has, never rig.part, to look a part up: rig.part makes a missing part, and a part made after the rig is bound
     // makes the next rig.assign (a cut) swap in a new rig.M that the card's bones never see (every piece froze on screen)
     const has = n => rig.has(n) && rig.list[rig.part(n)];
