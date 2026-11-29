@@ -1545,6 +1545,7 @@ function start() {
           continue;
         }
         const ep = enemyPose(e, p.now);
+        facingLight.face(e, ep.A);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
         if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
@@ -1586,6 +1587,50 @@ function start() {
   // Live lighting: every frame the pawn and sword splats are re-shaded from their turned normals
   // against the fixed sun, stepping along their own palette ramps (the baked shading is the rest pose).
   if (LIVE_LIGHT) stage.add(K.light.system(stage, capture, [], { sun }));
+  // Enemies are lit for four facings, baked once: they only ever face along the board's four directions, so when one
+  // turns, its splats repaint from the table for its new facing (the swing's tilt and a death fall keep that shade).
+  // The tables come from a throwaway sun system run over the enemies at each quarter turn, then read back.
+  const facingLight = (() => {
+    const has = n => { const id = rig.part(n); return id && rig.list[id]; };
+    const owner = new Int16Array(N), rowsOf = enemies.map(() => []);
+    for (const e of enemies) for (const n of [`e${e.i}`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`]) {
+      const id = rig.part(n);
+      if (id && rig.list[id]) for (const i of rig.list[id]) { owner[i] = e.i + 1; rowsOf[e.i].push(i); }
+    }
+    const turns = [0, 1, 2, 3].map(k => rotY(k * Math.PI / 2));
+    const probe = K.light.system(stage, capture, [], { ...sun, parts: enemies.flatMap(e => [`e${e.i}`, `e${e.i}sword`]).filter(has) });
+    const tables = turns.map(A => {
+      for (const e of enemies) {
+        rig.set(`e${e.i}`, A, EREST(e.i), EREST(e.i));
+        for (const n of [`e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`]) if (has(n)) rig.child(n, `e${e.i}`, I3, EREST(e.i), EREST(e.i));
+      }
+      rig.apply();
+      probe.touch(); probe.update(0);
+      const t = new Uint32Array(N), c = [0, 0, 0, 1];
+      for (const list of rowsOf) for (const i of list) {
+        const v = stage.base[i * 16 + 7];
+        c[0] = (v % 256) / 255; c[1] = (Math.floor(v / 256) % 256) / 255; c[2] = Math.floor(v / 65536) / 255;
+        probe.paint(i, c, stage);
+        t[i] = Math.round(c[0] * 255) + Math.round(c[1] * 255) * 256 + Math.round(c[2] * 255) * 65536;
+      }
+      return t;
+    });
+    const facing = new Int8Array(ENEMIES).fill(0);
+    const sys = stage.add({ paint(i, c) {
+      const e = owner[i];
+      if (!e) return;
+      const v = tables[facing[e - 1]][i];
+      c[0] = (v % 256) / 255; c[1] = (Math.floor(v / 256) % 256) / 255; c[2] = Math.floor(v / 65536) / 255;
+    } });
+    for (const list of rowsOf) stage.repaintAll(list);
+    // the facing nearest the enemy's turn now (its matrix compared with each quarter turn)
+    sys.face = (e, A) => {
+      let best = 0, bestDot = -Infinity;
+      for (let k = 0; k < 4; k++) { let d = 0; for (let j = 0; j < 9; j++) d += A[j] * turns[k][j]; if (d > bestDot) { bestDot = d; best = k; } }
+      if (best !== facing[e.i]) { facing[e.i] = best; stage.repaintAll(rowsOf[e.i]); }
+    };
+    return sys;
+  })();
 
   const renderer = createRenderer(canvas, { toolkit: { KIT, PixelLook } });
   // Screen-space halo (outline style D): the frame and a characters-only mask render into our own textures, then

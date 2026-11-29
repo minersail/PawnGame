@@ -132,7 +132,7 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 
 ### Lighting
 
-`K.light.capture(B, S)` records each splat's ramp and normal during the bake. `K.light.system` with a live `sun` re-shades the player's pawn, sword and shield every frame from their turned normals, stepping along their own palette ramps. The baked shading serves as the rest pose (`keep: Infinity`), so baked shadows and ambient occlusion are kept. Enemies use baked lighting.
+`K.light.capture(B, S)` records each splat's ramp and normal during the bake. `K.light.system` with a live `sun` re-shades the player's pawn, sword and shield every frame from their turned normals, stepping along their own palette ramps. The baked shading serves as the rest pose (`keep: Infinity`), so baked shadows and ambient occlusion are kept. Enemies are lit for their four board facings, baked once at start-up (the art thread's pass): a throwaway sun system shades every enemy body and weapon at each quarter turn, the colours are read back into four tables, and a painter repaints an enemy from the table for its nearest facing whenever that changes.
 
 ### Enemies
 
