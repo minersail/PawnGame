@@ -167,11 +167,10 @@ const LAMP_GLOW = 6;   // the desk lamp's pool drawn over the board picture: bri
 const LAMP_LINEAR = [1, 0.69, 0.35];   // #ffd9a0 in linear light
 // The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time.
 const CAM_SPRING = 4.7 / HOP;
-// Arrow hits knock a chunk out instead of slicing: the splats near the impact move to the still part and fly off
+// Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.)
 const CHUNK = { r: 0.18, playerR: 0.12, min: 10, pieces: 6, speed: 1.4, up: 0.9, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
-const CHUNK_STAYS_MISSING = true;   // PLACEHOLDER: the player's chunk stays gone until the level restarts, so damage reads
 const FPS_CAP = 30;   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
@@ -793,9 +792,10 @@ function stepArrows(prevNow, now, stage, rig) {
           if (tm - state.hurtAt >= INVULN) {
             state.hurtAt = tm; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
             const dir = [a.dir[0], 0, a.dir[1]];
-            knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: tip, dir, r: CHUNK.playerR, now: tm });
-            if (state.hp <= 0) killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
-            else flash('Hit');
+            if (state.hp <= 0) {   // only a kill knocks a chunk out
+              knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: tip, dir, r: CHUNK.playerR, now: tm });
+              killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
+            } else flash('Hit');
           }
           break;
         }
@@ -1224,7 +1224,7 @@ function stepChunks(now) {
     if (c.spent) continue;
     c.map.t = Math.min(CHUNK.life, now - c.t0);
     K.deform.apply(state.world, c.ids, c.rest, q => c.map(c.xf(q)));
-    if (now - c.t0 >= CHUNK.life) { c.spent = true; if (c.owner === 'pawn' && !CHUNK_STAYS_MISSING) restoreChunks('pawn'); }
+    if (now - c.t0 >= CHUNK.life) c.spent = true;
   }
 }
 // Put an owner's chunks back where they came from (a restart, or an enemy's next life)
