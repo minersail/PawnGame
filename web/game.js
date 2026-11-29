@@ -3,7 +3,8 @@
 // Rendered by ink-studio's WebGL renderer; the player's pawn and sword are re-shaded live as they turn.
 import { createRenderer } from './ink/src/webgl/renderer.mjs';
 import { createSplatInstances } from './ink/src/webgl/instances.mjs';
-import * as ART from './level-art.js';   // level 1 art from the art thread: frame, table, props, the brute and its hammer
+import * as ART from './level-art.js';   // level art from the art thread: frames, table, props, enemies, goal
+import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
 
 const K = KIT;
 const params = new URLSearchParams(location.search);
@@ -14,46 +15,45 @@ const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
   0x6e2622, 0xa8443a,     // 17–18: danger-square marks
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
   ...ART.LEVEL_PALETTE];  // 21–39: level art (walnut, maple, oak, prop reds / greens / blues, iron)
-const num = (name, fallback) => { const v = params.get(name); return v !== null && v !== '' && isFinite(v) ? Number(v) : fallback; };   // ?name=value overrides, for feel testing
 const SQ = 1.3;          // square size, as in hop.js
-const HOP = num('hop', 0.6);       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
-const ENEMY_HOP = num('ehop', 1.0); // seconds per enemy hop (unchanged)
-const SWING = num('swing', 0.7);   // seconds per swing
+const HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
+const ENEMY_HOP = 1.0; // seconds per enemy hop (unchanged)
+const SWING = 0.7;   // seconds per swing
 // Dash and shield. Every value marked PLACEHOLDER is a stand-in until the design decides it.
-const DASH = num('dash', 0.45);    // seconds per dash
+const DASH = 0.45;    // seconds per dash
 const DASH_SQUARES = 2;            // a dash covers two squares, like a pawn's opening move
 // A hop or dash may never land on an enemy's square (or one an enemy is hopping into); the move is refused.
 // A dash passes through an enemy on its first square.
-const STAMINA = num('stamina', 3);         // stamina units; a dash costs one, and with none a dash is a plain hop
-const STAMINA_REFILL = num('refill', 8);   // seconds to refill one unit; a kill also refills one
-const DANGER_MARKS = params.get('danger') !== '0';   // marks on each enemy's front three squares (?danger=0 hides)
-const PARRY_BASE = num('parry', 0.7);   // seconds per parry, before the extra hold
-const PARRY_HOLD = num('hold', 0.25);    // extra seconds the shield stays up in the braced hold (was 0; ?hold=0 restores)
+const STAMINA = 3;         // stamina units; a dash costs one, and with none a dash is a plain hop
+const STAMINA_REFILL = 8;   // seconds to refill one unit; a kill also refills one
+const DANGER_MARKS = true;   // marks on each enemy's threatened squares
+const PARRY_BASE = 0.7;   // seconds per parry, before the extra hold
+const PARRY_HOLD = 0.25;    // extra seconds the shield stays up in the braced hold (was 0; ?hold=0 restores)
 const PARRY = PARRY_BASE + PARRY_HOLD;   // whole parry; the shield is up from 0.1 s to 0.42 s + PARRY_HOLD
 const PARRY_TURNS = true;          // a parry turns the pawn a quarter turn toward its side, like a swing
 // Cancels: a swing or parry can be cancelled into another swing or parry outside its active frames (u ranges below).
 // The new move starts partway in, at the wind-up frame nearest the current pose, and cross-fades from it.
 const ACTIVE = { swing: [0.25, 0.55], parry: [0.15 * PARRY_BASE / PARRY, (0.6 * PARRY_BASE + PARRY_HOLD) / PARRY] };   // the slash; the shield up (bash and hold)
-const BLEND = num('blend', 0.15);           // seconds of cross-fade into a cancelling move
+const BLEND = 0.15;           // seconds of cross-fade into a cancelling move
 // PLACEHOLDER: a cancelled move's quarter turn still counts, so swing left into parry right ends facing the same way,
 // and left into left turns 180°.
-const STUN = num('stun', 1.0);              // seconds an enemy is stunned after its blade meets an active parry
-const PASSIVE_BLOCK = params.get('passive') === '1';   // PLACEHOLDER: the resting shield does not block; only a parry does
+const STUN = 1.0;              // seconds an enemy is stunned after its blade meets an active parry
+const PASSIVE_BLOCK = false;   // PLACEHOLDER: the resting shield does not block; only a parry does
 const SHIELD_REST = { sweep: 0, y: 0.62, r: 0.44 };     // at rest: directly in front of the pawn, over the sword
 const SHIELD_GUARD = { y: 0.74, r: 0.52 };               // raised and pushed out during a parry
 const SHIELD_TUCK = { sweep: 1.7, y: 0.5, r: 0.34 };     // out of the blade's way during a swing (sweep is x side)
 const SHIELD_BAKE = [-24, 0.6, 40];                      // baked away from the pawn so it picks up no baked shadow
-const SHIELD_SCALE = num('shield', 1.5);                // shield size: 1.5× the original heater (2026-11-28), drawn and for contact
+const SHIELD_SCALE = 1.5;                // shield size: 1.5× the original heater (2026-11-28), drawn and for contact
 const SHIELD_R = [0.2 * SHIELD_SCALE, 0.24 * SHIELD_SCALE, 0.032];   // shield ellipsoid radii for contact (faces -z when baked)
 // Enemy attacks and health. PLACEHOLDER values wait on design.
-const PLAYER_HP = num('hp', 3);          // PLACEHOLDER: hit points
-const ENEMY_WINDUP = num('windup', 0.5); // PLACEHOLDER: an enemy's wind-up, the tell (the player's is 0.175 s)
-const ENEMY_SWING_SIDE = num('eside', 1); // an enemy swings toward the side the player is on; straight ahead it swings left (+1, PLACEHOLDER; ?eside=-1 flips it)
+const PLAYER_HP = 3;          // PLACEHOLDER: hit points
+const ENEMY_WINDUP = 0.5; // PLACEHOLDER: an enemy's wind-up, the tell (the player's is 0.175 s)
+const ENEMY_SWING_SIDE = 1; // an enemy swings toward the side the player is on; straight ahead it swings left (+1, PLACEHOLDER; ?eside=-1 flips it)
 const ENEMY_SWING_REST = 0.8;            // PLACEHOLDER: an enemy waits this long after a swing before it may swing again
 const ENEMIES_TURN = false;              // PLACEHOLDER: enemies never turn; they travel and swing along one line
 const ENEMY_FRIENDLY_FIRE = false;       // PLACEHOLDER: enemy blades pass through other enemies
 const TRADE_HITS = 'both';               // PLACEHOLDER: when both blades land in the same swing, both hits count
-const INVULN = num('invuln', 1.0);       // PLACEHOLDER: seconds of invulnerability after the player is hit
+const INVULN = 1.0;       // PLACEHOLDER: seconds of invulnerability after the player is hit
 const BLADE_R = 0.05;                    // blade half-thickness for contact tests
 const CHAIN_AT = 0.9;    // a held key starts the next hop once the landing has mostly settled
 // Art pixels per world unit. The art grid's height follows the zoom so squares keep the same pixel size: below about
@@ -118,10 +118,9 @@ for (const L of LEVELS) {
   L.has = new Set(L.cells.map(([x, z]) => x + ',' + z));
   L.w = Math.max(...L.grid.map(r => r.length)); L.h = L.grid.length;
 }
-const LEVEL_PARAM = num('level', 0);   // ?level=N (from 1) jumps straight to a level; otherwise the level select opens
-let levelIndex = Math.min(LEVELS.length, Math.max(1, LEVEL_PARAM || 1)) - 1;
+let levelIndex = 0;
 let LV = LEVELS[levelIndex];
-const EMPTY = params.get('empty') === '1';        // tests: an empty board (no enemies drop in)
+const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the busiest level; pawns first, then archers, then the brute
 const POOL = ['pawn', 'archer', 'brute'].flatMap(type =>
   Array(Math.max(...LEVELS.map(L => L.enemies.filter(e => e.type === type).length))).fill(type));
@@ -132,42 +131,43 @@ const goalLit = () => state.taken < LV.goal.kills;
 // Squares an enemy may walk onto: on the board, and never the goal
 const walkable = (x, z) => inBoard(x, z) && !isGoal(x, z);
 const ENEMY_TURN = 0.4;          // seconds for a pawn to turn round at the edge
-const STUCK_TURN = num('stuck', 2);   // a pawn blocked by another this long turns round
+const STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
 // straight behind.
 const BRUTE_K = 1.35;                            // size against a pawn
-const BRUTE_WINDUP = num('bwindup', 0.8);        // the tell (a pawn's is 0.5 s)
+const BRUTE_WINDUP = 0.8;        // the tell (a pawn's is 0.5 s)
 const BRUTE_SLASH = 0.45, BRUTE_RECOVER = 0.6;
 const BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
-const BRUTE_DAMAGE = num('bdamage', 2);          // PLACEHOLDER: hit points a hammer blow takes
+const BRUTE_DAMAGE = 2;          // PLACEHOLDER: hit points a hammer blow takes
 const BRUTE_ARC = 2.6;                           // the hammer sweeps ±149° round from the front
 const HAMMER = [0.3, 1.66];                      // contact runs along the handle up through the head
 const HAMMER_R = 0.13;                           // the head's half-size, for contact
 // The archer pawn: a pawn with a bow and no sword. It looks straight ahead only, draws when the player is within
 // ARCHER_RANGE squares in its lane, and looses an arrow that flies until it hits something or leaves the board.
-const ARCHER_RANGE = num('range', 4);            // PLACEHOLDER: squares
-const ARCHER_DRAW = num('draw', 0.6);            // PLACEHOLDER: the bow draw, its tell
-const ARCHER_REST = num('arest', 1.4);           // PLACEHOLDER: seconds between shots
-const ARROW_SPEED = num('aspeed', 2);            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
+const ARCHER_RANGE = 4;            // PLACEHOLDER: squares
+const ARCHER_DRAW = 0.6;            // PLACEHOLDER: the bow draw, its tell
+const ARCHER_REST = 1.4;           // PLACEHOLDER: seconds between shots
+const ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
 const ARROW_Y = 0.62;                            // flight height: the bow's grip
 const ARROWS = 6;                                // arrows in flight at once, at most
 const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer's left hand (the pawn faces -z)
-const ART_MAX = num('artmax', 1024);
-const GPU_BONES = params.get('bones') !== '0';   // pose rigged splats on the graphics card (?bones=0: the old CPU path)
-const PERF = params.get('perf') === '1';         // ?perf=1: a frame-time readout in the corner
-globalThis.PAWN_STATIC_SORT = params.get('sort') !== 'full';   // ?sort=full: the renderer's original full sort every frame             // largest art grid height (zoom-out to the whole arena needs more)
-const SLOW = Number(params.get('slow')) || 1;          // ?slow=8 plays everything 8x slower, for inspection
-const LIVE_LIGHT = params.get('light') !== 'baked';
+const ART_MAX = 1024;
+const GPU_BONES = true;   // pose rigged splats on the graphics card
+const PERF = params.get('perf') === '1';         // ?perf=1: the debug frame-time readout in the corner (off by default)
+const HALO = params.get('halo') !== '0';         // the screen-space halo round the pieces (on by default; ?halo=0 turns it off)
+globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
+const SLOW = 1;   // > 1 plays everything slower, for inspection
+const LIVE_LIGHT = true;
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
 // screen's short axis). ?yaw= ?pitch= (degrees) and ?zoom= (squares) override them.
 const DEG = Math.PI / 180;
 const ORTHO_TAN = Math.tan(19 * DEG);   // tan of half ink-studio's default 38° field of view
-const CAM = { yaw: num('yaw', 20) * DEG, pitch: num('pitch', 35) * DEG, zoom: num('zoom', 2.25) };
+const CAM = { yaw: 20 * DEG, pitch: 35 * DEG, zoom: 2.25 };
 // What a swipe straight back (away from the pawn's facing) does. PLACEHOLDER: nothing; ?behind=double makes it two
 // swings back to back, turning the pawn round.
 // Behind: a 180° spin slash, or a 180° block with the shield (default); ?behind=none does nothing, ?behind=double two swings
-const BEHIND = ['double', 'none'].includes(params.get('behind')) ? params.get('behind') : 'turn';
+const BEHIND = 'turn';   // 'double' and 'none' are the older behaviours
 const BEHIND_SIDE = { swing: -1, parry: 1 };   // PLACEHOLDER: the spin slash turns right (sword arm leading), the block left (shield arm)
 
 const canvas = document.getElementById('view');
@@ -247,7 +247,6 @@ const threatSquares = e => threatOffsets(e.type).map(([lx, lz]) =>
   [e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]]);
 const STUN_BAKE = i => [30 + 3 * i, 0, 60];   // stun orbs bake on their own, away from everything
 const ARROW_REST = (k, reflected) => [30 + 2 * k, 0, reflected ? 90 : 80];   // arrows, each look on its own
-const HALO_REST = i => [40 + 3 * i, 0, 140];   // soft halos, one per piece (-1: the player), baked away from everything
 const KILLS_MAX = Math.max(...LEVELS.map(L => L.goal.kills));
 const GOAL_REST = [0, 0, 110], COUNTER_REST = n => [6 + 3 * n, 0, 120];        // the goal and its kill counters
 const STUN_Y = 1.78;                          // orbs circle this high, just above an enemy's head
@@ -365,13 +364,6 @@ function bakeWorld() {
   ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
   ART.sculptFireRing(S, [GOAL_REST[0], GOAL_REST[2]], 'fire', SQ); S.bake();
   for (let n = 1; n <= KILLS_MAX; n++) { ART.sculptKillCounter(tagged(S, `count${n}`), n, COUNTER_REST(n)); S.bake(); }
-  // Soft halos (Jordan's outline pick D): a translucent card the shape of each piece's silhouette, facing the camera
-  // behind it, and a ring under its base, so the board round each piece reads a step darker. Moved, never turned.
-  ART.sculptHalo(S, ART.pawnSil, ART.PAWN_H, HALO_REST(-1), 'halo'); S.bake();
-  for (let i = 0; i < ENEMIES; i++) {
-    const brute = POOL[i] === 'brute';
-    ART.sculptHalo(S, brute ? ART.bruteSil : ART.pawnSil, brute ? ART.BRUTE_H : ART.PAWN_H, HALO_REST(i), `e${i}halo`); S.bake();
-  }
   for (let i = 0; i < ENEMIES; i++) rig.part(`e${i}cut`);
   rig.part('pawncut');   // the player's top half, when the last hit point goes   // the half a sword hit slices off, filled in on a hit
 
@@ -491,8 +483,8 @@ function dashPose(u) {
 // way (it turns further than the arc, like a door on its hinge), and holds there braced (the parry window). Then the
 // body follows a quarter turn, so the pawn ends facing that way with the shield back in front. `parrying` marks the
 // window, when the shield turns blades aside.
-const PARRY_ARC = num('arc', 1.4);
-const PARRY_180_EXTRA = num('arc180', 0.7);   // how far past a quarter the 180° block pre-turns (radians)    // how far round the bash carries the shield, in radians from the front (about 80°)
+const PARRY_ARC = 1.4;
+const PARRY_180_EXTRA = 0.7;   // how far past a quarter the 180° block pre-turns (radians)    // how far round the bash carries the shield, in radians from the front (about 80°)
 function parryPose(u, side) {
   {  // stretch the hold by PARRY_HOLD seconds: map u on the whole parry back onto the base curve below
     const B = PARRY_BASE, t = u * PARRY;
@@ -819,7 +811,7 @@ const ANY = ['swing', 'parry', 'hop', 'dash'];
 // A hop's or dash's wind-up (the crouch) lasts 0.13 s, too short to react in, so a swing or parry pressed then is
 // almost always the next move of a combo (an L swipe's second leg lands there). It waits for the recovery instead of
 // cancelling the hop. ?hopcancel=1 lets it cancel the hop and stay on the square, as the design's table has it.
-const HOP_CANCEL = params.get('hopcancel') === '1' ? ['swing', 'parry'] : [];   // PLACEHOLDER
+const HOP_CANCEL = [];   // PLACEHOLDER: ['swing', 'parry'] would follow the design's table
 const TRANSITIONS = {
   hop: { windup: HOP_CANCEL, recovery: ANY },
   dash: { windup: HOP_CANCEL, recovery: ANY },
@@ -834,9 +826,9 @@ const turnOf = a => (a.kind === 'swing' || (a.kind === 'parry' && PARRY_TURNS)) 
 // The combo queue: up to QUEUE_MAX moves, first in first out. The move at the head expires QUEUE_EXPIRY seconds after
 // it got there if it still can't start. A screen direction becomes a pawn move only when that move starts, against
 // the facing at that moment, so the gesture is always where you want to go or face.
-const QUEUE_MAX = num('queue', 3);           // PLACEHOLDER
-const QUEUE_EXPIRY = num('expiry', 0.4);     // PLACEHOLDER: seconds
-const HIT_STAGGER = num('stagger', 0.3);     // PLACEHOLDER: seconds the player can't act after a hit
+const QUEUE_MAX = 3;           // PLACEHOLDER
+const QUEUE_EXPIRY = 0.4;     // PLACEHOLDER: seconds
+const HIT_STAGGER = 0.3;     // PLACEHOLDER: seconds the player can't act after a hit
 const queue = [];
 const enqueue = m => { if (queue.length < QUEUE_MAX) queue.push(m); };
 const clearQueue = () => { queue.length = 0; followUp = null; };
@@ -1040,7 +1032,7 @@ function build(p) {
 }
 // Render-only follow-through: springs on the sword's tilt and the shield's face hide what seams a cancel leaves.
 // Contact always uses the unsprung pose.
-const FOLLOW = num('follow', 900);   // spring stiffness; ?follow=0 turns it off
+const FOLLOW = 900;   // spring stiffness; ?follow=0 turns it off
 let springs = null;
 function followThrough(p, dt) {
   if (!FOLLOW || !K.spring) return p;
@@ -1311,7 +1303,7 @@ addEventListener('blur', () => { held.clear(); spaceHeld = false; });
 // half of the screen parries that way; one that starts on the right half swings. The zoom-out button pulls the
 // camera back until the next move.
 const SWIPE_MIN = 24;                                       // px: shorter is a tap
-const swipeLong = () => Math.max(150, num('dashswipe', 0.35) * Math.min(innerWidth, innerHeight));   // px for a dash (was 90 px or a fifth)
+const swipeLong = () => Math.max(150, 0.35 * Math.min(innerWidth, innerHeight));   // px for a dash (was 90 px or a fifth)
 const zoomBtn = document.getElementById('zoom');
 // shield: true parries (a swipe from the left half), false swings
 function swipe(dx, dy, shield = false) {
@@ -1327,8 +1319,8 @@ zoomBtn.addEventListener('click', () => { if (state.zoomOut) state.zoomOut = fal
 // One stroke (finger down to finger up) can hold several legs: a new leg starts where the stroke turns by CORNER° or
 // more and the new part is at least LEG_MIN of the screen's short side. Each leg enqueues as soon as it is recognised,
 // mid-stroke; the last one on lift. Whether sideways legs swing or parry is set by the half the stroke started on.
-const CORNER = num('corner', 60);   // PLACEHOLDER: degrees
-const LEG_MIN = num('leg', 0.06);   // PLACEHOLDER: fraction of the screen's short side
+const CORNER = 60;   // PLACEHOLDER: degrees
+const LEG_MIN = 0.06;   // PLACEHOLDER: fraction of the screen's short side
 function createStroke(x0, y0) {
   let ax = x0, ay = y0, ex = x0, ey = y0, legs = 0;
   const minLeg = () => LEG_MIN * Math.min(innerWidth, innerHeight), cosCorner = Math.cos(CORNER * DEG);
@@ -1415,7 +1407,7 @@ function artSize() {
   const aspect = Math.max(0.5, Math.min(2.6, innerWidth / Math.max(1, innerHeight)));
   // view half-height in world units, including scroll zoom and zoom-out; rounded to 8 px so easing resizes rarely
   const half = (aspect >= 1 ? CAM.zoom * SQ : CAM.zoom * SQ / aspect) * (state.camZoom ?? 1);
-  const height = num('art', 8 * Math.round(Math.min(ART_MAX, Math.max(168, 2 * half * ART_DENSITY)) / 8));
+  const height = 8 * Math.round(Math.min(ART_MAX, Math.max(168, 2 * half * ART_DENSITY)) / 8);
   return { width: Math.round(height * aspect), height };
 }
 
@@ -1513,8 +1505,6 @@ function start() {
         rig.child('sword', 'pawn', p.swordA, HAND, p.grip);
         rig.child('shield', 'pawn', p.shieldA, SHIELD_BAKE, p.shieldAt);
       }
-      if (state.dead || params.get('halo') !== '1') rig.set('halo', ...HIDDEN);
-      else rig.set('halo', I3, HALO_REST(-1), [p.x, p.y, p.z]);
       const sh = 1 - 0.45 * Math.min(1, p.y / 0.8);
       rig.set('shadow', [sh, 0, 0, 0, 1, 0, 0, 0, sh], [0, 0, 0], [p.x, 0, p.z]);
       for (const e of enemies) {
@@ -1543,12 +1533,11 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks, `e${e.i}halo`, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
           const d = dyingPoses(e.cut, p.now - e.t0, EREST(e.i), false);
-          rig.set(`e${e.i}halo`, ...HIDDEN);
           rig.set(body, d.baseA, d.rest, d.basePos);
           rig.set(cut, d.topA, d.hinge, d.topP);
           rig.child(sword, body, I3, swordAt, swordAt); strings();
@@ -1557,8 +1546,6 @@ function start() {
         }
         const ep = enemyPose(e, p.now);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
-        if (params.get('halo') !== '1') rig.set(`e${e.i}halo`, ...HIDDEN);
-        else rig.set(`e${e.i}halo`, I3, HALO_REST(e.i), [ep.x, ep.y, ep.z]);
         if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);
@@ -1601,6 +1588,17 @@ function start() {
   if (LIVE_LIGHT) stage.add(K.light.system(stage, capture, [], { sun }));
 
   const renderer = createRenderer(canvas, { toolkit: { KIT, PixelLook } });
+  // Screen-space halo (outline style D): the frame and a characters-only mask render into our own textures, then
+  // halo-pass.js darkens the board round the pieces on its way to the canvas. ?halo=0 draws straight to the canvas.
+  let halo = null, maskSkip = null, isChar = null;
+  if (HALO) {
+    halo = createHaloPass(canvas.getContext('webgl2'));
+    isChar = new Uint8Array(N); maskSkip = new Uint8Array(N);
+    const names = ['pawn', 'pawncut', 'sword', 'shield'];
+    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
+    for (let k = 0; k < ARROWS; k++) names.push(`arrow${k}`, `arrow${k}r`);
+    for (const n of names) { const id = rig.part(n); if (id && rig.list[id]) for (const i of rig.list[id]) isChar[i] = 1; }
+  }
   status.hidden = true;
   console.log('baked in', Math.round(performance.now() - t0), 'ms;', world.count, 'splats in the world,', light.count + dark.count, 'per square pair; live light', LIVE_LIGHT);
 
@@ -1615,11 +1613,10 @@ function start() {
     return out;
   };
   // ?level=N opens that level (its intro card first, unless ?intro=0); otherwise the level select
-  if (LEVEL_PARAM) { loadLevel(levelIndex); if (params.get('intro') === '0') state.hold = null; }
-  else openMenu();
+  openMenu();
   // A warm desk lamp overhead that follows the camera target (the art thread's contrast pass); ?lamp=0 turns it off
   const lamp = { id: 'lamp', at: [0, 6, 0], normal: [0, -1, 0], shape: 'disk', size: [0.8, 0.8], color: '#ffd9a0', intensity: 6, radius: 9, shadows: false, visible: false };
-  if (params.get('lamp') !== '0') world.areaLights = [lamp];
+  world.areaLights = [lamp];
   const perf = PERF ? createPerf() : null;
   let last = performance.now(), prev = null;
   function frame(ms) {
@@ -1653,11 +1650,18 @@ function start() {
     const tRender = performance.now();
     const { width, height } = artSize();
     lamp.at[0] = state.target[0]; lamp.at[2] = state.target[2];   // the desk lamp follows the camera
-    renderer.render(world, {
-      width, height, time: now, instances: board, changedRows: changedRows(),
-      // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
-      camera: { target: state.target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' }
-    });
+    // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
+    const camera = { target: state.target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
+    if (halo) {
+      const t = halo.targets(width, height);
+      renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera, target: t.main, renderHistoryKey: 'main' });
+      const skip = world.sortSkip;   // the mask: the pieces alone (everything else skipped), no board
+      for (let i = 0; i < N; i++) maskSkip[i] = skip[i] | (isChar[i] ^ 1);
+      world.sortSkip = maskSkip;
+      renderer.render(world, { width, height, time: now, changedRows: [], camera, target: t.mask, renderHistoryKey: 'mask' });
+      world.sortSkip = skip;
+      halo.composite();
+    } else renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera });
     coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
     const zl = state.zoomOut ? 'Zoom in' : 'Zoom out';
     if (zoomBtn.textContent !== zl) zoomBtn.textContent = zl;

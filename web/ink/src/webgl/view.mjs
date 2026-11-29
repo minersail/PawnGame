@@ -217,8 +217,10 @@ export function createDepthSorter() {
     counts.fill(0);
     // Keep even hidden rows in the depth range so that the quantized tie order
     // of visible rows matches the draw that discards those rows in the shader.
+    const skip = world.sortSkip;   // PawnGame patch: hidden splats leave this path's order too
     for (let i = 0; i < total; i++) {
       if (rasterRows && rasterRows[i * 16 + 3] <= 0) continue;
+      if (skip && i < count && skip[i]) continue;
       counts[keys[i] = (depth[i] - min) * scale | 0]++;
     }
     let next = 0;
@@ -230,10 +232,12 @@ export function createDepthSorter() {
     if (!instances) {
       for (let i = 0; i < count; i++) {
         if (rasterRows && rasterRows[i * 16 + 3] <= 0) continue;
+        if (skip && skip[i]) continue;
         order[counts[keys[i]]++] = i;
       }
     } else {
       for (let i = 0; i < count; i++) {
+        if (skip && skip[i]) continue;
         const j = counts[keys[i]]++ * 2;
         order[j] = i; order[j+1] = 0;
       }
