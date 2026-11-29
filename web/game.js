@@ -1694,9 +1694,18 @@ function start() {
     world.anim.update(dt, now);
     const tRender = performance.now();
     const { width, height } = artSize();
-    lamp.at[0] = state.target[0]; lamp.at[2] = state.target[2];   // the desk lamp follows the camera
+    // Pixel-snapped camera: the target moves across the screen only in whole art pixels, so the still board scrolls
+    // as one rigid picture instead of re-resolving its splats at a new sub-pixel offset every frame (the shimmer)
+    const px = 2 * viewHalfHeight(width, height) * state.camZoom / height;
+    const cy = Math.cos(CAM.yaw), sy = Math.sin(CAM.yaw), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
+    const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy];
+    const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+    const along = v => [v[0] * right[0] + v[1] * right[1] + v[2] * right[2], v[0] * up[0] + v[1] * up[1] + v[2] * up[2], v[0] * back[0] + v[1] * back[1] + v[2] * back[2]];
+    const [tr, tu, tb] = along(state.target), sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
+    const target = [0, 1, 2].map(k => right[k] * sr + up[k] * su + back[k] * tb);
+    lamp.at[0] = target[0]; lamp.at[2] = target[2];   // the desk lamp follows the camera
     // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
-    const camera = { target: state.target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
+    const camera = { target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
     if (halo) {
       const t = halo.targets(width, height);
       renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera, target: t.main, renderHistoryKey: 'main' });
