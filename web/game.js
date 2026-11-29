@@ -1639,9 +1639,13 @@ function start() {
   const renderer = createRenderer(canvas, { toolkit: { KIT, PixelLook } });
   // Screen-space halo (outline style D): the frame and a characters-only mask render into our own textures, then
   // halo-pass.js darkens the board round the pieces on its way to the canvas. ?halo=0 draws straight to the canvas.
-  let halo = null, maskSkip = null, isChar = null;
+  let halo = null, maskSkip = null, isChar = null, maskRenderer = null, maskCanvas = null;
   if (HALO) {
     halo = createHaloPass(canvas.getContext('webgl2'));
+    // the mask gets a renderer of its own, on a canvas of its own (two renderers can't share one WebGL context): one
+    // renderer switching between the two draws every frame threw away its caches each time, so both did nearly full work
+    maskCanvas = document.createElement('canvas');
+    maskRenderer = createRenderer(maskCanvas, { toolkit: { KIT, PixelLook } });
     isChar = new Uint8Array(N); maskSkip = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
     for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
@@ -1712,11 +1716,13 @@ function start() {
     const camera = { target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
     if (halo) {
       const t = halo.targets(width, height);
-      renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera, target: t.main, renderHistoryKey: 'main' });
+      const rows = changedRows();   // both renderers keep their own copy of the world on the card: both take the changes
+      renderer.render(world, { width, height, time: now, instances: board, changedRows: rows, camera, target: t.main });
       const skip = world.sortSkip;   // the mask: the pieces alone (everything else skipped), no board
       for (let i = 0; i < N; i++) maskSkip[i] = skip[i] | (isChar[i] ^ 1);
       world.sortSkip = maskSkip;
-      renderer.render(world, { width, height, time: now, changedRows: [], camera, target: t.mask, renderHistoryKey: 'mask' });
+      maskRenderer.render(world, { width, height, time: now, changedRows: rows, camera });
+      halo.maskFrom(maskCanvas);
       world.sortSkip = skip;
       halo.composite();
     } else renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera });

@@ -63,6 +63,17 @@ export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return { main: { framebuffer: main.framebuffer, width: w, height: h }, mask: { framebuffer: mask.framebuffer, width: w, height: h } };
     },
+    // the mask from another canvas (a renderer of its own, in its own WebGL context), copied up as the mask texture;
+    // a canvas's rows run top-down, a framebuffer's bottom-up, so it is flipped on the way
+    maskFrom(source) {
+      const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), flip = gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL);
+      gl.bindTexture(gl.TEXTURE_2D, mask.tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flip);
+      gl.bindTexture(gl.TEXTURE_2D, prevTex);
+      mask.width = source.width; mask.height = source.height;
+    },
     // draw the halo'd frame to the canvas (which is the art grid's size; CSS does the pixelated upscale)
     composite({ debug = 0 } = {}) {
       const prevProg = gl.getParameter(gl.CURRENT_PROGRAM), prevVao = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
