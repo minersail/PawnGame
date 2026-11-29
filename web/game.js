@@ -161,6 +161,7 @@ const HALO = params.get('halo') !== '0';         // the screen-space halo round 
 globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
 const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
+const FPS_CAP = 30;   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
 // screen's short axis). ?yaw= ?pitch= (degrees) and ?zoom= (squares) override them.
@@ -1672,6 +1673,9 @@ function start() {
   const perf = PERF ? createPerf() : null;
   let last = performance.now(), prev = null;
   function frame(ms) {
+    // A steady 30 fps cap: phones held flat out at 60 fall behind on the GPU after ~15 s and drop under 20 fps
+    // (Jordan's iPhone, level 4). The 2 ms slack keeps 60 and 120 Hz displays on every 2nd / 4th refresh.
+    if (window.__clock === undefined && ms - last < 1000 / FPS_CAP - 2) { requestAnimationFrame(frame); return; }
     // window.__clock (seconds), when a test sets it, replaces the real clock so frames can be inspected one by one
     const now = window.__clock ?? ms / 1000 / SLOW, dt = window.__clock !== undefined ? 1 / 60 : Math.min(0.1, (ms - last) / 1000 / SLOW);
     const interval = ms - last;
