@@ -1483,6 +1483,7 @@ function start() {
   rig.assign = (name, indices) => {
     assignPart(name, indices);
     for (const i of indices) { if (GPU_BONES) D[i * 16 + 12] = rig.bid[i]; skip[i] = hiddenPart[rig.bid[i]]; markRow(i); }
+    if (GPU_BONES) stage.bones = rig.M;   // assign swaps in a longer rig.M if a part was added since binding
     return rig;
   };
   for (let b = 1; b < hiddenPart.length; b++) hiddenPart[b] = 0;
@@ -1591,11 +1592,12 @@ function start() {
   // turns, its splats repaint from the table for its new facing (the swing's tilt and a death fall keep that shade).
   // The tables come from a throwaway sun system run over the enemies at each quarter turn, then read back.
   const facingLight = (() => {
-    const has = n => { const id = rig.part(n); return id && rig.list[id]; };
+    // rig.has, never rig.part, to look a part up: rig.part makes a missing part, and a part made after the rig is bound
+    // makes the next rig.assign (a cut) swap in a new rig.M that the card's bones never see (every piece froze on screen)
+    const has = n => rig.has(n) && rig.list[rig.part(n)];
     const owner = new Int16Array(N), rowsOf = enemies.map(() => []);
     for (const e of enemies) for (const n of [`e${e.i}`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`]) {
-      const id = rig.part(n);
-      if (id && rig.list[id]) for (const i of rig.list[id]) { owner[i] = e.i + 1; rowsOf[e.i].push(i); }
+      if (has(n)) for (const i of rig.list[rig.part(n)]) { owner[i] = e.i + 1; rowsOf[e.i].push(i); }
     }
     const turns = [0, 1, 2, 3].map(k => rotY(k * Math.PI / 2));
     const probe = K.light.system(stage, capture, [], { ...sun, parts: enemies.flatMap(e => [`e${e.i}`, `e${e.i}sword`]).filter(has) });
@@ -1642,7 +1644,7 @@ function start() {
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
     for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
     for (let k = 0; k < ARROWS; k++) names.push(`arrow${k}`, `arrow${k}r`);
-    for (const n of names) { const id = rig.part(n); if (id && rig.list[id]) for (const i of rig.list[id]) isChar[i] = 1; }
+    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = 1; }
   }
   status.hidden = true;
   console.log('baked in', Math.round(performance.now() - t0), 'ms;', world.count, 'splats in the world,', light.count + dark.count, 'per square pair; live light', LIVE_LIGHT);
