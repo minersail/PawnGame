@@ -110,9 +110,12 @@ export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
       gl.texParameteri(gl.TEXTURE_2D, k, v);
   };
   const surface = () => ({ framebuffer: gl.createFramebuffer(), tex: gl.createTexture(), width: 0, height: 0 });
-  const main = surface(), board = surface(), tile = surface(), boardDepth = gl.createTexture(), reader = gl.createFramebuffer();
+  const main = surface(), tile = surface(), reader = gl.createFramebuffer();
+  // board pictures by key (one per zoom step), each with its depth and range; `board` is the one in use
+  const boards = new Map();
+  let board = null;
   const pieces = gl.createTexture();
-  let count = 0, owner = null, liveDepth = null, liveRange = null, boardRange = null;
+  let count = 0, owner = null, liveDepth = null, liveRange = null;
   function size(t, w, h) {
     if (t.width === w && t.height === h) return;
     const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D), prevFb = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -155,26 +158,37 @@ export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
     // (so depth means the same thing in every tile and in the live frame). boardSize(w, h) sizes the picture; then for
     // each tile, renderer.render(world, { target: tileTarget(w, h), [graphOwner]: tileHook(x, y), ... }) and
     // placeTile(x, y) copy it into the picture at (x, y).
-    boardSize(w, h) {
-      size(board, w, h); boardRange = null;
+    // Several pictures can be kept, by key (one per zoom step): boardSize(w, h, key) starts one (or resizes it) and
+    // makes it the one tiles go into and composite draws; useBoard(key) switches to a kept one; dropBoards() frees them.
+    boardSize(w, h, key = '') {
+      let b = boards.get(key);
+      if (!b) { b = { ...surface(), depth: gl.createTexture(), range: null }; boards.set(key, b); }
+      board = b;
+      size(b, w, h); b.range = null;
       const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D);
-      gl.bindTexture(gl.TEXTURE_2D, boardDepth);
+      gl.bindTexture(gl.TEXTURE_2D, b.depth);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       nearest(); gl.bindTexture(gl.TEXTURE_2D, prevTex);
+    },
+    hasBoard: key => boards.has(key),
+    useBoard(key) { board = boards.get(key) ?? null; return !!board; },
+    dropBoards() {
+      for (const b of boards.values()) { gl.deleteTexture(b.tex); gl.deleteTexture(b.depth); gl.deleteFramebuffer(b.framebuffer); }
+      boards.clear(); board = null;
     },
     tileTarget(w, h) { size(tile, w, h); return { framebuffer: tile.framebuffer, width: w, height: h }; },
     // copies the tile's depth into the picture (the renderer reuses its own texture on the next render)
     tileHook: (x, y) => hook((scene, own, depth, view) => {
       if (!depth) return;
-      copyInto(depth, boardDepth, x, y, tile.width, tile.height);
-      boardRange = rangeOf(view);
+      copyInto(depth, board.depth, x, y, tile.width, tile.height);
+      board.range = rangeOf(view);
     }),
     placeTile(x, y) { copyInto(tile.tex, board.tex, x, y, tile.width, tile.height); },
     // the live frame: renderer.render(world, { target: target(w, h), [graphOwner]: liveHook, ... })
     target(w, h) { size(main, w, h); owner = null; return { framebuffer: main.framebuffer, width: w, height: h }; },
     liveHook: hook((scene, own, depth, view) => { owner = own; liveDepth = depth; liveRange = rangeOf(view); }),
     // whether both pictures arrived with their ownership and depth (false: the last frame can't be merged)
-    ready(full) { return !!(owner && (full || liveDepth && boardRange)); },
+    ready(full) { return !!(owner && (full || liveDepth && board?.range)); },
     // draw the merged frame to the canvas (which is the art grid's size; CSS does the pixelated upscale).
     // shift: live pixel + shift = board picture pixel. lamp: { px, pitch, foot, height, reach, gain, color } or null.
     composite({ shift = [0, 0], full = false, halo = true, lamp = null, debug = 0 }) {
@@ -188,13 +202,13 @@ export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.SCISSOR_TEST); gl.disable(gl.STENCIL_TEST);
       gl.useProgram(prog); gl.bindVertexArray(vao);
       const saved = [];
-      for (const [unit, t] of [[0, main.tex], [1, owner], [2, liveDepth], [3, board.tex], [4, boardDepth], [5, pieces]]) {
+      for (const [unit, t] of [[0, main.tex], [1, owner], [2, liveDepth], [3, board?.tex ?? null], [4, board?.depth ?? null], [5, pieces]]) {
         gl.activeTexture(gl.TEXTURE0 + unit); saved.push(gl.getParameter(gl.TEXTURE_BINDING_2D)); gl.bindTexture(gl.TEXTURE_2D, t);
       }
       gl.uniform1i(U.u_main, 0); gl.uniform1i(U.u_owner, 1); gl.uniform1i(U.u_ldepth, 2); gl.uniform1i(U.u_board, 3);
       gl.uniform1i(U.u_bdepth, 4); gl.uniform1i(U.u_pieces, 5);
       gl.uniform1i(U.u_count, count); gl.uniform2i(U.u_shift, shift[0], shift[1]);
-      gl.uniform3fv(U.u_lrange, liveRange ?? [0, 1, 0]); gl.uniform3fv(U.u_brange, boardRange ?? [0, 1, 0]);
+      gl.uniform3fv(U.u_lrange, liveRange ?? [0, 1, 0]); gl.uniform3fv(U.u_brange, board?.range ?? [0, 1, 0]);
       gl.uniform1i(U.u_full, +full);
       gl.uniform2f(U.u_inner, inner, outer); gl.uniform1i(U.u_halo, +halo); gl.uniform1i(U.u_debug, debug);
       if (lamp && !full) {

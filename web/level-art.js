@@ -401,16 +401,34 @@ export const BRUTE_H = 2.99 * BK;
 
 // ---------- Level elements (2026-11-29): pits, walls, spikes, cardboard boxes ----------
 
-// A pit at board square centre [x, z]: the square itself is left out of the board, so this is what shows through
-// the gap: a near-black floor down on the tabletop and dark linings on the four sides, so the hole has clean edges.
-// Static: bake it into the level's arena.
-export function sculptPit(S, [x, z], sq = 1.3) {
-  const h = sq / 2, y0 = TABLE_Y, depth = -TABLE_Y;
-  S.box([x, y0 + 0.06, z], [h - 0.02, 0.06, h - 0.02], L.hole, { res: 0.06 });
-  for (const [dx, dz, ax] of [[0, -1, 'x'], [0, 1, 'x'], [-1, 0, 'z'], [1, 0, 'z']]) {
+// A pit at board square centre [x, z]: the square is left out of the board, and this is what shows through the gap,
+// painted as the view down a deep square shaft from the fixed camera (yaw 20°, pitch 35°). A line of sight drops 1 for
+// every 1/tan35 = 1.43 it travels: 1.34 toward -z and 0.49 toward -x. So through opening point (u from the left edge,
+// v from the far edge) it meets the far wall at depth v / 1.34 or the left wall at u / 0.49, whichever comes first;
+// the near and right walls face away. With a 1.3 opening, the far wall fills it down to ~0.97 deep and no bottom is
+// ever seen. The walls fall to black fast (by ~0.4 deep: a bottomless drop). Everything is flat-painted (emissive),
+// so the lamp can't warm it into the board's browns. `open` names the sides that join another pit (far = -z,
+// near = +z, left = -x, right = +x): those get no lining, and the shaft runs on through the neighbour, so a row of pits
+// reads as one hole. Static: bake it into the level's arena (whose filter drops the tabletop under pits).
+export const PIT = { bands: [0.12, 0.25, 0.4] };
+export function sculptPit(S, [x, z], sq = 1.3, { open = {} } = {}) {
+  const h = sq / 2, y0 = TABLE_Y, depth = -TABLE_Y, b = PIT.bands, fy = 0.08;   // fy: the painted floor's depth
+  const k = 1 / Math.tan(35 * Math.PI / 180), kz = k * Math.cos(20 * Math.PI / 180), kx = k * Math.sin(20 * Math.PI / 180);
+  const lining = { r: [0], em: true, rf: (px, py) => [py > -0.07 ? 23 : py > -0.14 ? 22 : 21] };
+  for (const [dx, dz, side] of [[0, -1, 'far'], [0, 1, 'near'], [-1, 0, 'left'], [1, 0, 'right']]) {
+    if (open[side]) continue;
     const c = [x + dx * (h - 0.01), y0 + depth / 2, z + dz * (h - 0.01)];
-    S.box(c, ax === 'x' ? [h, depth / 2, 0.01] : [0.01, depth / 2, h], { r: [12, 13, 21] }, { res: 0.05 });
+    S.box(c, dz ? [h, depth / 2, 0.01] : [0.01, depth / 2, h], lining, { res: 0.04 });
   }
+  const floor = { r: [0], em: true, rf: (px, py, pz) => {
+    const u = px - (x - h) + kx * fy, v = pz - (z - h) + kz * fy;   // where this floor point's line of sight crossed the opening
+    const tFar = (v + (open.far ? sq : 0)) / kz, tLeft = (u + (open.left ? sq : 0)) / kx, t = Math.min(tFar, tLeft);
+    const band = t < b[0] ? 0 : t < b[1] ? 1 : t < b[2] ? 2 : 3;
+    return [tLeft < tFar ? [22, 21, 0, 0][band] : [23, 22, 21, 0][band]];   // the left wall faces away from the light: a step darker
+  } };
+  // the floor reaches right to the edge on open sides, so no seam shows between neighbouring pits
+  const lo = [open.left ? h : h - 0.02, open.far ? h : h - 0.02], hi = [open.right ? h : h - 0.02, open.near ? h : h - 0.02];
+  S.box([x + (hi[0] - lo[0]) / 2, y0 + 0.07, z + (hi[1] - lo[1]) / 2], [(lo[0] + hi[0]) / 2, 0.05, (lo[1] + hi[1]) / 2], floor, { res: 0.04 });
 }
 
 // A wall block filling board square [x, z]: walnut like the frame, standing from the tabletop to h above the board,

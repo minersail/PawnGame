@@ -231,7 +231,8 @@ const CAM_SPRING = 4.7 / HOP;
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.)
 const CHUNK = { r: 0.26, playerR: 0.2, min: 24, pieces: 8, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
-const FPS_CAP = 30;   // frames drawn per second at most (see frame())
+const FPS_CAP = 30;
+const ZOOM_STEPS = 4, ZOOM_STEP_DT = 0.075;   // the zoom-out toggle steps through 3 in-between pictures, 0.3 s in all   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
 // screen's short axis). ?yaw= ?pitch= (degrees) and ?zoom= (squares) override them.
@@ -303,7 +304,9 @@ function bakeArena(L) {
   ART.sculptTableProps(S, edges, () => S.bake());
   // The level's still elements: walls, pits (what shows through the gap) and the spikes' plates (their spikes are pieces)
   for (const [x, z] of L.walls) ART.sculptWall(S, [x * SQ, z * SQ], { sq: SQ });
-  for (const [x, z] of L.pits) ART.sculptPit(S, [x * SQ, z * SQ], SQ);
+  // a pit's sides that join another pit stay open, so neighbouring pits read as one hole (far -z, near +z, left -x, right +x)
+  const pit = (a, b) => L.pitSet.has(a + ',' + b);
+  for (const [x, z] of L.pits) ART.sculptPit(S, [x * SQ, z * SQ], SQ, { open: { far: pit(x, z - 1), near: pit(x, z + 1), left: pit(x - 1, z), right: pit(x + 1, z) } });
   L.spikes.forEach(({ sq: [x, z], group }, k) => ART.sculptSpikes(only(S, t => t?.endsWith('base'), true), [x * SQ, 0, z * SQ], group, `spike${k}`, SQ));
   if (L.walls.length || L.pits.length || L.spikes.length) S.bake();
   const w = B.finish({ detail: 14, dither: 0.2, radius: 30 });
@@ -1625,10 +1628,10 @@ function arenaZoom(aspect, half0) {
   const across = L * (c + sn), up = L * (c + sn) * Math.sin(CAM.pitch) + 0.8 * Math.cos(CAM.pitch);
   return 1.04 * Math.max(up, across / aspect) / half0;
 }
-function artSize() {
+function artSize(zoom = state.camZoom ?? 1) {
   const aspect = Math.max(0.5, Math.min(2.6, innerWidth / Math.max(1, innerHeight)));
   // view half-height in world units, including scroll zoom and zoom-out; rounded to 8 px so easing resizes rarely
-  const half = (aspect >= 1 ? CAM.zoom * SQ : CAM.zoom * SQ / aspect) * (state.camZoom ?? 1);
+  const half = (aspect >= 1 ? CAM.zoom * SQ : CAM.zoom * SQ / aspect) * zoom;
   const height = 8 * Math.round(Math.min(ART_MAX, Math.max(168, 2 * half * ART_DENSITY)) / 8);
   return { width: Math.round(height * aspect), height };
 }
@@ -1909,28 +1912,53 @@ function start() {
     }
     canvas.style.transform = `translate(${(-fx * sx).toFixed(2)}px, ${(fy * sy).toFixed(2)}px)`;
   }
-  let boardPic = null;   // { key, base: [r, u] of the first tile's target, tb }
-  function bakeBoardPicture(key, width, height, px, cam, rows, now) {
-    const { right, up, back, along } = cam;
+  // Board pictures, one per zoom the camera settles on (each zoom step included), kept for the level: key -> { base:
+  // [r, u] of the first tile's target, tb }. The pictures themselves live in the frame pass, by the same key.
+  const pics = new Map();
+  let picLevel = null;
+  // The view at a zoom: the art grid (plus its one-pixel margin), one art pixel in world units, and the picture's key
+  function viewAt(zoom) {
+    const art = artSize(zoom), px = 2 * viewHalfHeight(art.width, art.height) * zoom / art.height;
+    const width = art.width + 2, height = art.height + 2;
+    return { zoom, art, px, width, height, key: `${LV.name}|${width}|${height}|${px}` };
+  }
+  // The fixed camera's axes, and `along`, a point's place along them
+  const cy = Math.cos(CAM.yaw), sy = Math.sin(CAM.yaw), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
+  const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy];
+  const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+  const along = v => [v[0] * right[0] + v[1] * right[1] + v[2] * right[2], v[0] * up[0] + v[1] * up[1] + v[2] * up[2], v[0] * back[0] + v[1] * back[1] + v[2] * back[2]];
+  // the target's place along the view axis doesn't change an orthographic picture; fixing it (as the board picture
+  // does) keeps depth meaning the same in both: the arena's centre, so it all sits inside the depth range
+  const arenaBack = () => along([(LV.w - 1) * SQ / 2, 0, (LV.h - 1) * SQ / 2])[2];
+  // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
+  const cameraAt = (v, target) => ({ target, dist: v.px * v.height / 2 / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' });
+  // The zoom between a and b at step k of ZOOM_STEPS (evenly in scale), exact at both ends so the keys match
+  const zoomStep = (a, b, k) => k <= 0 ? a : k >= ZOOM_STEPS ? b : a * Math.pow(b / a, k / ZOOM_STEPS);
+  function bakeSteps(a, b, rows, now) {
+    for (let k = 0; k <= ZOOM_STEPS; k++) { const v = viewAt(zoomStep(a, b, k)); if (!pics.has(v.key)) bakeBoardPicture(v, rows, now); }
+  }
+  function bakeBoardPicture(v, rows, now) {
+    const { key, width, height, px } = v;
     let rmin = Infinity, rmax = -Infinity, umin = Infinity, umax = -Infinity;
     for (const [i, j] of LV.cells) {
       const [r, u] = along([i * SQ, 0.6, j * SQ]);
       rmin = Math.min(rmin, r); rmax = Math.max(rmax, r); umin = Math.min(umin, u); umax = Math.max(umax, u);
     }
-    const br = Math.floor(rmin / px) * px, bu = Math.floor(umin / px) * px, tb = cam.tb;
+    const br = Math.floor(rmin / px) * px, bu = Math.floor(umin / px) * px, tb = arenaBack();
     const nx = Math.ceil((rmax - br) / (width * px)) + 1, ny = Math.ceil((umax - bu) / (height * px)) + 1;
-    pass.boardSize(nx * width, ny * height);
+    if (pics.size >= 16) { pics.clear(); pass.dropBoards(); }   // wheel zooms pile up pictures: start over
+    pass.boardSize(nx * width, ny * height, key);
     const skip = world.sortSkip, lights = world.areaLights;
     world.sortSkip = allSkip; world.areaLights = [];   // the board alone, without the lamp (its pool is drawn on top)
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
       const r = br + x * width * px, u = bu + y * height * px;
       const target = [0, 1, 2].map(k => right[k] * r + up[k] * u + back[k] * tb);
       renderer.render(world, { width, height, time: now, instances: board, changedRows: rows,
-        camera: { ...cam.camera, target }, target: pass.tileTarget(width, height), [graphOwner]: pass.tileHook(x * width, y * height) });
+        camera: cameraAt(v, target), target: pass.tileTarget(width, height), [graphOwner]: pass.tileHook(x * width, y * height) });
       pass.placeTile(x * width, y * height);
     }
     world.sortSkip = skip; world.areaLights = lights;
-    boardPic = { key, base: [br, bu], tb };
+    pics.set(key, { base: [br, bu], tb });
   }
   status.hidden = true;
   console.log('baked in', Math.round(performance.now() - t0), 'ms;', world.count, 'splats in the world,', light.count + dark.count, 'per square pair; live light', LIVE_LIGHT);
@@ -1987,44 +2015,53 @@ function start() {
     // zooming out is limited so the art grid (max ART_MAX px) keeps at least 20 art pixels per world unit
     const aspect = Math.max(0.5, Math.min(2.6, innerWidth / Math.max(1, innerHeight)));
     const half0 = aspect >= 1 ? CAM.zoom * SQ : CAM.zoom * SQ / aspect;
-    const goalZoom = Math.min(ART_MAX / (2 * half0 * 20), state.zoomOut ? arenaZoom(aspect, half0) : state.zoomScale);
-    state.camZoom += (goalZoom - state.camZoom) * (1 - Math.exp(-dt * 5));
-    if (Math.abs(goalZoom - state.camZoom) < 1e-3 * goalZoom) state.camZoom = goalZoom;   // settle exactly: the board picture keys on the zoom
-    if (state.introSnap) { state.introSnap = false; state.camZoom = goalZoom; state.target = goal.slice(); state.camVel = [0, 0, 0]; }   // a level opens zoomed out
+    const cap = ART_MAX / (2 * half0 * 20), zIn = Math.min(cap, state.zoomScale), zOut = Math.min(cap, arenaZoom(aspect, half0));
+    const goalZoom = state.zoomOut ? zOut : zIn;
+    if (picLevel !== LV) { picLevel = LV; pics.clear(); pass.dropBoards(); }   // a new level: its own pictures
+    const rows = changedRows();
+    if (state.introSnap) {   // a level opens zoomed out, with every step back in already drawn
+      state.introSnap = false; state.camZoom = goalZoom; state.target = goal.slice(); state.camVel = [0, 0, 0];
+      state.zoomSteps = null; bakeSteps(zOut, zIn, rows, now);
+    } else if (state.zoomOutWas !== undefined && state.zoomOut !== state.zoomOutWas) {
+      // the zoom-out toggled: step there in ZOOM_STEPS crisp pictures rather than easing through live renders
+      state.zoomSteps = { from: state.camZoom, to: goalZoom, t0: now };
+      bakeSteps(state.camZoom, goalZoom, rows, now);
+    }
+    state.zoomOutWas = state.zoomOut;
+    const zs = state.zoomSteps;
+    if (zs && zs.to !== goalZoom) state.zoomSteps = null;   // the goal moved (a resize, the wheel): ease instead
+    if (state.zoomSteps) {
+      const k = Math.min(ZOOM_STEPS, Math.floor((now - zs.t0) / ZOOM_STEP_DT) + 1);
+      state.camZoom = zoomStep(zs.from, zs.to, k);
+      if (k >= ZOOM_STEPS) state.zoomSteps = null;
+    } else {   // the wheel: a smooth ease, the board live until it settles
+      state.camZoom += (goalZoom - state.camZoom) * (1 - Math.exp(-dt * 5));
+      if (Math.abs(goalZoom - state.camZoom) < 1e-3 * goalZoom) state.camZoom = goalZoom;   // settle exactly: the board picture keys on the zoom
+    }
 
     const tPose = performance.now();
     world.anim.update(dt, now);
     const tRender = performance.now();
-    const art = artSize();
     // Pixel-snapped camera: the target moves across the screen only in whole art pixels, so the still board scrolls
     // as one rigid picture instead of re-resolving its splats at a new sub-pixel offset every frame (the shimmer).
     // The art grid renders one pixel wider on every side than the screen shows; the canvas then slides by the part of
     // a pixel the snapping left out (CSS, below), so the view still glides smoothly. px: one art pixel in world units.
-    const px = 2 * viewHalfHeight(art.width, art.height) * state.camZoom / art.height;
-    const width = art.width + 2, height = art.height + 2;
-    const cy = Math.cos(CAM.yaw), sy = Math.sin(CAM.yaw), cp = Math.cos(CAM.pitch), sp = Math.sin(CAM.pitch);
-    const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy];
-    const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
-    const along = v => [v[0] * right[0] + v[1] * right[1] + v[2] * right[2], v[0] * up[0] + v[1] * up[1] + v[2] * up[2], v[0] * back[0] + v[1] * back[1] + v[2] * back[2]];
+    const v = viewAt(state.camZoom), { art, px, width, height, key } = v;
     const [tr, tu] = along(state.target), sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
-    const rows = changedRows();
-    const key = `${LV.name}|${width}|${height}|${px}`, settled = state.camZoom === goalZoom;
-    // the target's place along the view axis doesn't change an orthographic picture; fixing it (as the board picture
-    // does) keeps depth meaning the same in both
-    const tb = along([(LV.w - 1) * SQ / 2, 0, (LV.h - 1) * SQ / 2])[2];   // the arena's centre, so it all sits inside the depth range
+    const tb = arenaBack();
     const target = [0, 1, 2].map(k => right[k] * sr + up[k] * su + back[k] * tb);
     lamp.at[0] = target[0]; lamp.at[2] = target[2];   // the desk lamp follows the camera
-    // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
-    const camera = { target, dist: px * height / 2 / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
-    if (settled && boardPic?.key !== key) bakeBoardPicture(key, width, height, px, { right, up, back, along, camera, tb }, rows, now);
-    const split = boardPic?.key === key;   // the board from its picture; else (the zoom easing) the board renders live
+    const camera = cameraAt(v, target);
+    const settled = state.zoomSteps || state.camZoom === goalZoom;
+    if (settled && !pics.has(key)) bakeBoardPicture(v, rows, now);
+    const pic = pics.get(key), split = !!pic && pass.useBoard(key);   // the board from its picture; else (the wheel easing) live
     window.__split = split;   // for tests: whether the board came from its picture this frame
     const skip = world.sortSkip;
     renderer.render(world, { width, height, time: now, instances: split ? undefined : board, changedRows: rows, camera,
       target: pass.target(width, height), [graphOwner]: pass.liveHook });
     world.sortSkip = skip;
     if (pass.ready(!split)) pass.composite({ full: !split, halo: HALO,
-      shift: split ? [Math.round((sr - boardPic.base[0]) / px), Math.round((su - boardPic.base[1]) / px)] : [0, 0],
+      shift: split ? [Math.round((sr - pic.base[0]) / px), Math.round((su - pic.base[1]) / px)] : [0, 0],
       lamp: { px, pitch: CAM.pitch, foot: 0.6 * Math.cos(CAM.pitch), height: lamp.at[1], reach: lamp.radius, gain: LAMP_GLOW, color: LAMP_LINEAR } });
     else if (!passWarned) { passWarned = true; console.warn('frame pass: the renderer gave no ownership or depth texture this frame'); }
     slideCanvas(art, (tr - sr) / px, (tu - su) / px);
