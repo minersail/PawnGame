@@ -1475,13 +1475,15 @@ function loadLevel(k) {
 }
 function openMenu() { state.hold = 'menu'; state.restartPending = true; }
 function startPlay() { if (state.phase !== 'intro') return; state.hold = null; state.restartPending = true; }
-document.getElementById('level-list').replaceChildren(...LEVELS.map((L, k) => {
-  const b = Object.assign(document.createElement('div'), { className: 'level', tabIndex: 0 });
-  b.append(Object.assign(document.createElement('b'), { textContent: k + 1 }), L.name);
-  const go = () => loadLevel(k);
-  b.addEventListener('click', go);
-  b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
-  return b;
+// Level select: one row per level, the tutorials grouped apart from the battles (TUTORIALS: how many open the list)
+const TUTORIALS = 3;
+document.getElementById('level-list').replaceChildren(...LEVELS.flatMap((L, k) => {
+  const row = Object.assign(document.createElement('button'), { type: 'button', className: 'row' });
+  row.append(Object.assign(document.createElement('b'), { textContent: k + 1 }),
+    Object.assign(document.createElement('span'), { textContent: L.name }), Object.assign(document.createElement('i'), { textContent: '›' }));
+  row.addEventListener('click', () => loadLevel(k));
+  const head = k === 0 ? 'Tutorials' : k === TUTORIALS ? 'Battles' : null;
+  return head ? [Object.assign(document.createElement('div'), { className: 'group', textContent: head }), row] : [row];
 }));
 document.getElementById('intro-go').addEventListener('click', startPlay);
 introEl.addEventListener('pointerup', startPlay);
