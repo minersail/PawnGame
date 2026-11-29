@@ -12,7 +12,8 @@ this.simArrow = function (facing, pressAt, side, dt) {
   arrows.push({ k: 0, sq: [0, -3.5], dir: [0, 1], speed: ARROW_SPEED, reflected: false, t0: 0, at: 0 });
   const a = arrows[0];
   for (let t = 0, prev = 0; t < 3; prev = t, t += dt) {
-    if (!state.act && t >= pressAt && !a.reflected) state.act = { kind: 'parry', side, t0: pressAt, q: 1 };
+    if (!state.act && t >= pressAt && !a.reflected) state.act = side === 'dash' ? { kind: 'dash', dir: facing, t0: pressAt } : { kind: 'parry', side, t0: pressAt, q: 1 };
+    if (state.act?.kind === 'dash' && t - state.act.t0 >= DASH) { state.act = null; pressAt = Infinity; }
     if (state.act && t - state.act.t0 >= PARRY) { state.phi += state.act.side * Math.PI / 2; state.act = null; }
     stepArrows(prev, t, null, null);
     if (a.reflected) return 'R' + a.dir.join(',');
@@ -28,3 +29,8 @@ for (const [name, facing] of [['facing the archer', [0, -1]], ['facing right', [
     console.log(name.padEnd(18), side > 0 ? 'parry left ' : 'parry right', row);
   }
 console.log('B = sent straight back at the archer, S = sent sideways, . = hit; press times', (arrival - 0.8).toFixed(2), 'to', (arrival + 0.1).toFixed(2), 's by 0.05, arrow arrives ~', arrival.toFixed(2));
+{ // dashing toward the archer: invincible for the whole dash, so the arrow passes through (o) instead of hitting (.)
+  let row = '';
+  for (let p = arrival - 0.8; p <= arrival + 0.1; p += 0.05) { const r = ctx.simArrow([0, -1], p, 'dash', 1 / 60); row += r === 'h' ? '.' : r === 'gone' || r === '-' ? 'o' : '?'; }
+  console.log('dash at the archer'.padEnd(30), row, ' (o = passed through during the dash, . = hit)');
+}

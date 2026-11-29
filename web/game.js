@@ -54,6 +54,8 @@ const ENEMIES_TURN = false;              // PLACEHOLDER: enemies never turn; the
 const ENEMY_FRIENDLY_FIRE = false;       // PLACEHOLDER: enemy blades pass through other enemies
 const TRADE_HITS = 'both';               // PLACEHOLDER: when both blades land in the same swing, both hits count
 const INVULN = 1.0;       // PLACEHOLDER: seconds of invulnerability after the player is hit
+// A dash is invincible for its whole length (crouch, skim and skid): an enemy's blade or an arrow passes through.
+const dashing = tm => state.act?.kind === 'dash' && tm >= state.act.t0 && tm <= state.act.t0 + DASH;
 const BLADE_R = 0.05;                    // blade half-thickness for contact tests
 const CHAIN_AT = 0.9;    // a held key starts the next hop once the landing has mostly settled
 // Art pixels per world unit. The art grid's height follows the zoom so squares keep the same pixel size: below about
@@ -772,7 +774,7 @@ function stepArrows(prevNow, now, stage, rig) {
           a.speed *= 2; a.reflected = true; flash('Parried');
           continue;
         }
-        if (touchesPawn(p, tip, ART.ARROW.r)) {
+        if (touchesPawn(p, tip, ART.ARROW.r) && !dashing(tm)) {
           arrows.splice(arrows.indexOf(a), 1);
           if (tm - state.hurtAt >= INVULN) {
             state.hurtAt = tm; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
@@ -1139,7 +1141,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       const hit = pts.find(([, b]) => touchesPawn(p, b, ep.weaponR));
       if (!hit) continue;
       e.struck = true;
-      if (tm - state.hurtAt < INVULN) break;
+      if (tm - state.hurtAt < INVULN || dashing(tm)) break;
       state.hurtAt = tm; state.hp -= e.boss ? BRUTE_DAMAGE : 1;
       showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) killPlayer(e, ep, p, hit[0], stage, tm);
