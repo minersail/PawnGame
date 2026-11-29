@@ -167,6 +167,11 @@ const LAMP_GLOW = 6;   // the desk lamp's pool drawn over the board picture: bri
 const LAMP_LINEAR = [1, 0.69, 0.35];   // #ffd9a0 in linear light
 // The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time.
 const CAM_SPRING = 4.7 / HOP;
+// Arrow hits knock a chunk out instead of slicing: the splats near the impact move to the still part and fly off
+// with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
+// the art thread to tune.)
+const CHUNK = { r: 0.18, playerR: 0.12, min: 10, pieces: 6, speed: 1.4, up: 0.9, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
+const CHUNK_STAYS_MISSING = true;   // PLACEHOLDER: the player's chunk stays gone until the level restarts, so damage reads
 const FPS_CAP = 30;   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
@@ -787,7 +792,9 @@ function stepArrows(prevNow, now, stage, rig) {
           arrows.splice(arrows.indexOf(a), 1);
           if (tm - state.hurtAt >= INVULN) {
             state.hurtAt = tm; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
-            if (state.hp <= 0) killPlayerBy(tn => arrowBlade(a, tn), -ART.ARROW.tip, p, stage, tm);
+            const dir = [a.dir[0], 0, a.dir[1]];
+            knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: tip, dir, r: CHUNK.playerR, now: tm });
+            if (state.hp <= 0) killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
             else flash('Hit');
           }
           break;
@@ -796,8 +803,9 @@ function stepArrows(prevNow, now, stage, rig) {
         const e = enemies.find(e => LIVE.includes(e.mode) && touchesPawn(enemyPose(e, tm), tip, ART.ARROW.r));
         if (e) {
           arrows.splice(arrows.indexOf(a), 1);
-          const ep = enemyPose(e, tm);
-          killEnemy(e, ep, null, -ART.ARROW.tip, stage, rig, tm, tn => arrowBlade(a, tn));
+          const ep = enemyPose(e, tm), dir = [a.dir[0], 0, a.dir[1]];
+          knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: tip, dir, r: CHUNK.r, now: tm });
+          killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, 0, ep.z], ep.phi, dir, tm));
           break;
         }
       }
@@ -1184,8 +1192,57 @@ function cutPiece({ blade, t, now, rows, rest, pos, cutPart, stage, rig, phi }) 
   return { g, n, h, slide, pos, split, phi, t0: now };
 }
 
-function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm)) {
-  e.cut = cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, 0, ep.z],
+// Chunks knocked out by arrows: { owner (an enemy, or 'pawn'), part, ids, saved, rest, map, xf, t0 }
+const chunks = [];
+// The splats of `rows` within r of the hit (at least CHUNK.min, nearest first) leave their part for the still one and
+// burst from the hit along `dir`. A, o, P: the piece's pose now (x' = A (x - o) + P from its bake position).
+function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now }) {
+  if (!state.world) return;   // the Node sims run without a world
+  const W = state.world, d = W.data, rig = state.rig;
+  const xf = q => add(mv(A, sub(q, o)), P);
+  const near = [];
+  for (const i of rows) if (rig.bid[i] !== 0) { const w = xf([d[i * 16], d[i * 16 + 1], d[i * 16 + 2]]); near.push([i, Math.hypot(...sub(w, hit)), w]); }
+  near.sort((a, b) => a[1] - b[1]);
+  let pick = near.filter(n => n[1] <= r);
+  if (pick.length < CHUNK.min) pick = near.slice(0, CHUNK.min);
+  if (!pick.length) return;
+  const ids = Int32Array.from(pick.map(n => n[0])), saved = new Float32Array(ids.length * 16);
+  ids.forEach((i, k) => saved.set(d.subarray(i * 16, i * 16 + 16), k * 16));
+  const rest = K.deform.rest(W, ids);
+  const pieces = [], step = Math.max(1, Math.floor(pick.length / CHUNK.pieces));
+  for (let k = 0; k < pick.length; k += step) pieces.push(pick[k][2]);
+  const map = K.deform.burst({ pieces, from: sub(hit, scale(dir, 0.25)), speed: CHUNK.speed, up: CHUNK.up, gravity: CHUNK.gravity,
+    drag: CHUNK.drag, life: CHUNK.life, shrink: CHUNK.shrink });
+  rig.assign(0, ids);
+  const c = { owner, part, ids, saved, rest, map, xf, t0: now };
+  map.t = 0; K.deform.apply(W, ids, rest, q => map(xf(q)));   // in place at once: on the still part the bake position would show
+  chunks.push(c);
+}
+// Each frame: the bursts in flight move on (a spent one has shrunk to nothing and stays so)
+function stepChunks(now) {
+  for (const c of chunks) {
+    if (c.spent) continue;
+    c.map.t = Math.min(CHUNK.life, now - c.t0);
+    K.deform.apply(state.world, c.ids, c.rest, q => c.map(c.xf(q)));
+    if (now - c.t0 >= CHUNK.life) { c.spent = true; if (c.owner === 'pawn' && !CHUNK_STAYS_MISSING) restoreChunks('pawn'); }
+  }
+}
+// Put an owner's chunks back where they came from (a restart, or an enemy's next life)
+function restoreChunks(owner) {
+  const W = state.world, d = W.data;
+  for (let k = chunks.length - 1; k >= 0; k--) {
+    const c = chunks[k];
+    if (c.owner !== owner) continue;
+    c.ids.forEach((i, j) => { d.set(c.saved.subarray(j * 16, j * 16 + 16), i * 16); if (W.anim?.rows) W.anim.rows[i >> 9] = 1; });
+    state.rig.assign(c.part, c.ids);
+    chunks.splice(k, 1);
+  }
+}
+// An arrow's kill: nothing is sliced (the cut has no top), the piece wobbles and goes down as in a sword death
+const arrowCut = (pos, phi, dir, now) => ({ g: pos, n: [0, 1, 0], h: 0.6, slide: norm([dir[0], 0, dir[2]]), pos, split: false, phi, t0: now });
+
+function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
+  e.cut = cut ?? cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, 0, ep.z],
     cutPart: `e${e.i}cut`, stage, rig, phi: ep.phi });
   e.mode = 'dying'; e.t0 = now; e.dirty = true;
   state.taken++;
@@ -1194,8 +1251,8 @@ function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm)) {
 }
 
 function killPlayer(e, ep, p, t, stage, now) { killPlayerBy(tm => enemyPose(e, tm), t, p, stage, now); }
-function killPlayerBy(blade, t, p, stage, now) {
-  state.dead = cutPiece({ blade, t, now, rows: state.pawnRows, rest: [0, 0, 0], pos: [p.x, 0, p.z],
+function killPlayerBy(blade, t, p, stage, now, cut = null) {
+  state.dead = cut ?? cutPiece({ blade, t, now, rows: state.pawnRows, rest: [0, 0, 0], pos: [p.x, 0, p.z],
     cutPart: 'pawncut', stage, rig: state.rig, phi: p.phi });
   state.act = null;
   showBanner('dead');
@@ -1463,7 +1520,7 @@ function start() {
   rig.bind(stage);
   for (const e of enemies) e.rows = Int32Array.from(rig.list[rig.part(`e${e.i}`)]);   // this enemy's splats
   state.pawnRows = Int32Array.from(rig.list[rig.part('pawn')]);
-  state.rig = rig;
+  state.rig = rig; state.world = world;
 
   // ---- performance ----
   // GPU bones (K.bones): every rigged splat stays in its rest pose on the graphics card, and each frame only the rig's
@@ -1502,7 +1559,8 @@ function start() {
   let p = pose(0);
   stage.add({
     pre() {
-      if (state.restore) { if (state.restoreSplit) rig.assign('pawn', state.pawnRows); state.restore = false; state.restoreSplit = false; }
+      if (state.restore) { if (state.restoreSplit) rig.assign('pawn', state.pawnRows); restoreChunks('pawn'); state.restore = false; state.restoreSplit = false; }
+      stepChunks(p.now);
       if (state.dead) {
         state.restoreSplit = state.dead.split;
         const d = dyingPoses(state.dead, p.now - state.dead.t0, [0, 0, 0], true);
@@ -1542,6 +1600,7 @@ function start() {
         } };
         if (e.restore) {   // put a sliced enemy back together for its next life
           if (e.cut?.split) rig.assign(body, e.rows);
+          restoreChunks(e);
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {

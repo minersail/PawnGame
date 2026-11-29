@@ -111,6 +111,7 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 - **Behaviour.** A pawn with a bow (`sculptBow`, in its left hand) and no sword; one cut kills it. It looks straight ahead only: when the player is within 4 squares in its lane, shown by 4 danger pips, it draws for 0.6 s and looses an arrow, then rests 1.4 s. All placeholders.
 - **Arrows.** An arrow flies straight at 2 squares a second until it hits something or leaves the board, and passes through other enemies. It costs the player 1 HP. A sword swing doesn't touch it.
 - **Parrying an arrow.** An arrow that meets the shield during a parry's active frames flies back at twice the speed, the way the player faces after the parry, in its cyan look (`sculptArrow(..., true)`). Facing sideways and parrying toward the arrow sends it straight back at the archer. A parried arrow cuts down the first enemy it meets and can't hurt the player. Parrying an arrow stuns no one.
+- **Arrow hits.** An arrow doesn't slice: it knocks a chunk out. The splats within `CHUNK.r` of the impact (0.12 on the player) move to the still part and fly off along the arrow with `K.deform.burst`, falling and shrinking to nothing in `CHUNK.life`. A killed enemy then wobbles and shrinks away as in a sword death, without a slice. A hit player keeps the hole until the level restarts (`CHUNK_STAYS_MISSING`, a placeholder). The `CHUNK` values are the look, for the art thread to tune.
 
 ### The arena (level 4)
 
