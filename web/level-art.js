@@ -417,7 +417,7 @@ export function sculptPit(S, [x, z], sq = 1.3) {
 // with a maple lip round its top edge (the frame's lip) so blocks read as part of the same furniture.
 // Static: bake it into the level's arena. The faded look (when it stands between the camera and the player) is a
 // frame-pass effect: a 1-px maple (24) outline of the wall's silhouette, its inside a 50% checker over what's behind.
-export const WALL = { h: 2.4 };
+export const WALL = { h: 2.4, planks: false };
 export function sculptWall(S, [x, z], { sq = 1.3, h = WALL.h } = {}) {
   const hw = sq / 2, top = h, bot = TABLE_Y;
   S.box([x, (top + bot) / 2, z], [hw, (top - bot) / 2, hw], L.walnut, { res: 0.05, rd: 0.02 });
@@ -426,23 +426,53 @@ export function sculptWall(S, [x, z], { sq = 1.3, h = WALL.h } = {}) {
     const c = [x + dx * (hw - lip / 2), top + t, z + dz * (hw - lip / 2)];
     S.box(c, dx ? [lip / 2, t, hw] : [hw, t, lip / 2], L.inlay, { res: 0.03 });
   }
+  if (WALL.planks) wallPlanks(S, x, z, hw, bot, top);   // off for now: ~26.6k splats a cell made a level load take ~40 s (coding thread, 2026-11-29)
+}
+
+// Plank cladding on the two faces the fixed camera sees (+z, +x): four boards per face, each its own walnut tone,
+// near-black gaps between them, a few darker grain lines (fixed seed, so every wall matches run to run), and two
+// crossbars with iron nail heads. Walls bake into the static board picture, so these splats cost load time only.
+function wallPlanks(S, x, z, hw, bot, top) {
+  const e = 0.006, H = top - bot, mid = (top + bot) / 2, n = 4, pw = 2 * hw / n;
+  const gap = { r: [12, 12] }, grain = { r: [21, 21] }, batten = { r: [22, 23, 23] }, nail = { r: [38, 39] };
+  const tones = [{ r: [22, 23] }, { r: [21, 22] }, { r: [22, 22, 23] }, { r: [21, 22, 22] }];
+  // a strip just proud of face (fx, fz): centred at u along the face and v up, half-size su × sv, `lift` further out
+  const strip = ([fx, fz], u, v, su, sv, mat, res, lift = 0) => fx
+    ? S.box([x + fx * (hw + e + lift), v, z + u], [e + lift, sv, su], mat, { res })
+    : S.box([x + u, v, z + fz * (hw + e + lift)], [su, sv, e + lift], mat, { res });
+  for (const f of [[0, 1], [1, 0]]) {
+    let seed = 11 + f[0] * 3 + f[1]; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < n; k++) {
+      const u0 = -hw + k * pw;
+      strip(f, u0 + pw / 2, mid, pw / 2 - 0.016, H / 2 - 0.01, tones[k], 0.05);
+      if (k) strip(f, u0, mid, 0.018, H / 2, gap, 0.02);
+      for (let g = 0; g < 3; g++) {
+        const len = H * (0.25 + rnd() * 0.4), v = bot + len / 2 + rnd() * (H - len);
+        strip(f, u0 + 0.05 + rnd() * (pw - 0.1), v, 0.007, len / 2, grain, 0.02);
+      }
+    }
+    for (const v of [bot + H * 0.16, top - H * 0.16]) {
+      strip(f, 0, v, hw - 0.01, 0.06, batten, 0.03, 0.02);
+      for (let k = 0; k < n; k++) strip(f, -hw + (k + 0.5) * pw, v, 0.018, 0.018, nail, 0.015, 0.03);
+    }
+  }
 }
 
 // Spikes: a flush iron plate (`${tag}base`) and a 3×3 cluster of iron spikes (`tag`), baked raised at a local
 // origin `at` (the rig places them; 4 spikes; lower the cluster by SPIKE.h to sink it flush when down, jitter it ±0.03 in y
 // for the shimmer tell). `group` ('A'/'B') is timing only and no longer tints anything; the rim is plain iron, so a
-// beat reads on light and dark squares alike. About 780 splats a square; { plate: false } drops the iron fill
+// beat reads on light and dark squares alike. The plate and rim sit just above the square top (y 0 to 0.06) so they never tie with the board in depth, and the back pair of spikes is a shade darker for depth. About 1,480 splats a square (the plate and rim, 1,120 of them, bake into the arena; the spikes are 364); { plate: false } drops the iron fill
 // (the square shows through between the rim and the spikes) to save splats in a big pool.
 export const SPIKE = { h: 0.42 };
 export function sculptSpikes(S, [x, y, z], group, tag, sq = 1.3, { plate = true } = {}) {
   const base = `${tag}base`, hp = sq * 0.4;
-  if (plate) S.box([x, y - 0.02, z], [hp, 0.03, hp], { r: [37, 37] }, { res: 0.12, tag: base });
+  if (plate) S.box([x, y + 0.02, z], [hp, 0.02, hp], { r: [37, 37] }, { res: 0.06, tag: base });   // sits clearly above the square top (y 0 to 0.04), so it never ties with the board in depth
   const rim = { r: [38, 39] };   // plain iron for every group: the A/B timing stays behind the scenes
   for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]])
-    S.box([x + dx * hp, y - 0.01, z + dz * hp], dx ? [0.045, 0.03, hp + 0.045] : [hp + 0.045, 0.03, 0.045], rim, { res: 0.09, tag: base });
+    S.box([x + dx * hp, y + 0.03, z + dz * hp], dx ? [0.045, 0.03, hp + 0.045] : [hp + 0.045, 0.03, 0.045], rim, { res: 0.06, tag: base });
   const step = sq * 0.19;
   for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
-    S.lathe([x + i * step, y, z + j * step], SPIKE.h, t => 0.15 * Math.pow(1 - t, 1.2), { r: [37, 38, 39] }, { res: 0.06, tag });
+    S.lathe([x + i * step, y + 0.04, z + j * step], SPIKE.h, t => 0.15 * Math.pow(1 - t, 1.2), j < 0 ? { r: [37, 38] } : { r: [38, 39] }, { res: 0.06, tag });   // back pair a shade darker
 }
 
 // A cardboard box on its square, at a local origin `at` (the rig places it): kraft with a darker flap seam, a strip
