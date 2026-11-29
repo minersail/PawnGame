@@ -15,13 +15,15 @@ export const LEVEL_PALETTE = [
   0x1a2650, 0x2b4384, 0x4a6cc0,   // 34–36 blue: the box lid's field
   0x2c2f36, 0x4a4f5a, 0x7a808c,   // 37–39 iron: the warhammer head
   0xe0742a, 0xffd36a, 0xfff6cf,   // 40–42 fire: orange, flame yellow, white-hot core (also the goal glow)
-  0x2a9fb8, 0x8ff0ff              // 43–44 cyan: a parried (reflected) arrow
+  0x2a9fb8, 0x8ff0ff,             // 43–44 cyan: a parried (reflected) arrow
+  0x6b4a2a, 0x9a7244, 0xc49a62    // 45–47 kraft: cardboard boxes (the palette's last three: 48 in all)
 ];
 export const L = {   // ramps by name
   walnut: { r: [21, 22, 23] }, inlay: { r: [23, 24, 24] }, oak: { r: [25, 26, 27] },
   red: { r: [28, 29, 30] }, green: { r: [31, 32, 33] }, blue: { r: [34, 35, 36] }, iron: { r: [37, 38, 39] },
   ivory: { r: [2, 3, 4, 5] }, ebony: { r: [12, 13, 14, 15] }, gold: { r: [19, 20] }, pip: { r: [12, 13] },
-  fire: { r: [29, 40, 41] }, flame: { r: [40, 41, 42] }, glow: { r: [20, 41, 42] }, cyan: { r: [43, 44, 42] }
+  fire: { r: [29, 40, 41] }, flame: { r: [40, 41, 42] }, glow: { r: [20, 41, 42] }, cyan: { r: [43, 44, 42] },
+  kraft: { r: [45, 46, 47] }, tape: { r: [46, 47, 47] }, hole: { r: [12, 12, 13] }
 };
 
 export const TABLE_Y = -0.2;    // the tabletop: the board squares (0.2 thick) rest on it
@@ -396,3 +398,65 @@ export const bruteSil = y => {
   return w;
 };
 export const BRUTE_H = 2.99 * BK;
+
+// ---------- Level elements (2026-11-29): pits, walls, spikes, cardboard boxes ----------
+
+// A pit at board square centre [x, z]: the square itself is left out of the board, so this is what shows through
+// the gap: a near-black floor down on the tabletop and dark linings on the four sides, so the hole has clean edges.
+// Static: bake it into the level's arena.
+export function sculptPit(S, [x, z], sq = 1.3) {
+  const h = sq / 2, y0 = TABLE_Y, depth = -TABLE_Y;
+  S.box([x, y0 + 0.06, z], [h - 0.02, 0.06, h - 0.02], L.hole, { res: 0.06 });
+  for (const [dx, dz, ax] of [[0, -1, 'x'], [0, 1, 'x'], [-1, 0, 'z'], [1, 0, 'z']]) {
+    const c = [x + dx * (h - 0.01), y0 + depth / 2, z + dz * (h - 0.01)];
+    S.box(c, ax === 'x' ? [h, depth / 2, 0.01] : [0.01, depth / 2, h], { r: [12, 13, 21] }, { res: 0.05 });
+  }
+}
+
+// A wall block filling board square [x, z]: walnut like the frame, standing from the tabletop to h above the board,
+// with a maple lip round its top edge (the frame's lip) so blocks read as part of the same furniture.
+// Static: bake it into the level's arena. The faded look (when it stands between the camera and the player) is a
+// frame-pass effect: a 1-px maple (24) outline of the wall's silhouette, its inside a 50% checker over what's behind.
+export const WALL = { h: 2.4 };
+export function sculptWall(S, [x, z], { sq = 1.3, h = WALL.h } = {}) {
+  const hw = sq / 2, top = h, bot = TABLE_Y;
+  S.box([x, (top + bot) / 2, z], [hw, (top - bot) / 2, hw], L.walnut, { res: 0.05, rd: 0.02 });
+  const lip = 0.06, t = 0.018;
+  for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+    const c = [x + dx * (hw - lip / 2), top + t, z + dz * (hw - lip / 2)];
+    S.box(c, dx ? [lip / 2, t, hw] : [hw, t, lip / 2], L.inlay, { res: 0.03 });
+  }
+}
+
+// Spikes: a flush iron plate (`${tag}base`) and a 3×3 cluster of iron spikes (`tag`), baked raised at a local
+// origin `at` (the rig places them; 4 spikes; lower the cluster by SPIKE.h to sink it flush when down, jitter it ±0.03 in y
+// for the shimmer tell). `group` ('A'/'B') is timing only and no longer tints anything; the rim is plain iron, so a
+// beat reads on light and dark squares alike. About 780 splats a square; { plate: false } drops the iron fill
+// (the square shows through between the rim and the spikes) to save splats in a big pool.
+export const SPIKE = { h: 0.42 };
+export function sculptSpikes(S, [x, y, z], group, tag, sq = 1.3, { plate = true } = {}) {
+  const base = `${tag}base`, hp = sq * 0.4;
+  if (plate) S.box([x, y - 0.02, z], [hp, 0.03, hp], { r: [37, 37] }, { res: 0.12, tag: base });
+  const rim = { r: [38, 39] };   // plain iron for every group: the A/B timing stays behind the scenes
+  for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]])
+    S.box([x + dx * hp, y - 0.01, z + dz * hp], dx ? [0.045, 0.03, hp + 0.045] : [hp + 0.045, 0.03, 0.045], rim, { res: 0.09, tag: base });
+  const step = sq * 0.19;
+  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+    S.lathe([x + i * step, y, z + j * step], SPIKE.h, t => 0.15 * Math.pow(1 - t, 1.2), { r: [37, 38, 39] }, { res: 0.06, tag });
+}
+
+// A cardboard box on its square, at a local origin `at` (the rig places it): kraft with a darker flap seam, a strip
+// of packing tape over the seam that runs down both sides, and a printed red label with an ivory pawn on the face
+// toward the camera (+z). One part; it breaks with the arrow-kill burst over all its splats.
+export const BOX = { w: 0.5, h: 0.72, d: 0.46 };
+export function sculptCardboardBox(S, [x, y, z], tag) {
+  const { w, h, d } = BOX;
+  S.box([x, y + h / 2, z], [w, h / 2, d], L.kraft, { res: 0.07, rd: 0.025, tag });
+  S.box([x, y + h + 0.002, z], [w * 0.98, 0.004, 0.012], { r: [45, 45] }, { res: 0.04, tag });            // flap seam
+  S.box([x, y + h + 0.006, z], [w + 0.006, 0.006, 0.07], L.tape, { res: 0.05, tag });                    // tape on top
+  for (const s of [-1, 1]) S.box([x + s * (w + 0.004), y + h - 0.12, z], [0.006, 0.12, 0.07], L.tape, { res: 0.05, tag });
+  S.box([x - 0.16, y + h * 0.5, z + d + 0.004], [0.17, 0.12, 0.006], L.red, { res: 0.04, tag });        // printed label
+  const px = 0.032, P = ['.#.', '###', '.#.', '###'];                                                     // a tiny pawn
+  P.forEach((row, r) => [...row].forEach((c, k) => { if (c === '#')
+    S.box([x - 0.16 + (k - 1) * px, y + h * 0.5 + (1.5 - r) * px, z + d + 0.011], [px / 2, px / 2, 0.004], { r: [4, 5] }, { res: 0.03, tag }); }));
+}

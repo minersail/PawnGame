@@ -16,7 +16,7 @@ const FS = `#version 300 es
 precision highp float;
 precision highp usampler2D;
 uniform sampler2D u_main, u_owner, u_ldepth, u_board, u_bdepth;
-uniform usampler2D u_pieces;   // one byte per world splat, 4096 wide: 1 where the splat belongs to a piece
+uniform usampler2D u_pieces;   // one byte per world splat, 4096 wide: 1 where the splat belongs to a piece, 2 the player's
 uniform int u_count;           // world splats (live owners are below this)
 uniform ivec2 u_shift;         // live pixel + shift = the same spot in the board picture
 uniform vec3 u_lrange, u_brange;   // near, far, eye along the back axis: live frame and board picture
@@ -79,6 +79,10 @@ void main() {
   vec4 c;
   if (ix >= 0 || u_full == 1) c = texelFetch(u_main, p, 0);
   else c = vec4(glow(texelFetch(u_board, clamp(bp, ivec2(0), textureSize(u_board, 0) - 1), 0).rgb, p, bp), 1);
+  // the player behind something on the board (a wall): shown through it as a 50% checker, so it is never lost
+  int ox = ownerAt(p);
+  if (ix < 0 && u_full == 0 && ox >= 0 && ox < u_count && ((p.x + p.y) & 1) == 0
+      && texelFetch(u_pieces, ivec2(ox % 4096, ox / 4096), 0).r == 2u) { color = vec4(texelFetch(u_main, p, 0).rgb, 1); return; }
   if (u_debug == 1) { color = ix >= 0 ? (piece(p) ? vec4(1) : vec4(1, .3, .3, 1)) : vec4(c.rgb * .25, 1); return; }
   if (u_halo == 0 || (ix >= 0 && texelFetch(u_pieces, ivec2(ix % 4096, ix / 4096), 0).r > 0u)) { color = vec4(c.rgb, 1); return; }
   float k = 1.;

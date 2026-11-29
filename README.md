@@ -1,6 +1,6 @@
 # PawnGame
 
-A small browser game in pixel-art Gaussian splats. The player is an ivory chess pawn with a sword and shield. There are four levels, picked from a level select: three tutorials (moving and attacking, the dash, the parry) and the 12×12 arena, where seven dark pawns patrol and the pawn brute drops in once they are down. Each level's goal square is ringed by fire until enough enemies are down; stepping onto it then clears the level. A sword hit cuts a piece in two along the blade's path.
+A small browser game in pixel-art Gaussian splats. The player is an ivory chess pawn with a sword and shield. There are nine levels, picked from a level select: three tutorials (moving and attacking, the dash, the parry), the 12×12 arena, where seven dark pawns patrol and the pawn brute drops in once they are down, and five levels built from walls, cardboard boxes, pits and spikes. Each level's goal square is ringed by fire until enough enemies are down; stepping onto it then clears the level. A sword hit cuts a piece in two along the blade's path.
 
 Play it at **https://minersail.github.io/PawnGame/web/** (GitHub Pages serves `main`; the path is case-sensitive).
 
@@ -20,6 +20,7 @@ Play it at **https://minersail.github.io/PawnGame/web/** (GitHub Pages serves `m
 | `tools/sim-combo.js` | Runs queued combos in Node and reports which actions ran, when, where the pawn ends up, and the largest per-frame pose jump. |
 | `tools/sim-arrow.js` | Runs arrow parries in Node: for each facing and parry side, which press times send the arrow back, sideways or let it hit. |
 | `tools/sim-parry.js` | Runs the game's pose and contact maths in Node, without rendering, to check parry timing against an enemy swing in seconds. |
+| `tools/sim-levels.js` | Checks the level elements in Node: levels 5–9 parse from their maps, and walls, boxes, pits, spikes, archer line of sight, guard and march, and the opening zoom-out follow the rules. Exits 1 on a failure. |
 | `tools/vendor-ink.js` | Copies the ink-studio files the page imports into `web/ink/`. |
 | `tools/dump_stages.js`, `tools/draw_stages.py` | Produce `renders/pipeline-stages.png`. Panels 2–5 use a standalone Python splat projection, not the library renderer. |
 | `.claude/settings.json` | Permission rules and auto-mode guidance for Claude Code sessions in this repo. |
@@ -104,7 +105,14 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 - **Boards of any shape.** The squares come from the grid, and the frame follows its outline (`ART.sculptBoardFrameCells`); a full square board keeps the arena's frame. Each level's frame and table bake the first time it loads.
 - **Goal.** A glowing goal square (`sculptGoalSquare`) ringed by 16 flickering fire tongues (`sculptFireRing`), with a skull and the kills still needed floating beside it (`sculptKillCounter`, one rig part per count). The fire blocks hops and dashes; at 0 it shrinks away, and standing on the square clears the level.
 - **Flow.** The page opens on the level select. A tutorial shows its intro card first; a tap or any key starts it. A cleared level offers **Next level**, **Replay** and **Levels** (M). Dying restarts the level after about 2 s. R restarts at any time; the **Levels** button or M opens the select.
-- **Levels now.** 1 First Steps (an L corridor, 3 pawns, 2 kills), 2 Double Step (5 × 9, a wall of 5 still pawns, 3 kills), 3 Turn the Blade (a plus, 2 archers, then a pawn, 3 kills), 4 The Arena (below; 8 kills: all seven pawns and the brute).
+- **Map levels (5–9).** Written as one character a square and parsed by `fromMap`: `.` floor, `#` wall, `x` cardboard box, `o` pit, `^`/`v` spikes on the A/B beat, `G` goal, `@` the player (facing up), `u d l r` pawns, `U D L R` archers (`A` faces down), `B` the brute. Archers and the brute guard (never move); pawns march (walk on and turn round at a wall, box, pit or edge) unless listed in `guard`.
+- **Level elements.** Sculpts from the art thread (`sculptWall`, `sculptPit`, `sculptSpikes`, `sculptCardboardBox`).
+  - Walls (2.4 tall) are part of the level's arena. They stop hops, dashes, enemies, arrows and an archer's line of sight. The player behind one shows through it as a 50% checker (`web/halo-pass.js`).
+  - Pits are missing squares inside the frame. A hop into one is refused; a dash crosses one if it lands on a square; enemies turn at the edge; arrows fly over.
+  - Boxes are pooled rig parts (`box0`…). They block like walls until a sword cut breaks one (a burst like an arrow kill, not a kill); a restart stands them again.
+  - Spikes: the plates are in the arena, the iron spikes are pooled parts (`spike0`…). Groups A and B take turns up for 1.2 s each, shimmering for 0.4 s before they rise; up spikes under the player deal 1 damage with the i-frames. Sunk spikes are left out of the draw.
+- **Opening zoom-out.** A freshly loaded level (after its intro card) opens zoomed out on the whole board for 1.5 s, with enemies holding still and input ignored, then eases in. Restarts skip it.
+- **Levels now.** 1 First Steps (an L corridor, 3 pawns, 2 kills), 2 Double Step (5 × 9, a wall of 5 still pawns, 3 kills), 3 Turn the Blade (a plus, 2 archers, then a pawn, 3 kills), 4 The Arena (below; 8 kills: all seven pawns and the brute), 5 The Gauntlet (2 kills), 6 Crate Rooms (4), 7 Islands (3), 8 Spike Courtyard (brute + 2), 9 The Keep (brute + 3).
 
 ### The archer
 

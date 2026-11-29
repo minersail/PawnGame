@@ -1,0 +1,109 @@
+// Level elements in node (rules only, no rendering): levels 5–9 parse from their maps, and walls, boxes, pits and
+// spikes follow design/level-elements-and-layouts.md. Prints one line per check, then a summary; exits 1 on a failure.
+// Usage: node tools/sim-levels.js
+const ctx = require('./sim-parry.js'), vm = require('vm');
+const run = code => vm.runInContext(code, ctx);
+let fails = 0;
+const check = (name, ok, extra = '') => { if (!ok) fails++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (extra ? '  ' + extra : '')); };
+
+run(`this.showLevel = () => {}; this.clearQueue = clearQueue;`);
+run(`this.use = function (name) {
+  LV = LEVELS.find(L => L.name === name); state.hold = null; state.freshLevel = false; state.phase = 'play';
+  startLevel(0); state.introUntil = 0; state.levelAt = 0;
+  for (const e of enemies) if (e.mode === 'drop') { e.mode = 'idle'; e.t0 = 0; }
+};
+this.hopFrom = function (sq, dir, kind) { state.sq = sq.slice(); state.phi = phiOf(dir); state.act = null; state.stamina = STAMINA; return startHop(kind, 0); };`);
+
+// ---- the maps ----
+const levels = run(`LEVELS.slice(4).map(L => ({ name: L.name, w: L.w, h: L.h, kills: L.goal.kills, start: L.start.sq,
+  walls: L.walls.length, boxes: L.boxes.length, pits: L.pits.length, spikes: L.spikes.length,
+  enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
+for (const L of levels) console.log('     ', JSON.stringify(L));
+check('five new levels, 9 in all', run('LEVELS.length') === 9);
+check('every enemy in levels 5–9 fits the pool', run(`LEVELS.every(L => ['pawn', 'archer', 'brute'].every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
+check('kills: 2, 4, 3, 3, 4', levels.map(L => L.kills).join() === '2,4,3,3,4');
+check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS[7]; return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
+check('archers and the brute guard; pawns march', run(`LEVELS.slice(4).every(L => L.enemies.every(e => e.type === 'pawn' ? !e.still : e.still))`));
+
+// ---- movement ----
+run(`use('The Keep')`);
+check('hop into a pit refused', !ctx.hopFrom([1, 0], [0, 1], 'hop'));
+check('dash over a pit onto a wall refused', !ctx.hopFrom([0, 2], [1, 0], 'dash'));
+run(`use('Islands')`);
+check('Islands: dash from (2,4) over the pit to (4,4)', ctx.hopFrom([2, 4], [1, 0], 'dash'));
+check('Islands: hop from (2,4) into the pit refused', !ctx.hopFrom([2, 4], [1, 0], 'hop'));
+run(`use('Crate Rooms')`);
+check('hop into a box refused', !ctx.hopFrom([2, 1], [1, 0], 'hop'));
+check('dash through a box refused', !ctx.hopFrom([2, 1], [1, 0], 'dash'));
+check('hop into a wall refused', !ctx.hopFrom([2, 0], [1, 0], 'hop'));
+check('dash through a wall refused', !ctx.hopFrom([2, 0], [1, 0], 'dash'));
+check('plain floor hop allowed', ctx.hopFrom([1, 9], [0, -1], 'hop'));
+
+// ---- enemies ----
+// march: the Islands pawn on (5,4) facing left walks to (4,4), turns at the pit, and never steps into one
+run(`use('Islands')`);
+const walk = run(`(() => { const e = enemies.find(e => e.def && same(e.def.sq, [5, 4])); state.sq = [0, 0];
+  const seen = new Set(); let turns = 0;
+  for (let t = 0; t < 30; t += 1 / 30) { const m = e.mode; stepEnemies(t); if (e.mode === 'turn' && m !== 'turn') turns++; seen.add(e.sq.join(',')); }
+  return { seen: [...seen], turns, pit: [...seen].some(k => LV.pitSet.has(k)) }; })()`);
+check('march pawn turns at a pit and stays out of it', walk.turns >= 2 && !walk.pit, JSON.stringify(walk));
+const guard = run(`(() => { const e = enemies.find(e => e.def?.type === 'archer'); const s = e.sq.join(); for (let t = 0; t < 10; t += 1 / 30) stepEnemies(t); return e.sq.join() === s; })()`);
+check('guard archer never moves', guard);
+// line of sight: The Keep's archer on (6,4) faces down; its lane stops at the box on (6,7)
+run(`use('The Keep')`);
+const lane = run(`threatSquares(enemies.find(e => e.def && same(e.def.sq, [6, 4]))).map(q => q.join(','))`);
+check('archer lane stops at a box', lane.join(' ') === '6,5 6,6', lane.join(' '));
+run(`state.boxes[0].broken = true`);
+const lane2 = run(`threatSquares(enemies.find(e => e.def && same(e.def.sq, [6, 4]))).map(q => q.join(','))`);
+check('...and reaches past it once the box is broken', lane2.join(' ') === '6,5 6,6 6,7 6,8', lane2.join(' '));
+
+// ---- arrows ----
+const arrow = (from, dir) => run(`(() => { arrows.length = 0; state.hp = 99; state.sq = [-9, -9];
+  arrows.push({ k: 0, sq: ${JSON.stringify(from)}, dir: ${JSON.stringify(dir)}, speed: ARROW_SPEED, reflected: false, t0: 0, at: 0 });
+  const a = arrows[0]; let t = 0;
+  for (; t < 10 && arrows.includes(a); t += 1 / 30) stepArrows(t, t + 1 / 30, null, null);
+  return a.sq.map(v => +v.toFixed(1)); })()`);
+run(`use('Islands')`);
+const over = arrow([1.45, 1], [1, 0]);
+check('Islands: an arrow flies over the pit columns to the far edge', over[0] > 11, JSON.stringify(over));
+run(`use('Crate Rooms')`);
+const stopped = arrow([4, 0], [-1, 0]);
+check('Crate Rooms: an arrow stops at a wall', stopped[0] > 3 && stopped[0] < 4, JSON.stringify(stopped));
+
+// ---- spikes ----
+run(`use('The Gauntlet')`);
+const spike = run(`(() => { const out = [];
+  state.sq = [1, 12]; state.act = null; state.hp = 3; state.hurtAt = -Infinity; state.dead = null;
+  for (const t of [0.5, 0.9, 1.5, 2.0, 2.5, 3.6]) { stepSpikes(t, null); out.push(t + ':' + state.hp); }
+  return out.join(' '); })()`);
+// A (^) up 0–1.2 s: hit at 0.5; 0.9 still in i-frames; 1.5 and 2.0 B's turn (A down); 2.5 A up again: hit; 3.6 A down
+check('spikes: A hurts while up, with i-frames, and not while down', spike === '0.5:2 0.9:2 1.5:2 2:2 2.5:1 3.6:1', spike);
+const air = run(`(() => { state.sq = [1, 11]; state.hp = 3; state.hurtAt = -Infinity; state.act = { kind: 'hop', dir: [0, 1], t0: 0.2 };
+  stepSpikes(0.2 + 0.4 * HOP, null); return state.hp; })()`);
+check('spikes: no damage in the air', air === 3);
+const shimmer = run(`[1.9, 2.3].map(t => spikeState('A', t).shimmer)`);
+check('spikes: A shimmers in the 0.4 s before it rises', !shimmer[0] && shimmer[1], JSON.stringify(shimmer));
+
+// ---- boxes ----
+// The player on (2,11) of The Gauntlet facing up (box on (1,10) up-left, (3,10) up-right): swing right, toward (3,11)... use a
+// box straight to the side instead: the player on (2,10)? that's floor between the two boxes, facing up; a right swing sweeps (3,10)
+const box = run(`(() => { use('The Gauntlet'); state.sq = [2, 10]; state.phi = phiOf([0, -1]); state.act = { kind: 'swing', side: -1, q: 1, t0: 0 };
+  let prev = null;
+  for (let t = 0; t <= SWING; t += 1 / 30) { const p = pose(t); checkHits(prev, p, null, null); prev = p; }
+  return state.boxes.map(b => b.sq.join(',') + (b.broken ? ' broken' : '')).join(' | '); })()`);
+check('a sword swing breaks the box it sweeps through', /3,10 broken/.test(box) && !/1,10 broken/.test(box), box);
+check('a broken box is no longer solid', run(`!solid(3, 10) && solid(1, 10)`));
+check('a broken box is not a kill', run('state.taken') === 0);
+run(`startLevel(0)`);
+check('a restart stands the boxes again', run(`state.boxes.every(b => !b.broken)`));
+
+// ---- the opening zoom-out ----
+const intro = run(`(() => { state.freshLevel = true; state.phase = 'play'; state.hold = null; startLevel(10);
+  const a = [state.zoomOut, introActive(10.5)]; queue.length = 0; step(10.5); const q = queue.length;
+  step(11.6); return [...a, q, state.zoomOut, introActive(11.6)]; })()`);
+check('a fresh level opens zoomed out for 1.5 s, then eases in', JSON.stringify(intro) === '[true,true,0,false,false]', JSON.stringify(intro));
+const again = run(`(() => { state.freshLevel = false; startLevel(20); return state.introUntil; })()`);
+check('a restart skips the zoom-out', again === 0);
+
+console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
+process.exit(fails ? 1 : 0);

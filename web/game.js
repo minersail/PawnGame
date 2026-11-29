@@ -116,7 +116,46 @@ const LEVELS = [
     ],
     goal: { sq: [6, 0], kills: 8 } }
 ];
+// Levels 5–9 come from the design thread's map sketches (design/level-elements-and-layouts.md), one character a square:
+// . floor, # wall, x cardboard box, o pit, ^ / v spikes on the A (red) / B (blue) beat, G goal, @ the player (facing up),
+// u d l r a pawn facing that way, U D L R an archer (A: facing down), B the brute (facing down). Archers and the brute
+// guard (never move); pawns march (walk on, turning round at a wall, box, pit or edge) unless listed in `guard`.
+const FACING = { u: UP, d: DOWN, l: LEFT, r: RIGHT };
+function fromMap(name, map, kills, { guard = [], intro } = {}) {
+  const L = { name, frame: 'cells', grid: [], walls: [], boxes: [], spikes: [], pits: [], enemies: [], intro };
+  map.forEach((row, z) => {
+    let g = '';
+    [...row].forEach((c, x) => {
+      g += c === 'o' ? '.' : '#';
+      if (c === 'o') L.pits.push([x, z]);
+      else if (c === '#') L.walls.push([x, z]);
+      else if (c === 'x') L.boxes.push([x, z]);
+      else if (c === '^' || c === 'v') L.spikes.push({ sq: [x, z], group: c === '^' ? 'A' : 'B' });
+      else if (c === 'G') L.goal = { sq: [x, z], kills };
+      else if (c === '@') L.start = { sq: [x, z], dir: UP };
+      else if ('udlr'.includes(c)) L.enemies.push({ type: 'pawn', sq: [x, z], dir: FACING[c], still: guard.some(q => q[0] === x && q[1] === z) });
+      else if ('UDLRA'.includes(c)) L.enemies.push({ type: 'archer', sq: [x, z], dir: FACING[c === 'A' ? 'd' : c.toLowerCase()], still: true });
+      else if (c === 'B') L.enemies.push({ type: 'brute', sq: [x, z], dir: DOWN, still: true });
+    });
+    L.grid.push(g);
+  });
+  return L;
+}
+const courtyard = Array.from({ length: 9 }, (_, z) => z === 0 ? '....G....' : z === 8 ? '..u.@.u..'
+  : '.' + Array.from({ length: 7 }, (_, k) => z === 4 && k + 1 === 4 ? 'B' : (k + 1 + z) % 2 ? 'v' : '^').join('') + '.');
+LEVELS.push(
+  fromMap('The Gauntlet', ['#.G.#', '#...#', '#.D.#', '#x.x#', '#.d.#', '#^^^#', '#...#', '#.r.#', '#vvv#', '#...#', '#x.x#', '#...#', '#^^^#', '#.@.#'], 2,
+    { intro: ['Spikes rise on a beat: red, then blue. Watch them shimmer before they come up.', 'A sword cut breaks a cardboard box.'] }),
+  fromMap('Crate Rooms', ['r..#..D#..G', '...x...#...', '...#...x...', '#x###.###x#', '..d#...#.l.', '...x.u.x...', '...#...#...', '###x###.###', '...#...#...', '.@.x...x.L.', '...#...#...'], 4),
+  fromMap('Islands', ['...o...o..G.', '.R.o.d.o....', '...o...o....', '...o...o.L..', '.@.o.l.o....', '...o...o....'], 3,
+    { intro: ['A dash carries you over one pit, if it lands on a square. A hop never will.'] }),
+  fromMap('Spike Courtyard', courtyard, 3),
+  fromMap('The Keep', ['.............', '.ooooooooooo.', '.o#########o.', '.o#...G...#o.', '.o#.A.D.A.#o.', '.o#...B...#o.', '.o#.......#o.', '.o####x####o.', '.ooooo^ooooo.', '.....r.......', '.d.........l.', '.............', '......@......'], 4)
+);
+const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
+  L.walls ??= []; L.boxes ??= []; L.spikes ??= []; L.pits ??= [];
+  L.wallSet = keysOf(L.walls); L.pitSet = keysOf(L.pits);
   L.cells = ART.cellsFrom(L.grid);
   L.has = new Set(L.cells.map(([x, z]) => x + ',' + z));
   L.w = Math.max(...L.grid.map(r => r.length)); L.h = L.grid.length;
@@ -131,8 +170,26 @@ const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
 const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
 const goalLit = () => state.taken < LV.goal.kills;
-// Squares an enemy may walk onto: on the board, and never the goal
-const walkable = (x, z) => inBoard(x, z) && !isGoal(x, z);
+// Solid squares: walls, and cardboard boxes until a sword cut breaks them. They stop the player, enemies and arrows.
+const boxAt = (x, z) => state.boxes?.find(b => !b.broken && b.sq[0] === x && b.sq[1] === z);
+const solid = (x, z) => !!LV.wallSet?.has(x + ',' + z) || !!boxAt(x, z);
+// Squares an enemy may walk onto: on the board (so never a pit), not solid, and never the goal
+const walkable = (x, z) => inBoard(x, z) && !isGoal(x, z) && !solid(x, z);
+// Spikes: groups A and B take turns on a beat (A up for one beat while B is down, then B), each shimmering for a tell
+// before it rises. Up spikes under the player deal 1 damage (with the usual i-frames); they don't touch enemies.
+const SPIKE_BEAT = 1.2;    // PLACEHOLDER: seconds each group stays up
+const SPIKE_TELL = 0.4;    // PLACEHOLDER: seconds of shimmer before a group rises
+const SPIKE_MOVE = 0.08;   // seconds to rise or sink
+// A group's state now: lift 1 up to 0 down, shimmer during the tell, and up (deals damage). The beat counts from play start.
+function spikeState(group, now) {
+  const period = 2 * SPIKE_BEAT, t = now - state.levelAt - (group === 'A' ? 0 : SPIKE_BEAT);
+  const u = ((t % period) + period) % period;   // seconds since this group last rose
+  if (u < SPIKE_BEAT) return { up: true, lift: Math.min(1, u / SPIKE_MOVE), shimmer: false };
+  return { up: false, lift: Math.max(0, 1 - (u - SPIKE_BEAT) / SPIKE_MOVE), shimmer: u >= period - SPIKE_TELL };
+}
+// The level opens zoomed out on the whole board for this long (after its intro card, if any); input waits for it
+const INTRO_ZOOM = 1.5;
+const introActive = now => now < state.introUntil;
 const ENEMY_TURN = 0.4;          // seconds for a pawn to turn round at the edge
 const STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
@@ -236,11 +293,16 @@ function bakeArena(L) {
   const B = makeBuilder(31, PALETTE);
   const S = K.sculpt(makeSculpt(B));
   // a square board keeps level 1's frame; any other shape gets the art thread's frame that follows its outline
-  const edges = L.frame === 'chess' ? ART.sculptBoardFrame(S, { n: L.w, sq: SQ }) : ART.sculptBoardFrameCells(S, L.cells, { sq: SQ });
+  const edges = L.frame === 'chess' ? ART.sculptBoardFrame(S, { n: L.w, sq: SQ }) : ART.sculptBoardFrameCells(S, [...L.cells, ...L.pits], { sq: SQ });   // pits sit inside the frame
   S.bake();
   const half = Math.max(edges.hi[0] - edges.lo[0], edges.hi[1] - edges.lo[1]) / 2;
   ART.sculptTable(S, [(edges.lo[0] + edges.hi[0]) / 2, (edges.lo[1] + edges.hi[1]) / 2], Math.max(20, half + 12)); S.bake();
   ART.sculptTableProps(S, edges, () => S.bake());
+  // The level's still elements: walls, pits (what shows through the gap) and the spikes' plates (their spikes are pieces)
+  for (const [x, z] of L.walls) ART.sculptWall(S, [x * SQ, z * SQ], { sq: SQ });
+  for (const [x, z] of L.pits) ART.sculptPit(S, [x * SQ, z * SQ], SQ);
+  L.spikes.forEach(({ sq: [x, z], group }, k) => ART.sculptSpikes(only(S, t => t?.endsWith('base'), true), [x * SQ, 0, z * SQ], group, `spike${k}`, SQ));
+  if (L.walls.length || L.pits.length || L.spikes.length) S.bake();
   const w = B.finish({ detail: 14, dither: 0.2, radius: 30 });
   const nm = w.renderMetadata?.normals;
   return protoOf(w, i => w => w.data[i * 16 + 1] > ART.TABLE_Y - 0.03 && !(nm && nm[i * 3 + 1] < -0.5));
@@ -257,9 +319,17 @@ const threatOffsets = type => type === 'brute'
   : type === 'archer' ? Array.from({ length: ARCHER_RANGE }, (_, k) => [0, -1 - k])   // its lane
   : [[-1, -1], [0, -1], [1, -1]];
 // ...as board squares, for an enemy on e.sq facing e.dir
-const threatSquares = e => threatOffsets(e.type).map(([lx, lz]) =>
-  [e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]]);
-const STUN_BAKE = i => [30 + 3 * i, 0, 60];   // stun orbs bake on their own, away from everything
+// (walls and standing boxes block line of sight: an archer's lane stops at the first, and no solid square is threatened)
+const threatSquares = e => {
+  const s = threatOffsets(e.type).map(([lx, lz]) => [e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]]);
+  if (e.type !== 'archer') return s.filter(q => !solid(...q));
+  const k = s.findIndex(q => solid(...q));
+  return k < 0 ? s : s.slice(0, k);
+};
+const STUN_BAKE = i => [30 + 3 * i, 0, 60];
+// Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
+const BOXES_MAX = Math.max(...LEVELS.map(L => L.boxes.length)), SPIKES_MAX = Math.max(...LEVELS.map(L => L.spikes.length));
+const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
 const ARROW_REST = (k, reflected) => [30 + 2 * k, 0, reflected ? 90 : 80];   // arrows, each look on its own
 const KILLS_MAX = Math.max(...LEVELS.map(L => L.goal.kills));
 const GOAL_REST = [0, 0, 110], COUNTER_REST = n => [6 + 3 * n, 0, 120];        // the goal and its kill counters
@@ -323,6 +393,20 @@ const tagged = (S, tag) => new Proxy(S, { get(o, k) {
   };
 } });
 
+// A sculpt toolkit that keeps only the solids whose tag passes `keep` (dropping the tag itself when `untag`), for art
+// functions that sculpt a still part and a moving part together
+const only = (S, keep, untag = false) => new Proxy(S, { get(o, k) {
+  const f = o[k];
+  if (typeof f !== 'function') return f;
+  if (!['box', 'ball', 'lathe', 'extrude'].includes(k)) return f.bind(o);
+  return (...a) => {
+    const last = a[a.length - 1], opt = last && typeof last === 'object' && !Array.isArray(last) && !('r' in last) ? last : null;
+    if (!keep(opt?.tag)) return;
+    if (untag && opt) { const { tag, ...rest } = opt; a[a.length - 1] = rest; }
+    return f.apply(o, a);
+  };
+} });
+
 function bakeWorld() {
   const B = makeBuilder(11, PALETTE);
   const S = K.sculpt(makeSculpt(B));
@@ -378,6 +462,9 @@ function bakeWorld() {
   ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
   ART.sculptFireRing(S, [GOAL_REST[0], GOAL_REST[2]], 'fire', SQ); S.bake();
   for (let n = 1; n <= KILLS_MAX; n++) { ART.sculptKillCounter(tagged(S, `count${n}`), n, COUNTER_REST(n)); S.bake(); }
+  // Cardboard boxes and spike clusters (the spikes alone: their plates are part of each level's arena)
+  for (let k = 0; k < BOXES_MAX; k++) { ART.sculptCardboardBox(S, BOX_REST(k), `box${k}`); S.bake(); }
+  for (let k = 0; k < SPIKES_MAX; k++) { ART.sculptSpikes(only(S, t => t === `spike${k}`), SPIKE_REST(k), 'A', `spike${k}`, SQ); S.bake(); }
   for (let i = 0; i < ENEMIES; i++) rig.part(`e${i}cut`);
   rig.part('pawncut');   // the player's top half, when the last hit point goes   // the half a sword hit slices off, filled in on a hit
 
@@ -588,6 +675,8 @@ const state = {
   hp: PLAYER_HP,
   stamina: STAMINA, staminaAt: null,   // units left; when the next unit refills (null when full)
   hurtAt: -Infinity,  // when the player was last hit
+  boxes: [],          // this level's cardboard boxes: { k (pool slot), sq, broken }
+  levelAt: 0, introUntil: 0,   // when play started (the spikes' beat counts from it); the opening zoom-out's end
   dead: null          // the cut, once the last hit point is gone
 };
 window.__endless = state; // for tests
@@ -658,7 +747,12 @@ function gainStamina(now) {
 function startLevel(now) {
   Object.assign(state, { sq: LV.start.sq.slice(), phi: phiOf(LV.start.dir), act: null, dead: null, hp: PLAYER_HP,
     hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true,
-    phase: EMPTY ? 'empty' : state.hold || 'play' });
+    phase: EMPTY ? 'empty' : state.hold || 'play', levelAt: now, introUntil: 0 });
+  state.boxes = LV.boxes.map((sq, k) => ({ k, sq, broken: false }));
+  // a freshly loaded level opens zoomed out on the whole board, then eases in (a restart doesn't)
+  if (state.phase === 'play' && state.freshLevel) {
+    Object.assign(state, { freshLevel: false, introUntil: now + INTRO_ZOOM, levelAt: now + INTRO_ZOOM, zoomOut: true, introSnap: true });
+  }
   clearQueue(); state.staggerUntil = 0; arrows.length = 0;
   for (const e of enemies) {
     if (e.mode !== 'off' || e.cut) { e.dirty = true; if (e.cut) e.restore = true; }
@@ -727,6 +821,7 @@ function stepEnemies(now) {
     if (e.mode === 'swing' && now - e.t0 >= swingLength(e)) { e.mode = 'idle'; e.t0 = now; e.wait = rand(0.4, 2.8); e.rested = now + ENEMY_SWING_REST; }
     // On a square, it swings once the player stands on a square it threatens; once committed it plays out
     if (e.mode === 'idle' && now < (e.stunUntil ?? 0)) continue;   // stunned: no moves, no swings
+    if (e.mode === 'idle' && introActive(now)) { e.t0 = now; continue; }   // the opening zoom-out: everyone waits
     if ((e.mode === 'idle') && !state.dead && state.phase !== 'won' && now >= (e.rested ?? 0) && playerInFront(e)) {
       if (e.type === 'archer') Object.assign(e, { mode: 'draw', t0: now });
       else Object.assign(e, { mode: 'swing', t0: now, side: enemySwingSide(e), struck: false, blocked: false });
@@ -777,7 +872,8 @@ function stepArrows(prevNow, now, stage, rig) {
       const tip = arrowTip(a, tm);
       a.sq = [a.sq[0] + a.dir[0] * a.speed * (tm - t0), a.sq[1] + a.dir[1] * a.speed * (tm - t0)];
       a.at = tm;
-      if (!inBoard(Math.round(a.sq[0]), Math.round(a.sq[1]))) { arrows.splice(arrows.indexOf(a), 1); break; }
+      const rx = Math.round(a.sq[0]), rz = Math.round(a.sq[1]);   // off the board it is gone (it flies over a pit); a wall or box stops it
+      if ((!inBoard(rx, rz) && !LV.pitSet?.has(sqKey(rx, rz))) || solid(rx, rz)) { arrows.splice(arrows.indexOf(a), 1); break; }
       if (!a.reflected) {
         if (state.dead || state.phase === 'won') continue;
         const p = pose(tm);
@@ -877,9 +973,11 @@ function startHop(kind, now) {
   const [fx, fz] = facingVec(state.phi), dir = [Math.round(fx), Math.round(fz)];
   if (kind === 'dash' && state.stamina < 1) kind = 'hop';
   const n = kind === 'dash' ? DASH_SQUARES : 1;
-  const land = sqKey(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]);
+  const lx = state.sq[0] + n * dir[0], lz = state.sq[1] + n * dir[1], land = sqKey(lx, lz);
   const lit = goalLit() && [...Array(n).keys()].some(k => isGoal(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
-  if (!inBoard(state.sq[0] + n * dir[0], state.sq[1] + n * dir[1]) || enemySquares().has(land) || lit) return false;
+  // it lands on a square (never a pit or a solid one); a dash may pass over a pit or an enemy, never a wall or box
+  const through = [...Array(n - 1).keys()].some(k => solid(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
+  if (!inBoard(lx, lz) || solid(lx, lz) || through || enemySquares().has(land) || lit) return false;
   state.act = { kind, dir, t0: now };
   if (kind === 'dash') spendStamina(now);
   return true;
@@ -945,7 +1043,8 @@ const heldForward = () => [...held.values()].some(sdir => same(boardDir(sdir), f
 function step(now) {
   if (state.restartPending || !state.phase) { state.restartPending = false; startLevel(now); }
   if (state.dead && now - state.dead.t0 > 2.2 && state.phase === 'play') state.restartPending = true;   // dying restarts the level
-  if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won') { clearQueue(); held.clear(); }
+  if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won' || introActive(now)) { clearQueue(); held.clear(); }
+  if (state.introUntil && !introActive(now)) { state.introUntil = 0; state.zoomOut = false; }   // the opening zoom-out ends: ease in
   if (state.staminaAt !== null && now >= state.staminaAt) gainStamina(now);
   const a = state.act;
   if (a && actU(a, now) >= 1) settle(a, true);   // the action ran its course
@@ -1127,6 +1226,13 @@ const stepsFor = dt => Math.min(40, Math.max(4, Math.ceil(dt / 0.004)));
 // The player's blade against each enemy's shape
 function checkHits(prev, cur, stage, rig) {
   if (state.dead || (!cur.slashing && !prev?.slashing)) return;
+  if (cur.slashing) for (const b of state.boxes) {   // a cut through a cardboard box breaks it
+    if (b.broken) continue;
+    const [bx, bz] = toRender(b.sq), m = 0.05;
+    const t = BLADE_TS.find(t => { const q = bladePoint(cur, t);
+      return Math.abs(q[0] - bx) < ART.BOX.w + m && Math.abs(q[2] - bz) < ART.BOX.d + m && q[1] < ART.BOX.h + m; });
+    if (t !== undefined) breakBox(b, bladePoint(cur, t), cur);
+  }
   for (const e of enemies) {
     if (!LIVE.includes(e.mode)) continue;
     const STEPS = prev ? stepsFor(cur.now - prev.now) : 1;
@@ -1168,6 +1274,34 @@ function checkEnemyHits(prevNow, now, stage, rig) {
   }
 }
 
+// A broken box bursts like an arrow kill, all of it at once; it isn't a kill. A restart puts it back (restoreChunks).
+const BOX_BURST = { pieces: 10, speed: 1.8, life: 0.8 };
+function breakBox(b, hit, p) {
+  b.broken = true;
+  const [bx, bz] = toRender(b.sq), dir = norm([bx - p.x, 0, bz - p.z]);
+  knockChunk({ rows: state.boxRows?.[b.k] ?? [], owner: `box${b.k}`, part: `box${b.k}`, A: I3, o: BOX_REST(b.k), P: [bx, 0, bz],
+    hit, dir, r: 99, now: p.now, burst: BOX_BURST });
+}
+// Which square the player stands on now: the start square until a hop or dash leaves the board, none while in the
+// air, the landing square once down
+function groundSquare(now) {
+  const a = state.act;
+  if (!a || (a.kind !== 'hop' && a.kind !== 'dash')) return state.sq;
+  const u = actU(a, now), [lo, hi] = PHASES[a.kind], n = a.kind === 'dash' ? DASH_SQUARES : 1;
+  return u < lo ? state.sq : u > hi ? [state.sq[0] + n * a.dir[0], state.sq[1] + n * a.dir[1]] : null;
+}
+// Up spikes under the player: 1 damage, with the i-frames (a dash's included)
+function stepSpikes(now, stage) {
+  if (state.dead || state.phase !== 'play' || !LV.spikes?.length || introActive(now)) return;
+  const g = groundSquare(now);
+  const s = g && LV.spikes.find(s => same(s.sq, g));
+  if (!s || !spikeState(s.group, now).up || now - state.hurtAt < INVULN || dashing(now)) return;
+  state.hurtAt = now; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = now + HIT_STAGGER;
+  if (state.hp > 0) { flash('Spikes'); return; }
+  const p = pose(now);
+  killPlayerBy(null, 0, p, stage, now, arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], now));
+}
+
 // Cut a piece in two along a blade's path: the plane holds the blade and the direction it is sweeping.
 // `blade(t)` is the blade's pose at time t; `rows` are the piece's splats; `rest` its bake spot.
 function cutPiece({ blade, t, now, rows, rest, pos, cutPart, stage, rig, phi }) {
@@ -1196,7 +1330,7 @@ function cutPiece({ blade, t, now, rows, rest, pos, cutPart, stage, rig, phi }) 
 const chunks = [];
 // The splats of `rows` within r of the hit (at least CHUNK.min, nearest first) leave their part for the still one and
 // burst from the hit along `dir`. A, o, P: the piece's pose now (x' = A (x - o) + P from its bake position).
-function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now }) {
+function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now, burst = {} }) {
   if (!state.world) return;   // the Node sims run without a world
   const W = state.world, d = W.data, rig = state.rig;
   const xf = q => add(mv(A, sub(q, o)), P);
@@ -1209,12 +1343,13 @@ function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now }) {
   const ids = Int32Array.from(pick.map(n => n[0])), saved = new Float32Array(ids.length * 16);
   ids.forEach((i, k) => saved.set(d.subarray(i * 16, i * 16 + 16), k * 16));
   const rest = K.deform.rest(W, ids);
-  const pieces = [], step = Math.max(1, Math.floor(pick.length / CHUNK.pieces));
+  const o2 = { ...CHUNK, ...burst };
+  const pieces = [], step = Math.max(1, Math.floor(pick.length / o2.pieces));
   for (let k = 0; k < pick.length; k += step) pieces.push(pick[k][2]);
-  const map = K.deform.burst({ pieces, from: sub(hit, scale(dir, 0.25)), speed: CHUNK.speed, up: CHUNK.up, gravity: CHUNK.gravity,
-    drag: CHUNK.drag, life: CHUNK.life, shrink: CHUNK.shrink });
+  const map = K.deform.burst({ pieces, from: sub(hit, scale(dir, 0.25)), speed: o2.speed, up: o2.up, gravity: o2.gravity,
+    drag: o2.drag, life: o2.life, shrink: o2.shrink });
   rig.assign(0, ids);
-  const c = { owner, part, ids, saved, rest, map, xf, t0: now };
+  const c = { owner, part, ids, saved, rest, map, xf, t0: now, life: o2.life };
   map.t = 0; K.deform.apply(W, ids, rest, q => map(xf(q)));   // in place at once: on the still part the bake position would show
   chunks.push(c);
 }
@@ -1222,9 +1357,9 @@ function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now }) {
 function stepChunks(now) {
   for (const c of chunks) {
     if (c.spent) continue;
-    c.map.t = Math.min(CHUNK.life, now - c.t0);
+    c.map.t = Math.min(c.life, now - c.t0);
     K.deform.apply(state.world, c.ids, c.rest, q => c.map(c.xf(q)));
-    if (now - c.t0 >= CHUNK.life) c.spent = true;
+    if (now - c.t0 >= c.life) c.spent = true;
   }
 }
 // Put an owner's chunks back where they came from (a restart, or an enemy's next life)
@@ -1314,6 +1449,7 @@ function loadLevel(k) {
   document.getElementById('intro-title').textContent = LV.name;
   document.getElementById('intro-text').replaceChildren(...(LV.intro ?? []).map(t => Object.assign(document.createElement('p'), { textContent: t })));
   state.hold = LV.intro ? 'intro' : null;
+  state.freshLevel = true;
   state.restartPending = true;
 }
 function openMenu() { state.hold = 'menu'; state.restartPending = true; }
@@ -1336,8 +1472,8 @@ window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 // ---------- input ----------
 
 // Any control brings the camera back from the zoomed-out view
-const press = (kind, side = 0) => { state.zoomOut = false; enqueue({ kind, side }); };
-const pressDir = (sdir, dash, shield) => { state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
+const press = (kind, side = 0) => { if (state.introUntil) return; state.zoomOut = false; enqueue({ kind, side }); };
+const pressDir = (sdir, dash, shield) => { if (state.introUntil) return; state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
 const zoomOut = () => { state.zoomOut = true; };
 
 // Keyboard: W A S D or the arrows are screen directions. F toggles sword / shield mode, and holding Shift uses the
@@ -1511,7 +1647,7 @@ function start() {
   rebuildBoard = () => {
     if (!arenas.has(LV)) arenas.set(LV, bakeArena(LV));
     const placements = [{ id: 'arena', prototype: 'arena', position: [0, 0, 0] }];
-    for (const [i, j] of LV.cells) placements.push({ id: `sq-${i}-${j}`, prototype: (i + j) & 1 ? 'dark' : 'light', position: [i * SQ, 0, j * SQ] });
+    for (const [i, j] of LV.cells) if (!LV.wallSet.has(i + ',' + j)) placements.push({ id: `sq-${i}-${j}`, prototype: (i + j) & 1 ? 'dark' : 'light', position: [i * SQ, 0, j * SQ] });
     board = createSplatInstances({ light, dark, arena: arenas.get(LV) }, placements);
   };
   rebuildBoard();
@@ -1520,6 +1656,7 @@ function start() {
   rig.bind(stage);
   for (const e of enemies) e.rows = Int32Array.from(rig.list[rig.part(`e${e.i}`)]);   // this enemy's splats
   state.pawnRows = Int32Array.from(rig.list[rig.part('pawn')]);
+  state.boxRows = Array.from({ length: BOXES_MAX }, (_, k) => Int32Array.from(rig.has(`box${k}`) ? rig.list[rig.part(`box${k}`)] : []));
   state.rig = rig; state.world = world;
 
   // ---- performance ----
@@ -1559,7 +1696,12 @@ function start() {
   let p = pose(0);
   stage.add({
     pre() {
-      if (state.restore) { if (state.restoreSplit) rig.assign('pawn', state.pawnRows); restoreChunks('pawn'); state.restore = false; state.restoreSplit = false; }
+      if (state.restore) {
+        if (state.restoreSplit) rig.assign('pawn', state.pawnRows);
+        restoreChunks('pawn');
+        for (let k = 0; k < BOXES_MAX; k++) restoreChunks(`box${k}`);   // broken boxes stand again
+        state.restore = false; state.restoreSplit = false;
+      }
       stepChunks(p.now);
       if (state.dead) {
         state.restoreSplit = state.dead.split;
@@ -1623,6 +1765,20 @@ function start() {
         rig.set(cut, ...HIDDEN);
         const s = 1 - 0.6 * Math.min(1, ep.y / 2);
         rig.set(shadow, [s, 0, 0, 0, 1, 0, 0, 0, s], EREST(e.i), [ep.x, 0, ep.z]);
+      }
+      // The level's boxes on their squares (a broken one's splats have burst away from its part); the rest parked
+      for (let k = 0; k < BOXES_MAX; k++) {
+        const b = state.boxes[k];
+        if (b && state.phase !== 'menu') { const [bx, bz] = toRender(b.sq); rig.set(`box${k}`, I3, BOX_REST(k), [bx, 0, bz]); }
+        else rig.set(`box${k}`, ...HIDDEN);
+      }
+      // Spikes on the beat: sunk flush (and left out of the draw) while down, peeking and jittering in the tell
+      for (let k = 0; k < SPIKES_MAX; k++) {
+        const s = LV.spikes[k], st = s && state.phase !== 'menu' && spikeState(s.group, p.now);
+        const peek = st && st.shimmer ? 0.1 + 0.03 * Math.sin(p.now * 55 + k) : 0, lift = st ? Math.max(st.lift, peek / ART.SPIKE.h) : 0;
+        if (!st || lift <= 0) { rig.set(`spike${k}`, ...HIDDEN); continue; }
+        const [sx, sz] = toRender(s.sq);
+        rig.set(`spike${k}`, I3, SPIKE_REST(k), [sx, -ART.SPIKE.h * (1 - lift), sz]);
       }
       // Arrows in flight, in the look they have now; the rest parked
       const flying = new Map(arrows.map(a => [a.k, a]));
@@ -1716,7 +1872,7 @@ function start() {
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
     for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
     for (let k = 0; k < ARROWS; k++) names.push(`arrow${k}`, `arrow${k}r`);
-    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = 1; }
+    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n === 'pawn' || n === 'pawncut' || n === 'sword' || n === 'shield' ? 2 : 1; }   // 2: the player's, shown through walls
     pass.setPieces(isChar);
   }
   // The board picture: rebuilt when the level, the zoom or the art grid's size changes (while the zoom eases, the
@@ -1792,6 +1948,7 @@ function start() {
     checkHits(prev, p, stage, rig);
     checkEnemyHits(prev ? prev.now : now, now, stage, rig);
     stepArrows(prev ? prev.now : now, now, stage, rig);
+    stepSpikes(now, stage);
     prev = p;
     p = followThrough(p, dt);   // what is drawn; contact used the unsprung pose
     window.__frames = (window.__frames || 0) + 1;
@@ -1815,6 +1972,7 @@ function start() {
     const goalZoom = Math.min(ART_MAX / (2 * half0 * 20), state.zoomOut ? arenaZoom(aspect, half0) : state.zoomScale);
     state.camZoom += (goalZoom - state.camZoom) * (1 - Math.exp(-dt * 5));
     if (Math.abs(goalZoom - state.camZoom) < 1e-3 * goalZoom) state.camZoom = goalZoom;   // settle exactly: the board picture keys on the zoom
+    if (state.introSnap) { state.introSnap = false; state.camZoom = goalZoom; state.target = goal.slice(); state.camVel = [0, 0, 0]; }   // a level opens zoomed out
 
     const tPose = performance.now();
     world.anim.update(dt, now);
