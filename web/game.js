@@ -232,7 +232,7 @@ const CAM_SPRING = 4.7 / HOP;
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.)
-const CHUNK = { r: 0.8, playerR: 0.64, min: 60, pieces: 4, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
+const CHUNK = { r: 0.64, playerR: 0.51, min: 60, pieces: 4, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
 const FPS_CAP = 30;
 const ZOOM_STEPS = 4, ZOOM_STEP_DT = 0.075;   // the zoom-out toggle steps through 3 in-between pictures, 0.3 s in all   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°

@@ -145,8 +145,10 @@ export function createDepthSorter() {
     const project = eye && world.gaussianSort === 'cameraDistance' ?
       (x,y,z) => -((x-eye[0])**2 + (y-eye[1])**2 + (z-eye[2])**2) :
       (x,y,z) => m2*x + m6*y + m10*z + m14;
+    // PawnGame patch: hidden splats (world.sortSkip) are never drawn, so their depth is never needed: skip the work
+    const hidden = rasterRows ? null : world.sortSkip;   // (a raster pass keeps hidden rows in the depth range: see below)
     for (let i = 0, o = 0; i < count; i++, o += 16)
-      depth[i] = project(data[o], data[o + 1], data[o + 2]);
+      if (!(hidden && hidden[i])) depth[i] = project(data[o], data[o + 1], data[o + 2]);
     for (const i of world.moving ?? []) {
       if (i >= count) continue;
       const o = i * 16, kind = data[o + 11] % 16;
@@ -171,7 +173,7 @@ export function createDepthSorter() {
     }
     const bones = world.anim?.bones;
     if (bones) for (const i of world.anim.boned ?? []) {
-      if (i >= count) continue;
+      if (i >= count || (hidden && hidden[i])) continue;
       const o = i * 16, x = data[o], y = data[o + 1], z = data[o + 2];
       const weight = data[o + 14], primary = data[o + 12] * 12, secondary = data[o + 13] * 12;
       const axis = (b, a) => bones[b + a * 3] * x + bones[b + a * 3 + 1] * y +
@@ -187,6 +189,7 @@ export function createDepthSorter() {
       for (let o = 0; o < row.asset.data.length; o += 16) depth[nextInstance++] = placedDepth(row,o,project);
     let min = Infinity, max = -Infinity;
     for (let i = 0; i < total; i++) {
+      if (hidden && i < count && hidden[i]) continue;
       const z = depth[i];
       if (z < min) min = z;
       if (z > max) max = z;
@@ -264,7 +267,7 @@ export function createDepthSorter() {
     if (!depth || depth.length < count) { depth = new Float32Array(Math.max(count, 1)); keys = new Uint16Array(depth.length); }
     if (!worldOrder || worldOrder.length < count) worldOrder = new Int32Array(Math.max(count, 1));
     const project = (x, y, z) => m2 * x + m6 * y + m10 * z + m14;
-    for (let i = 0, o = 0; i < count; i++, o += 16) depth[i] = project(data[o], data[o + 1], data[o + 2]);
+    for (let i = 0, o = 0; i < count; i++, o += 16) if (!(skip && skip[i])) depth[i] = project(data[o], data[o + 1], data[o + 2]);   // PawnGame patch: hidden splats skipped
     for (const i of world.moving ?? []) {
       if (i >= count) continue;
       const o = i * 16, kind = data[o + 11] % 16;
@@ -283,7 +286,7 @@ export function createDepthSorter() {
     }
     const bones = world.anim?.bones;
     if (bones) for (const i of world.anim.boned ?? []) {
-      if (i >= count) continue;
+      if (i >= count || (skip && skip[i])) continue;
       const o = i * 16, x = data[o], y = data[o + 1], z = data[o + 2], b = data[o + 12] * 12;
       depth[i] = project(bones[b] * x + bones[b + 1] * y + bones[b + 2] * z + bones[b + 9],
         bones[b + 3] * x + bones[b + 4] * y + bones[b + 5] * z + bones[b + 10],

@@ -581,6 +581,7 @@ uniform vec3 u_fogMin,u_fogExtent,u_fogSize;uniform int u_fogSlice;out vec4 colo
       const D = world.data, N = world.renderMetadata?.normals, B = world.anim?.bones, skip = world.sortSkip;
       for (let i = 0; i < world.count; i++) {
         const q = i * 8, o = i * 16, kind = Math.round(D[o + 11]);
+        if (skip?.[i] && N && (kind === 0 || (kind === 12 && B))) { rows[q + 3] = 0; if (kind === 12) receiverStatic = false; continue; }   // hidden: no light, no work
         if (N && (kind === 0 || (kind === 12 && B))) {
           let x = D[o], y = D[o + 1], z = D[o + 2], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2];
           if (kind === 12) {
