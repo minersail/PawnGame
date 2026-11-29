@@ -110,7 +110,7 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
   - Walls (2.4 tall) are part of the level's arena. They stop hops, dashes, enemies, arrows and an archer's line of sight. The player behind one shows through it as a 50% checker (`web/halo-pass.js`).
   - Pits are missing squares inside the frame. A hop into one is refused; a dash crosses one if it lands on a square; enemies turn at the edge; arrows fly over.
   - Boxes are pooled rig parts (`box0`…). They block like walls until a sword cut breaks one (a burst like an arrow kill, not a kill); a restart stands them again.
-  - Spikes: the plates are in the arena, the iron spikes are pooled parts (`spike0`…). Groups A and B take turns up for 1.2 s each, shimmering for 0.4 s before they rise; up spikes under the player deal 1 damage with the i-frames. Sunk spikes are left out of the draw.
+  - Spikes: the plates are in the arena, the iron spikes are pooled parts (`spike0`…). Groups A and B take turns up for 1.0 s each, with 0.5 s between turns when both are down, shimmering for 0.4 s before they rise; up spikes under the player deal 1 damage with the i-frames. Sunk spikes are left out of the draw.
 - **Opening zoom-out.** A freshly loaded level (after its intro card) opens zoomed out on the whole board for 1.5 s, with enemies holding still and input ignored, then eases in. Restarts skip it.
 - **Levels now.** 1 First Steps (an L corridor, 3 pawns, 2 kills), 2 Double Step (5 × 9, a wall of 5 still pawns, 3 kills), 3 Turn the Blade (a plus, 2 archers, then a pawn, 3 kills), 4 The Arena (below; 8 kills: all seven pawns and the brute), 5 The Gauntlet (2 kills), 6 Crate Rooms (4), 7 Islands (3), 8 Spike Courtyard (brute + 2), 9 The Keep (brute + 3).
 

@@ -74,14 +74,16 @@ check('Crate Rooms: an arrow stops at a wall', stopped[0] > 3 && stopped[0] < 4,
 run(`use('The Gauntlet')`);
 const spike = run(`(() => { const out = [];
   state.sq = [1, 12]; state.act = null; state.hp = 3; state.hurtAt = -Infinity; state.dead = null;
-  for (const t of [0.5, 0.9, 1.5, 2.0, 2.5, 3.6]) { stepSpikes(t, null); out.push(t + ':' + state.hp); }
+  for (const t of [0.5, 0.9, 1.2, 1.7, 2.3, 3.5, 4.2]) { stepSpikes(t, null); out.push(t + ':' + state.hp); }
   return out.join(' '); })()`);
-// A (^) up 0–1.2 s: hit at 0.5; 0.9 still in i-frames; 1.5 and 2.0 B's turn (A down); 2.5 A up again: hit; 3.6 A down
-check('spikes: A hurts while up, with i-frames, and not while down', spike === '0.5:2 0.9:2 1.5:2 2:2 2.5:1 3.6:1', spike);
+// A (^) up 0–1.0 s: hit at 0.5; 0.9 still in i-frames; 1.2 the gap (both down); 1.5–2.5 B up; 2.5–3.0 gap; 3.0 A up: hit at 3.5; 4.2 gap
+check('spikes: A hurts while up, with i-frames, not while down', spike === '0.5:2 0.9:2 1.2:2 1.7:2 2.3:2 3.5:1 4.2:1', spike);
+const gap = run(`[1.2, 2.7].map(t => spikeState('A', t).up || spikeState('B', t).up)`);
+check('spikes: a window with both groups down', !gap[0] && !gap[1], JSON.stringify(gap));
 const air = run(`(() => { state.sq = [1, 11]; state.hp = 3; state.hurtAt = -Infinity; state.act = { kind: 'hop', dir: [0, 1], t0: 0.2 };
   stepSpikes(0.2 + 0.4 * HOP, null); return state.hp; })()`);
 check('spikes: no damage in the air', air === 3);
-const shimmer = run(`[1.9, 2.3].map(t => spikeState('A', t).shimmer)`);
+const shimmer = run(`[2.4, 2.7].map(t => spikeState('A', t).shimmer)`);
 check('spikes: A shimmers in the 0.4 s before it rises', !shimmer[0] && shimmer[1], JSON.stringify(shimmer));
 
 // ---- boxes ----

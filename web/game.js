@@ -175,17 +175,18 @@ const boxAt = (x, z) => state.boxes?.find(b => !b.broken && b.sq[0] === x && b.s
 const solid = (x, z) => !!LV.wallSet?.has(x + ',' + z) || !!boxAt(x, z);
 // Squares an enemy may walk onto: on the board (so never a pit), not solid, and never the goal
 const walkable = (x, z) => inBoard(x, z) && !isGoal(x, z) && !solid(x, z);
-// Spikes: groups A and B take turns on a beat (A up for one beat while B is down, then B), each shimmering for a tell
+// Spikes: groups A and B take turns on a beat (A up, a gap with both down, B up, a gap), each shimmering for a tell
 // before it rises. Up spikes under the player deal 1 damage (with the usual i-frames); they don't touch enemies.
-const SPIKE_BEAT = 1.2;    // PLACEHOLDER: seconds each group stays up
+const SPIKE_UP = 1.0;     // PLACEHOLDER: seconds each group stays up
+const SPIKE_GAP = 0.5;    // PLACEHOLDER: seconds both groups are down between turns (Jordan, 2026-11-29: a safe window)
 const SPIKE_TELL = 0.4;    // PLACEHOLDER: seconds of shimmer before a group rises
 const SPIKE_MOVE = 0.08;   // seconds to rise or sink
 // A group's state now: lift 1 up to 0 down, shimmer during the tell, and up (deals damage). The beat counts from play start.
 function spikeState(group, now) {
-  const period = 2 * SPIKE_BEAT, t = now - state.levelAt - (group === 'A' ? 0 : SPIKE_BEAT);
+  const period = 2 * (SPIKE_UP + SPIKE_GAP), t = now - state.levelAt - (group === 'A' ? 0 : SPIKE_UP + SPIKE_GAP);
   const u = ((t % period) + period) % period;   // seconds since this group last rose
-  if (u < SPIKE_BEAT) return { up: true, lift: Math.min(1, u / SPIKE_MOVE), shimmer: false };
-  return { up: false, lift: Math.max(0, 1 - (u - SPIKE_BEAT) / SPIKE_MOVE), shimmer: u >= period - SPIKE_TELL };
+  if (u < SPIKE_UP) return { up: true, lift: Math.min(1, u / SPIKE_MOVE), shimmer: false };
+  return { up: false, lift: Math.max(0, 1 - (u - SPIKE_UP) / SPIKE_MOVE), shimmer: u >= period - SPIKE_TELL };
 }
 // The level opens zoomed out on the whole board for this long (after its intro card, if any); input waits for it
 const INTRO_ZOOM = 1.5;
@@ -1349,8 +1350,13 @@ function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now, burst = {} }
   const map = K.deform.burst({ pieces, from: sub(hit, scale(dir, 0.25)), speed: o2.speed, up: o2.up, gravity: o2.gravity,
     drag: o2.drag, life: o2.life, shrink: o2.shrink });
   rig.assign(0, ids);
-  const c = { owner, part, ids, saved, rest, map, xf, t0: now, life: o2.life };
-  map.t = 0; K.deform.apply(W, ids, rest, q => map(xf(q)));   // in place at once: on the still part the bake position would show
+  // Each piece only moves and shrinks evenly, so the splats' true Jacobian is scale × A. Passing it keeps K.deform.apply
+  // from estimating one by finite differences, which across the border between two flying pieces came out hundreds
+  // of times too big (giant smeared splats that stayed: Jordan's broken boxes)
+  const m = q => map(xf(q));
+  m.jacobian = () => { const sc = Math.max(1e-3, 1 - (1 - o2.shrink) * Math.pow(Math.min(1, map.t / o2.life), 1.5)); return A.map(v => v * sc); };
+  const c = { owner, part, ids, saved, rest, map, m, t0: now, life: o2.life };
+  map.t = 0; K.deform.apply(W, ids, rest, m);   // in place at once: on the still part the bake position would show
   chunks.push(c);
 }
 // Each frame: the bursts in flight move on (a spent one has shrunk to nothing and stays so)
@@ -1358,7 +1364,7 @@ function stepChunks(now) {
   for (const c of chunks) {
     if (c.spent) continue;
     c.map.t = Math.min(c.life, now - c.t0);
-    K.deform.apply(state.world, c.ids, c.rest, q => c.map(c.xf(q)));
+    K.deform.apply(state.world, c.ids, c.rest, c.m);
     if (now - c.t0 >= c.life) c.spent = true;
   }
 }
