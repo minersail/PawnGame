@@ -1711,6 +1711,7 @@ function start() {
   rig.assign = (name, indices) => {
     assignPart(name, indices);
     for (const i of indices) { if (GPU_BONES) D[i * 16 + 12] = rig.bid[i]; skip[i] = hiddenPart[rig.bid[i]]; markRow(i); }
+    state.sunMask?.(indices);   // the live sun's view of which splats are the player's
     if (GPU_BONES) stage.bones = rig.M;   // assign swaps in a longer rig.M if a part was added since binding
     return rig;
   };
@@ -1836,7 +1837,20 @@ function start() {
   });
   // Live lighting: every frame the pawn and sword splats are re-shaded from their turned normals
   // against the fixed sun, stepping along their own palette ramps (the baked shading is the rest pose).
-  if (LIVE_LIGHT) stage.add(K.light.system(stage, capture, [], { sun }));
+  // It must be told to look again every frame (live): with no lamps and no shadow proxies it otherwise shades once and
+  // never again, so the player kept its first frame's shading and turned with it like a baked model (Jordan, 2026-11-29)
+  // It looks again only at the rig's movers, which would be every rigged splat (~6.6 ms a frame in the cloud), so it gets
+  // a view of the stage whose rig shows only the player's parts as rigged: about 6k splats.
+  if (LIVE_LIGHT) {
+    const own = new Set(['pawn', 'pawncut', 'sword', 'shield'].filter(n => rig.has(n)).map(n => rig.part(n)));
+    const mask = new rig.bid.constructor(rig.bid.length);
+    for (let i = 0; i < N; i++) if (own.has(rig.bid[i])) mask[i] = rig.bid[i];
+    state.sunMask = (ids) => { for (const i of ids) mask[i] = own.has(rig.bid[i]) ? rig.bid[i] : 0; };
+    const playerRig = new Proxy(rig, { get(o, k) { if (k === 'bid') return mask; const v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
+    const view = Object.create(stage, { rig: { value: playerRig } });
+    const sunLight = K.light.system(view, capture, [], { sun });
+    sunLight.live = true; stage.add(sunLight); window.__sunLight = sunLight;
+  }
   // Enemies are lit for four facings, baked once: they only ever face along the board's four directions, so when one
   // turns, its splats repaint from the table for its new facing (the swing's tilt and a death fall keep that shade).
   // The tables come from a throwaway sun system run over the enemies at each quarter turn, then read back.
