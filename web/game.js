@@ -161,6 +161,8 @@ const HALO = params.get('halo') !== '0';         // the screen-space halo round 
 globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
 const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
+const LAMP_GLOW = 6;   // the desk lamp's pool drawn over the board picture: brightness (tuned to match the lamp it replaces)
+const LAMP_LINEAR = [1, 0.69, 0.35];   // #ffd9a0 in linear light
 const FPS_CAP = 30;   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
@@ -1639,18 +1641,46 @@ function start() {
   })();
 
   const renderer = createRenderer(canvas, { toolkit: { KIT, PixelLook } });
-  // Screen-space halo (outline style D): the frame renders into a texture of ours, and halo-pass.js darkens the pixels
-  // round the pieces on its way to the canvas. Which pixels are pieces comes from the renderer's ownership pass (the
-  // splat that won each pixel), looked up in isChar. ?halo=0 draws straight to the canvas.
-  let halo = null, isChar = null, haloWarned = false;
-  if (HALO) {
-    halo = createHaloPass(canvas.getContext('webgl2'));
-    isChar = new Uint8Array(N);
+  // The frame pass (halo-pass.js): the still board renders once into a picture of ours, the pieces render live each
+  // frame without it, and the pass merges the two by depth, adds the lamp's pool as a 2D glow on the board, and draws
+  // the screen-space halo round the pieces (outline style D; ?halo=0 leaves it out). Which pixels are pieces comes from
+  // the renderer's ownership pass (the splat that won each pixel), looked up in isChar.
+  const pass = createHaloPass(canvas.getContext('webgl2'));
+  let passWarned = false;
+  {
+    const isChar = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
     for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
     for (let k = 0; k < ARROWS; k++) names.push(`arrow${k}`, `arrow${k}r`);
     for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = 1; }
-    halo.setPieces(isChar);
+    pass.setPieces(isChar);
+  }
+  // The board picture: rebuilt when the level, the zoom or the art grid's size changes (while the zoom eases, the
+  // board renders live instead). It covers every view the camera can reach: the camera follows the pawn over the
+  // board, so its target stays within the squares' extent.
+  const allSkip = new Uint8Array(N).fill(1);
+  let boardPic = null;   // { key, base: [r, u] of the first tile's target, tb }
+  function bakeBoardPicture(key, width, height, px, cam, rows, now) {
+    const { right, up, back, along } = cam;
+    let rmin = Infinity, rmax = -Infinity, umin = Infinity, umax = -Infinity;
+    for (const [i, j] of LV.cells) {
+      const [r, u] = along([i * SQ, 0.6, j * SQ]);
+      rmin = Math.min(rmin, r); rmax = Math.max(rmax, r); umin = Math.min(umin, u); umax = Math.max(umax, u);
+    }
+    const br = Math.floor(rmin / px) * px, bu = Math.floor(umin / px) * px, tb = cam.tb;
+    const nx = Math.ceil((rmax - br) / (width * px)) + 1, ny = Math.ceil((umax - bu) / (height * px)) + 1;
+    pass.boardSize(nx * width, ny * height);
+    const skip = world.sortSkip, lights = world.areaLights;
+    world.sortSkip = allSkip; world.areaLights = [];   // the board alone, without the lamp (its pool is drawn on top)
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+      const r = br + x * width * px, u = bu + y * height * px;
+      const target = [0, 1, 2].map(k => right[k] * r + up[k] * u + back[k] * tb);
+      renderer.render(world, { width, height, time: now, instances: board, changedRows: rows,
+        camera: { ...cam.camera, target }, target: pass.tileTarget(width, height), [graphOwner]: pass.tileHook(x * width, y * height) });
+      pass.placeTile(x * width, y * height);
+    }
+    world.sortSkip = skip; world.areaLights = lights;
+    boardPic = { key, base: [br, bu], tb };
   }
   status.hidden = true;
   console.log('baked in', Math.round(performance.now() - t0), 'ms;', world.count, 'splats in the world,', light.count + dark.count, 'per square pair; live light', LIVE_LIGHT);
@@ -1700,6 +1730,7 @@ function start() {
     const half0 = aspect >= 1 ? CAM.zoom * SQ : CAM.zoom * SQ / aspect;
     const goalZoom = Math.min(ART_MAX / (2 * half0 * 20), state.zoomOut ? arenaZoom(aspect, half0) : state.zoomScale);
     state.camZoom += (goalZoom - state.camZoom) * (1 - Math.exp(-dt * 5));
+    if (Math.abs(goalZoom - state.camZoom) < 1e-3 * goalZoom) state.camZoom = goalZoom;   // settle exactly: the board picture keys on the zoom
 
     const tPose = performance.now();
     world.anim.update(dt, now);
@@ -1712,16 +1743,27 @@ function start() {
     const back = [sy * cp, sp, cy * cp], right = [cy, 0, -sy];
     const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
     const along = v => [v[0] * right[0] + v[1] * right[1] + v[2] * right[2], v[0] * up[0] + v[1] * up[1] + v[2] * up[2], v[0] * back[0] + v[1] * back[1] + v[2] * back[2]];
-    const [tr, tu, tb] = along(state.target), sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
+    const [tr, tu] = along(state.target), sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
+    const rows = changedRows();
+    const key = `${LV.name}|${width}|${height}|${px}`, settled = state.camZoom === goalZoom;
+    // the target's place along the view axis doesn't change an orthographic picture; fixing it (as the board picture
+    // does) keeps depth meaning the same in both
+    const tb = along([(LV.w - 1) * SQ / 2, 0, (LV.h - 1) * SQ / 2])[2];   // the arena's centre, so it all sits inside the depth range
     const target = [0, 1, 2].map(k => right[k] * sr + up[k] * su + back[k] * tb);
     lamp.at[0] = target[0]; lamp.at[2] = target[2];   // the desk lamp follows the camera
     // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
     const camera = { target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
-    if (halo) {
-      renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera,
-        target: halo.target(width, height), [graphOwner]: halo.owner });
-      if (!halo.composite() && !haloWarned) { haloWarned = true; console.warn('halo: the renderer gave no ownership texture this frame, so no halo was drawn'); }
-    } else renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera });
+    if (settled && boardPic?.key !== key) bakeBoardPicture(key, width, height, px, { right, up, back, along, camera, tb }, rows, now);
+    const split = boardPic?.key === key;   // the board from its picture; else (the zoom easing) the board renders live
+    window.__split = split;   // for tests: whether the board came from its picture this frame
+    const skip = world.sortSkip;
+    renderer.render(world, { width, height, time: now, instances: split ? undefined : board, changedRows: rows, camera,
+      target: pass.target(width, height), [graphOwner]: pass.liveHook });
+    world.sortSkip = skip;
+    if (pass.ready(!split)) pass.composite({ full: !split, halo: HALO,
+      shift: split ? [Math.round((sr - boardPic.base[0]) / px), Math.round((su - boardPic.base[1]) / px)] : [0, 0],
+      lamp: { px, pitch: CAM.pitch, foot: 0.6 * Math.cos(CAM.pitch), height: lamp.at[1], reach: lamp.radius, gain: LAMP_GLOW, color: LAMP_LINEAR } });
+    else if (!passWarned) { passWarned = true; console.warn('frame pass: the renderer gave no ownership or depth texture this frame'); }
     coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
     const zl = state.zoomOut ? 'Zoom in' : 'Zoom out';
     if (zoomBtn.textContent !== zl) zoomBtn.textContent = zl;
