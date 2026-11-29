@@ -163,6 +163,8 @@ const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
 const LAMP_GLOW = 6;   // the desk lamp's pool drawn over the board picture: brightness (tuned to match the lamp it replaces)
 const LAMP_LINEAR = [1, 0.69, 0.35];   // #ffd9a0 in linear light
+// The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time.
+const CAM_SPRING = 4.7 / HOP;
 const FPS_CAP = 30;   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
 // (the board turned on screen), pitch 35° down, and the earlier iso zoom (about 2.25 squares each way along the
@@ -574,6 +576,7 @@ const state = {
   act: null,         // { kind: 'hop' | 'dash', dir, t0 } or { kind: 'swing' | 'parry', side, t0 }
   zoomScale: 1, zoomOut: false, camZoom: 1,   // wheel zoom; the button / Z / pinch zoom-out; the eased value in use
   target: [0, 0.6, 0],
+  camVel: [0, 0, 0],   // the camera spring's velocity
   taken: 0,
   nextSpawn: 1.5,
   hp: PLAYER_HP,
@@ -1720,11 +1723,19 @@ function start() {
     p = followThrough(p, dt);   // what is drawn; contact used the unsprung pose
     window.__frames = (window.__frames || 0) + 1;
 
-    // Fixed camera: follows the pawn's position, never its turns
-    // (zoomed out, it frames the whole arena instead)
-    const goal = state.zoomOut ? [(LV.w - 1) * SQ / 2, 0.6, (LV.h - 1) * SQ / 2] : [p.x, 0.6, p.z];
-    const follow = 1 - Math.exp(-dt * 4);
-    for (const i of [0, 1, 2]) state.target[i] += (goal[i] - state.target[i]) * follow;
+    // Fixed camera: follows the square the pawn stands on, or the one it is hopping or dashing to, never the animated
+    // body (whose crouch, burst and settle read as a lurch every hop) and never its turns; zoomed out, it frames the
+    // whole arena instead. A critically damped spring glides there with no overshoot: a dash is one longer glide.
+    const a = state.act, moving = a && (a.kind === 'hop' || a.kind === 'dash');
+    const dest = moving ? [state.sq[0] + (a.kind === 'dash' ? DASH_SQUARES : 1) * a.dir[0], state.sq[1] + (a.kind === 'dash' ? DASH_SQUARES : 1) * a.dir[1]] : state.sq;
+    const [dx, dz] = toRender(dest);
+    const goal = state.zoomOut ? [(LV.w - 1) * SQ / 2, 0.6, (LV.h - 1) * SQ / 2] : [dx, 0.6, dz];
+    const w = CAM_SPRING, decay = Math.exp(-w * dt);
+    for (const i of [0, 1, 2]) {   // the exact critically damped step, stable for any dt
+      const e = state.target[i] - goal[i], v = state.camVel[i], k = v + w * e;
+      state.target[i] = goal[i] + (e + k * dt) * decay;
+      state.camVel[i] = (v - w * k * dt) * decay;
+    }
     // zooming out is limited so the art grid (max ART_MAX px) keeps at least 20 art pixels per world unit
     const aspect = Math.max(0.5, Math.min(2.6, innerWidth / Math.max(1, innerHeight)));
     const half0 = aspect >= 1 ? CAM.zoom * SQ : CAM.zoom * SQ / aspect;
