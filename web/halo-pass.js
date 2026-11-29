@@ -10,6 +10,7 @@ precision highp float;
 uniform sampler2D u_main, u_mask;
 uniform vec2 u_inner;   // x: 1-px band multiplier, y: 2-px band multiplier
 uniform int u_debug;
+uniform vec3 u_bg;      // the mask renderer's empty background (palette 0)
 out vec4 color;
 bool piece(ivec2 q) {
   ivec2 s = textureSize(u_main, 0);
@@ -17,11 +18,14 @@ bool piece(ivec2 q) {
   vec4 k = texelFetch(u_mask, q, 0);
   return k.a > .5 && distance(k.rgb, texelFetch(u_main, q, 0).rgb) < .02;
 }
+// where the mask drew nothing: only these pixels are ever darkened, so a piece's own pixels never are, even where the
+// two renders disagree by a shade (that disagreement flickered as dark specks inside the pieces)
+bool empty(ivec2 q) { return distance(texelFetch(u_mask, q, 0).rgb, u_bg) < .01; }
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 c = texelFetch(u_main, p, 0);
   if (u_debug == 1) { vec4 k = texelFetch(u_mask, p, 0); color = vec4(k.rgb, 1) * k.a + vec4(0,0,.5,1) * (1. - k.a); return; }
-  if (piece(p)) { color = c; return; }
+  if (!empty(p)) { color = c; return; }
   float k = 1.;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
     int d2 = x * x + y * y;
@@ -31,7 +35,7 @@ void main() {
   color = vec4(c.rgb * k, 1);
 }`;
 
-export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
+export function createHaloPass(gl, { inner = 0.45, outer = 0.72, background = 0x0b0d14 } = {}) {
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   const prog = gl.createProgram();
@@ -39,7 +43,7 @@ export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   const vao = gl.createVertexArray();
   const U = n => gl.getUniformLocation(prog, n);
-  const uMain = U('u_main'), uMask = U('u_mask'), uInner = U('u_inner'), uDebug = U('u_debug');
+  const uMain = U('u_main'), uMask = U('u_mask'), uInner = U('u_inner'), uDebug = U('u_debug'), uBg = U('u_bg');
   const make = () => ({ framebuffer: gl.createFramebuffer(), tex: gl.createTexture(), width: 0, height: 0 });
   const main = make(), mask = make();
   function size(t, w, h) {
@@ -90,6 +94,7 @@ export function createHaloPass(gl, { inner = 0.45, outer = 0.72 } = {}) {
         gl.activeTexture(gl.TEXTURE0 + unit); saved.push(gl.getParameter(gl.TEXTURE_BINDING_2D)); gl.bindTexture(gl.TEXTURE_2D, t);
       }
       gl.uniform1i(uMain, 0); gl.uniform1i(uMask, 1); gl.uniform2f(uInner, inner, outer); gl.uniform1i(uDebug, debug);
+      gl.uniform3f(uBg, (background >> 16 & 255) / 255, (background >> 8 & 255) / 255, (background & 255) / 255);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       for (const [unit, t] of saved.entries()) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
       gl.activeTexture(prevUnit); gl.bindVertexArray(prevVao); gl.useProgram(prevProg);
