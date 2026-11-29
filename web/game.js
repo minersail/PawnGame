@@ -2,6 +2,7 @@
 // Dark pawns drop in from every side and hop forward; a sword hit cuts them in two along the blade's path.
 // Rendered by ink-studio's WebGL renderer; the player's pawn and sword are re-shaded live as they turn.
 import { createRenderer } from './ink/src/webgl/renderer.mjs';
+import { graphOwner } from './ink/src/webgl/render-graph.mjs';   // the renderer's per-pixel ownership hook (for the halo)
 import { createSplatInstances } from './ink/src/webgl/instances.mjs';
 import * as ART from './level-art.js';   // level art from the art thread: frames, table, props, enemies, goal
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
@@ -1637,20 +1638,18 @@ function start() {
   })();
 
   const renderer = createRenderer(canvas, { toolkit: { KIT, PixelLook } });
-  // Screen-space halo (outline style D): the frame and a characters-only mask render into our own textures, then
-  // halo-pass.js darkens the board round the pieces on its way to the canvas. ?halo=0 draws straight to the canvas.
-  let halo = null, maskSkip = null, isChar = null, maskRenderer = null, maskCanvas = null;
+  // Screen-space halo (outline style D): the frame renders into a texture of ours, and halo-pass.js darkens the pixels
+  // round the pieces on its way to the canvas. Which pixels are pieces comes from the renderer's ownership pass (the
+  // splat that won each pixel), looked up in isChar. ?halo=0 draws straight to the canvas.
+  let halo = null, isChar = null, haloWarned = false;
   if (HALO) {
     halo = createHaloPass(canvas.getContext('webgl2'));
-    // the mask gets a renderer of its own, on a canvas of its own (two renderers can't share one WebGL context): one
-    // renderer switching between the two draws every frame threw away its caches each time, so both did nearly full work
-    maskCanvas = document.createElement('canvas');
-    maskRenderer = createRenderer(maskCanvas, { toolkit: { KIT, PixelLook } });
-    isChar = new Uint8Array(N); maskSkip = new Uint8Array(N);
+    isChar = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
     for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
     for (let k = 0; k < ARROWS; k++) names.push(`arrow${k}`, `arrow${k}r`);
     for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = 1; }
+    halo.setPieces(isChar);
   }
   status.hidden = true;
   console.log('baked in', Math.round(performance.now() - t0), 'ms;', world.count, 'splats in the world,', light.count + dark.count, 'per square pair; live light', LIVE_LIGHT);
@@ -1715,16 +1714,9 @@ function start() {
     // the orthographic view's half-height is dist × tan(fov / 2), with ink-studio's default 38° field of view
     const camera = { target, dist: viewHalfHeight(width, height) * state.camZoom / ORTHO_TAN, yaw: CAM.yaw, pitch: CAM.pitch, projection: 'orthographic' };
     if (halo) {
-      const t = halo.targets(width, height);
-      const rows = changedRows();   // both renderers keep their own copy of the world on the card: both take the changes
-      renderer.render(world, { width, height, time: now, instances: board, changedRows: rows, camera, target: t.main });
-      const skip = world.sortSkip;   // the mask: the pieces alone (everything else skipped), no board
-      for (let i = 0; i < N; i++) maskSkip[i] = skip[i] | (isChar[i] ^ 1);
-      world.sortSkip = maskSkip;
-      maskRenderer.render(world, { width, height, time: now, changedRows: rows, camera });
-      halo.maskFrom(maskCanvas);
-      world.sortSkip = skip;
-      halo.composite();
+      renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera,
+        target: halo.target(width, height), [graphOwner]: halo.owner });
+      if (!halo.composite() && !haloWarned) { haloWarned = true; console.warn('halo: the renderer gave no ownership texture this frame, so no halo was drawn'); }
     } else renderer.render(world, { width, height, time: now, instances: board, changedRows: changedRows(), camera });
     coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
     const zl = state.zoomOut ? 'Zoom in' : 'Zoom out';
