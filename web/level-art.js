@@ -465,14 +465,21 @@ function wallPlanks(x0, z0, hw, bot, top) {
 // (the square shows through between the rim and the spikes) to save splats in a big pool.
 export const SPIKE = { h: 0.42 };
 export function sculptSpikes(S, [x, y, z], group, tag, sq = 1.3, { plate = true } = {}) {
-  const base = `${tag}base`, hp = sq * 0.4;
-  if (plate) S.box([x, y + 0.02, z], [hp, 0.02, hp], { r: [37, 37] }, { res: 0.06, tag: base });   // sits clearly above the square top (y 0 to 0.04), so it never ties with the board in depth
-  const rim = { r: [38, 39] };   // plain iron for every group: the A/B timing stays behind the scenes
+  // Flat-painted (emissive) iron: each surface gets one fixed palette grey, so neither the warm lamp nor the bake's
+  // dither can push it toward the board's browns, and the four greys never blend into each other:
+  // plate 0 (near-black), back spikes 37 shade / 38 lit, front spikes 38 shade / 39 lit, rim 38 sides / 39 top.
+  const base = `${tag}base`, hp = sq * 0.4, flat = i => ({ r: [i], em: true });
+  if (plate) S.box([x, y + 0.02, z], [hp, 0.02, hp], flat(0), { res: 0.06, tag: base });
+  const rimTop = y + 0.06;
+  const rim = { r: [38], em: true, rf: (px, py, pz) => (py > rimTop - 0.012 ? [39] : null) };
   for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]])
     S.box([x + dx * hp, y + 0.03, z + dz * hp], dx ? [0.045, 0.03, hp + 0.045] : [hp + 0.045, 0.03, 0.045], rim, { res: 0.06, tag: base });
-  const step = sq * 0.19;
-  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
-    S.lathe([x + i * step, y + 0.04, z + j * step], SPIKE.h, t => 0.15 * Math.pow(1 - t, 1.2), j < 0 ? { r: [37, 38] } : { r: [38, 39] }, { res: 0.06, tag });   // back pair a shade darker
+  const step = sq * 0.19, Lx = -0.8, Lz = 0.6;   // the lit side faces front-left, toward the camera's light
+  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const cx = x + i * step, cz = z + j * step, [shade, lit] = j < 0 ? [37, 38] : [38, 39];
+    const mat = { r: [shade], em: true, rf: (px, py, pz) => ((px - cx) * Lx + (pz - cz) * Lz > 0 ? [lit] : null) };
+    S.lathe([cx, y + 0.04, cz], SPIKE.h, t => 0.15 * Math.pow(1 - t, 1.2), mat, { res: 0.06, tag });
+  }
 }
 
 // A cardboard box on its square, at a local origin `at` (the rig places it): kraft with a darker flap seam, a strip
