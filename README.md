@@ -176,6 +176,10 @@ The last entry in the level select is an open 14×14 board with no goal, for tun
 - **Debug.** Hit shapes draws each contact shape as an outline: blades and the hammer (thick while live), the shield's ellipse (solid while parrying), and rings round each body's SDF. There are also toggles for the danger squares and the perf readout.
 - **Scope.** The values apply only while the Sandbox is loaded; every other level plays the defaults (`TUNE_DEFAULTS` in `game.js`). They are kept per browser in localStorage. **Copy settings** copies the values that differ from the defaults as JSON, to paste back as new defaults.
 
+### One level per page load
+
+The world bakes only the pieces the loaded level uses: its enemies (or the Sandbox's spawn pool), spikes, boxes, kill counters, and arrows only if it has archers. Changing level stores the new level in sessionStorage and reloads the page, with the art thread's hopping-pawn loading screen (`#loading` in `index.html`) shown until the bake is done. Restarting a level stays in place. On level 1 the world went from about 135k splats (101k of them hidden spares for other levels) to 37k. The Node sims set `PAWN_ALL_LEVELS` to size the pieces for every level, because they switch levels in one run.
+
 ## Running locally
 
 The page needs the ink-studio browser bundle and renderer files in `web/ink/` (committed). To regenerate them from an ink-studio checkout:

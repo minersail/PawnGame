@@ -4,7 +4,7 @@
 const fs = require('fs'), vm = require('vm');
 const root = require('path').resolve(__dirname, '..'), query = process.argv[2] || '';
 const ctx = { console, Math, URLSearchParams, Infinity, isFinite, Float32Array, Int32Array, Uint8Array, Array, Object, Number, Set, Map, JSON, setTimeout: () => 0, clearTimeout: () => 0 };
-ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
+ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx; ctx.PAWN_ALL_LEVELS = true;   // size the pieces for every level
 vm.createContext(ctx);
 vm.runInContext(`var KIT = { M: {
   rot([x, y, z], a) { const l = Math.hypot(x, y, z) || 1; x /= l; y /= l; z /= l; const c = Math.cos(a), s = Math.sin(a), t = 1 - c;

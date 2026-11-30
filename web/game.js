@@ -168,12 +168,18 @@ for (const L of LEVELS) {
   L.has = new Set(L.cells.map(([x, z]) => x + ',' + z));
   L.w = Math.max(...L.grid.map(r => r.length)); L.h = L.grid.length;
 }
-let levelIndex = 0;
+// One level per page load (Jordan, 2026-11-30): the world bakes only the pieces this level uses, and changing level
+// reloads the page behind the loading screen. BOOT is the level this load is for (kept in sessionStorage across the
+// reload); with none, the level select opens over the first level. The node sims set PAWN_ALL_LEVELS to bake for all.
+const BOOT_KEY = 'pawngame.level';
+const BOOT = (() => { try { const k = Number(sessionStorage.getItem(BOOT_KEY)); return Number.isInteger(k) && k >= 0 && k < LEVELS.length && sessionStorage.getItem(BOOT_KEY) !== null ? k : null; } catch { return null; } })();
+const BAKED = globalThis.PAWN_ALL_LEVELS ? LEVELS : [LEVELS[BOOT ?? 0]];   // the levels this load's pieces are sized for
+let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
-// The enemy pool: enough of each type for the busiest level; pawns first, then archers, then the brute
+// The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
 const POOL = ['pawn', 'archer', 'brute'].flatMap(type =>
-  Array(Math.max(...LEVELS.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type).length))).fill(type));
+  Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type).length))).fill(type));
 const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
 const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
@@ -220,6 +226,7 @@ let ARCHER_REST = 1.4;           // PLACEHOLDER: seconds between shots
 let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
 const ARROW_Y = 0.62;                            // flight height: the bow's grip
 const ARROWS = 6;                                // arrows in flight at once, at most
+const ARROW_SLOTS = POOL.includes('archer') ? ARROWS : 0;   // arrow parts baked: none on a level without archers
 const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer's left hand (the pawn faces -z)
 const ART_MAX = 1024;
 const GPU_BONES = true;   // pose rigged splats on the graphics card
@@ -345,10 +352,10 @@ const threatSquares = e => {
 };
 const STUN_BAKE = i => [30 + 3 * i, 0, 60];
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
-const BOXES_MAX = Math.max(...LEVELS.map(L => L.boxes.length)), SPIKES_MAX = Math.max(...LEVELS.map(L => L.spikes.length));
+const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
 const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
 const ARROW_REST = (k, reflected) => [30 + 2 * k, 0, reflected ? 90 : 80];   // arrows, each look on its own
-const KILLS_MAX = Math.max(...LEVELS.map(L => L.goal.kills));
+const KILLS_MAX = Math.max(0, ...BAKED.map(L => L.goal.kills));
 const GOAL_REST = [0, 0, 110], COUNTER_REST = n => [6 + 3 * n, 0, 120];        // the goal and its kill counters
 const STUN_Y = 1.78;                          // orbs circle this high, just above an enemy's head
 const pawnProfile = t => PK * (t < 0.12 ? 0.95 : t < 0.2 ? 0.95 - (t - 0.12) * 2.5
@@ -474,7 +481,7 @@ function bakeWorld() {
     S.bake();
   }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
-  for (let k = 0; k < ARROWS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
+  for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
   // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
   ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
   ART.sculptFireRing(S, [GOAL_REST[0], GOAL_REST[2]], 'fire', SQ); S.bake();
@@ -1550,6 +1557,7 @@ function showBanner(kind) {
 }
 // Load level k: its board, then its intro card (if it has one) before the enemies come
 function loadLevel(k) {
+  if (k !== (BOOT ?? 0) && !globalThis.PAWN_ALL_LEVELS) { reloadInto(k); return; }   // another level: a fresh page bakes its pieces
   levelIndex = k; LV = LEVELS[k];
   SANDBOX_ON = !!LV.sandbox; applyTune(); onSandbox(SANDBOX_ON);
   rebuildBoard();
@@ -1558,6 +1566,20 @@ function loadLevel(k) {
   state.hold = LV.intro ? 'intro' : null;
   state.freshLevel = true;
   state.restartPending = true;
+}
+// Show the loading screen for level k (also done by index.html's inline script on the new page)
+function showLoading(k) {
+  const L = LEVELS[k], el = document.getElementById('loading');
+  document.getElementById('loading-num').textContent = L.sandbox ? 'Sandbox' : 'Level ' + (k + 1);
+  document.getElementById('loading-name').textContent = L.name;
+  el.hidden = false;
+}
+function reloadInto(k) {
+  try { sessionStorage.setItem(BOOT_KEY, String(k)); sessionStorage.setItem(BOOT_KEY + '.label', JSON.stringify([LEVELS[k].sandbox ? 'Sandbox' : 'Level ' + (k + 1), LEVELS[k].name])); } catch {
+    status.hidden = false; status.textContent = 'Could not switch level: this browser blocks session storage.'; return;   // surfaced, not hidden
+  }
+  showLoading(k);
+  requestAnimationFrame(() => requestAnimationFrame(() => location.reload()));   // let the screen paint first
 }
 function openMenu() { state.hold = 'menu'; state.restartPending = true; }
 function startPlay() { if (state.phase !== 'intro') return; state.hold = null; state.restartPending = true; }
@@ -1905,7 +1927,7 @@ function start() {
       }
       // Arrows in flight, in the look they have now; the rest parked
       const flying = new Map(arrows.map(a => [a.k, a]));
-      for (let k = 0; k < ARROWS; k++) {
+      for (let k = 0; k < ARROW_SLOTS; k++) {
         const a = flying.get(k);
         for (const r of [false, true]) {
           if (a && a.reflected === r) {
@@ -2011,7 +2033,7 @@ function start() {
     const isChar = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
     for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
-    for (let k = 0; k < ARROWS; k++) names.push(`arrow${k}`, `arrow${k}r`);
+    for (let k = 0; k < ARROW_SLOTS; k++) names.push(`arrow${k}`, `arrow${k}r`);
     for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n === 'pawn' || n === 'pawncut' || n === 'sword' || n === 'shield' ? 2 : 1; }   // 2: the player's, shown through walls
     pass.setPieces(isChar);
   }
@@ -2080,6 +2102,7 @@ function start() {
     pics.set(key, { base: [br, bu], tb });
   }
   status.hidden = true;
+  document.getElementById('loading').hidden = true;
   console.log('baked in', Math.round(performance.now() - t0), 'ms;', world.count, 'splats in the world,', light.count + dark.count, 'per square pair; live light', LIVE_LIGHT);
 
   // Rows of the world that changed this frame and must go up to the card: with GPU bones, only what the live lighting
@@ -2093,7 +2116,7 @@ function start() {
     return out;
   };
   // ?level=N opens that level (its intro card first, unless ?intro=0); otherwise the level select
-  openMenu();
+  if (BOOT !== null) loadLevel(BOOT); else openMenu();   // after a level change's reload: straight into that level
   // A warm desk lamp overhead that follows the camera target (the art thread's contrast pass); ?lamp=0 turns it off
   const lamp = { id: 'lamp', at: [0, 6, 0], normal: [0, -1, 0], shape: 'disk', size: [0.8, 0.8], color: '#ffd9a0', intensity: 6, radius: 9, shadows: false, visible: false };
   world.areaLights = [lamp];
@@ -2282,6 +2305,7 @@ requestAnimationFrame(() => setTimeout(() => {
   catch (err) {
     console.error(err);
     status.hidden = false;
+    document.getElementById('loading').hidden = true;
     status.textContent = 'The board could not start: ' + err.message;
   }
 }, 30));

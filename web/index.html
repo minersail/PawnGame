@@ -166,6 +166,31 @@
   .ledger .row.done i::before { content: "\2714  "; color: #f2dc6b; opacity: 1; }
   .ledger .row:hover, .ledger .row:focus-visible { background: #4a2d1b; outline: none; }
   .ledger .row:focus-visible b { outline: 2px solid #f2dc6b; outline-offset: 1px; }
+  /* Loading screen between levels (art thread, 2026-11-29, Jordan picked "hopping pawn"): the level number and name,
+     and a pixel pawn hopping along four board squares. CSS only (transform and opacity), so it keeps moving while the
+     level bakes on the main thread. */
+  .loading { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; padding: 16px; text-align: center; background: var(--bg); }
+  .loading[hidden] { display: none; }
+  .loading .num { font: 400 12px var(--font-display); letter-spacing: 0.3em; color: #a88660; text-transform: uppercase; }
+  .loading .name { font: 400 26px var(--font-display); letter-spacing: 0.12em; color: #d8b77a; text-transform: uppercase; text-wrap: balance; }
+  .loading .sub { font: 400 10px var(--font-display); letter-spacing: 0.25em; color: #a88660; text-transform: uppercase; }
+  .loading .track { position: relative; width: 216px; height: 96px; }
+  .loading .sqs { position: absolute; left: 0; right: 0; bottom: 0; display: flex; }
+  .loading .sqs i { flex: 1; height: 30px; background: #56463a; }
+  .loading .sqs i:nth-child(even) { background: #927e67; }
+  .loading .hopper { position: absolute; left: 9px; bottom: 22px; width: 36px; animation: pawn-along 2.4s infinite; }
+  .loading .hopper svg { display: block; animation: pawn-hop 0.6s infinite; }
+  .loading .hopper .shadow { width: 26px; height: 4px; margin: 0 auto; background: rgba(0, 0, 0, 0.45); animation: pawn-shadow 0.6s infinite; }
+  /* three hops across the four squares (each 54 px), then it reappears on the first */
+  @keyframes pawn-along {
+    0% { transform: translateX(0); opacity: 1; }
+    25% { transform: translateX(54px); } 50% { transform: translateX(108px); } 75% { transform: translateX(162px); opacity: 1; }
+    90% { transform: translateX(162px); opacity: 0; } 91% { transform: translateX(0); opacity: 0; } 100% { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes pawn-hop { 0%, 100% { transform: translateY(4px); animation-timing-function: ease-out; } 50% { transform: translateY(-20px); animation-timing-function: ease-in; } }
+  @keyframes pawn-shadow { 0%, 100% { transform: scaleX(1); opacity: 1; } 50% { transform: scaleX(0.55); opacity: 0.5; } }
+  @media (prefers-reduced-motion: reduce) { .loading .hopper, .loading .hopper svg, .loading .hopper .shadow { animation: none; } }
 </style>
 </head>
 <body>
@@ -215,6 +240,27 @@
   <button type="button" class="go" id="intro-go">Play</button>
 </div></div>
 
+<div id="loading" class="loading" hidden aria-live="polite">
+  <div class="num" id="loading-num">Level 1</div>
+  <div class="name" id="loading-name"></div>
+  <div class="track" aria-hidden="true"><div class="sqs"><i></i><i></i><i></i><i></i></div>
+    <div class="hopper"><svg width="36" height="48" viewBox="0 0 9 12" shape-rendering="crispEdges"><g fill="#e2cfae">
+      <rect x="3" y="0" width="3" height="1"/><rect x="2" y="1" width="5" height="2"/><rect x="3" y="3" width="3" height="1"/>
+      <rect x="2" y="4" width="5" height="1" fill="#b89c7c"/><rect x="3" y="5" width="3" height="3"/><rect x="2" y="8" width="5" height="1"/>
+      <rect x="1" y="9" width="7" height="2"/><rect x="1" y="11" width="7" height="1" fill="#b89c7c"/></g></svg><div class="shadow"></div></div></div>
+  <div class="sub">Setting the board</div>
+</div>
+<script>
+  // The loading screen shows from the first paint: the level this load is for (set by game.js before a level change's
+  // reload), or the game's name on a first visit; game.js hides it once the board is baked
+  (function () {
+    let label = null;
+    try { label = JSON.parse(sessionStorage.getItem('pawngame.level.label') || 'null'); } catch (e) {}
+    document.getElementById('loading-num').textContent = label ? label[0] : '';
+    document.getElementById('loading-name').textContent = label ? label[1] : 'Pawn Game';
+    document.getElementById('loading').hidden = false;
+  })();
+</script>
 <div id="status">Baking splats…</div>
 
 <div class="controls">
