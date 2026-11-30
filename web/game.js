@@ -322,7 +322,22 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 // ---------- bake ----------
 
-function bakeSquare(ramp, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], ramp, seed, -0.04, 0.07); }
+function bakeSquare(ramp, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], bevelSquare(ramp), seed, -0.04, 0.07); }
+// Board bevel (art thread, Jordan's pick 2026-11-30): each square's top is painted, per splat, a touch lighter along its
+// far and left edges and darker along its near and right ones, thinning inward through a Bayer threshold. Painted at
+// the square's own 0.07 grid, so it adds no splats and costs nothing per frame.
+const SQ_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+function bevelSquare(ramp) {
+  const lo = [ramp.r[0]], hi = [ramp.r[2]], R = 0.07, h = SQ / 2, w = 0.16;
+  const bay = (x, z) => SQ_BAYER[((Math.floor((z + h) / R) & 3) << 2) | (Math.floor((x + h) / R) & 3)];
+  return { ...ramp, rf: (x, y, z) => {
+    if (y < -0.005) return null;
+    const dl = Math.min(x + h, z + h), dd = Math.min(h - x, h - z);
+    if (dl < w && dl <= dd) return bay(x, z) < 0.55 * (1 - dl / w) ? hi : null;
+    if (dd < w) return bay(x, z) < 0.55 * (1 - dd / w) ? lo : null;
+    return null;
+  } };
+}
 // A box baked on its own, as an instance prototype; splats below `floor` are dropped (never seen)
 function bakeBox(centre, half, ramp, seed, floor, res) {
   const B = makeBuilder(seed, PALETTE);
