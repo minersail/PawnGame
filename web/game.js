@@ -128,18 +128,19 @@ const LEVELS = [
     goal: { sq: [6, 0], kills: 11 } }
 ];
 // Levels 5–9 come from the design thread's map sketches (design/level-elements-and-layouts.md), one character a square:
-// . floor, # wall, x cardboard box, o pit, ^ / v spikes on the A (red) / B (blue) beat, G goal, @ the player (facing up),
+// . floor, # wall, = half wall, x cardboard box, o pit, ^ / v spikes on the A (red) / B (blue) beat, G goal, @ the player (facing up),
 // u d l r a pawn facing that way, U D L R an archer (A: facing down), B the brute (facing down). Archers and the brute
 // guard (never move); pawns march (walk on, turning round at a wall, box, pit or edge) unless listed in `guard`.
 const FACING = { u: UP, d: DOWN, l: LEFT, r: RIGHT };
 function fromMap(name, map, kills, { guard = [], intro } = {}) {
-  const L = { name, frame: 'cells', grid: [], walls: [], boxes: [], spikes: [], pits: [], enemies: [], intro };
+  const L = { name, frame: 'cells', grid: [], walls: [], halfWalls: [], boxes: [], spikes: [], pits: [], enemies: [], intro };
   map.forEach((row, z) => {
     let g = '';
     [...row].forEach((c, x) => {
       g += c === 'o' ? '.' : '#';
       if (c === 'o') L.pits.push([x, z]);
       else if (c === '#') L.walls.push([x, z]);
+      else if (c === '=') { L.walls.push([x, z]); L.halfWalls.push([x, z]); }   // a half wall: lower, so it hides less; PLACEHOLDER: it blocks like a wall
       else if (c === 'x') L.boxes.push([x, z]);
       else if (c === '^' || c === 'v') L.spikes.push({ sq: [x, z], group: c === '^' ? 'A' : 'B' });
       else if (c === 'G') L.goal = { sq: [x, z], kills };
@@ -155,13 +156,14 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
   return L;
 }
 const courtyard = Array.from({ length: 9 }, (_, z) => z === 0 ? '....G....' : z === 8 ? '..u.@.u..'
-  : '.' + Array.from({ length: 7 }, (_, k) => z === 4 && k + 1 === 4 ? 'B' : (k + 1 + z) % 2 ? 'v' : '^').join('') + '.');
+  : '.' + Array.from({ length: 7 }, (_, k) => z === 4 && k + 1 === 4 ? 'B' : Math.abs(k + 1 - 4) + Math.abs(z - 4) === 1 ? '.' : (k + 1 + z) % 2 ? 'v' : '^').join('') + '.');
+// (the four squares beside the brute are plain floor: Jordan, 2026-11-30)
 LEVELS.push(
   fromMap('The Gauntlet', ['#.G.#', '#...#', '#.D.#', '#x.x#', '#.d.#', '#^^^#', '#...#', '#.r.#', '#vvv#', '#...#', '#x.x#', '#...#', '#^^^#', '#.@.#'], 2,
     { intro: ['Spikes rise on a beat: red, then blue. Watch them shimmer before they come up.', 'A sword cut breaks a cardboard box.'] }),
   // Crate Rooms' row 7 as sketched ('###x###.###') put its box and door against walls, which cut the bottom rooms off
   // from the rest; it now lines up with row 3: a box into the left room, a door into the middle one
-  fromMap('Crate Rooms', ['r..#..D#..G', '...x...#...', '...#...x...', '#x###.###x#', '..d#...#.l.', '...x.u.x...', '...#...#...', '#x###.#####', '...#...#...', '.@.x...x.L.', '...#...#...'], 4),
+  fromMap('Crate Rooms', ['r..#..D#..G', '...x...#...', '...#...x...', '=x=#=.=#=x=', '..d#...#.l.', '...x.u.x...', '...#...#...', '=x=#=.=#===', '...#...#...', '.@.x...x.L.', '...#...#...'], 4),
   fromMap('Islands', ['...o...o..G.', '.R.o.d.o....', '...o...o....', '...o...o.L..', '.@.o.l.o....', '...o...o....'], 3,
     { intro: ['A dash carries you over one pit, if it lands on a square. A hop never will.'] }),
   fromMap('Spike Courtyard', courtyard, 3),
@@ -415,7 +417,8 @@ function bakeArena(L) {
   ART.sculptTable(S, [(edges.lo[0] + edges.hi[0]) / 2, (edges.lo[1] + edges.hi[1]) / 2], Math.max(20, half + 12)); S.bake();
   ART.sculptTableProps(S, edges, () => S.bake());
   // The level's still elements: walls, pits (what shows through the gap) and the spikes' plates (their spikes are pieces)
-  for (const [x, z] of L.walls) ART.sculptWall(S, [x * SQ, z * SQ], { sq: SQ });
+  const halfSet = new Set((L.halfWalls ?? []).map(q => q.join()));   // half walls (Jordan, 2026-11-30): the same wall at half height
+  for (const [x, z] of L.walls) ART.sculptWall(S, [x * SQ, z * SQ], { sq: SQ, ...(halfSet.has(x + ',' + z) ? { h: ART.WALL.h / 2 } : {}) });
   // a pit's sides that join another pit stay open, so neighbouring pits read as one hole (far -z, near +z, left -x, right +x)
   const pit = (a, b) => L.pitSet.has(a + ',' + b);
   for (const [x, z] of L.pits) ART.sculptPit(S, [x * SQ, z * SQ], SQ, { open: { far: pit(x, z - 1), near: pit(x, z + 1), left: pit(x - 1, z), right: pit(x + 1, z) } });
@@ -442,6 +445,10 @@ const threatOffsets = type => type === 'knight' ? KNIGHT_MOVES
   : type === 'spear' ? Array.from({ length: SPEAR_RANGE }, (_, k) => [0, -1 - k])    // its lane, as far as it charges
   : type === 'checker' ? [[-1, -1], [1, -1]]                                          // its two front diagonals
   : [[-1, -1], [0, -1], [1, -1]];
+// An enemy's sets of danger pips: '' its threat squares; a knight's rider also has 'r' and 'l', the spear's squares
+const markSets = type => [['', threatOffsets(type)], ...(type === 'knight' ? [['r', RIDER_SQUARES], ['l', RIDER_SQUARES.map(([x, z]) => [-x, z])]] : [])];
+// A pip shows only on a square of the board itself: not off it, in a pit or in a wall
+const pipSquare = (x, z) => inBoard(x, z) && !LV.pitSet?.has(sqKey(x, z)) && !LV.wallSet?.has(sqKey(x, z));
 // ...as board squares, for an enemy on e.sq facing e.dir
 // (walls and standing boxes block line of sight: an archer's lane stops at the first, and no solid square is threatened)
 const threatSquares = e => {
@@ -572,9 +579,8 @@ function bakeWorld() {
   // Danger marks: a small red pip on each square an enemy threatens (baked facing -z, turned by the rig): a pawn's
   // front three; the brute's seven (all but straight behind)
   for (let i = 0; i < ENEMIES; i++) {
-    for (const [dx, dz] of threatOffsets(POOL[i])) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz` });
-    S.bake();
-    if (POOL[i] === 'knight') for (const sd of [1, -1]) { for (const [dx, dz] of RIDER_SQUARES) S.lathe(add(EREST(i), [sd * dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz${sd > 0 ? 'r' : 'l'}` }); S.bake(); }
+    // each pip its own part, so one on a square that isn't board (off it, a pit, a wall) can stay hidden (Jordan, 2026-11-30)
+    for (const [set, offs] of markSets(POOL[i])) { offs.forEach(([dx, dz], k) => S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz${set}${k}` })); S.bake(); }
   }
 
   sculptPawn(S, ivory, 'pawn', true);
@@ -2610,16 +2616,21 @@ function start() {
       for (const e of enemies) {
         const body = `e${e.i}`, cut = `e${e.i}cut`, shadow = `e${e.i}sh`, sword = `e${e.i}sword`, marks = `e${e.i}dz`, orbs = `e${e.i}stun`;
         const stunned = p.now < (e.stunUntil ?? 0) && e.mode !== 'off' && e.mode !== 'dying';
-        // Danger marks follow the enemy across the board, once it has landed and until it dies
-        if (e.type === 'knight') {   // its 8 squares light up in the tell; the rider's in its swing
-          const show = DANGER_MARKS && !stunned, [mx, mz] = toRender(e.sq);
-          rig.set(marks, ...(show && e.mode === 'ktell' ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
-          for (const sd of [1, -1]) rig.set(marks + (sd > 0 ? 'r' : 'l'), ...(show && e.mode === 'swing' && e.side === sd && !e.blocked && e.mounted ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
-        } else if (DANGER_MARKS && !stunned && ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode)) {
+        // Danger marks follow the enemy across the board, once it has landed and until it dies; a knight's 8 squares
+        // light up in its tell, and the rider's (on the side it strikes) in its thrust
+        {
+          const on = DANGER_MARKS && !stunned && (e.type === 'knight' ? e.mode === 'ktell' : ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode));
           let [mx, mz] = toRender(e.sq);
           if (e.mode === 'hop') { const k = hopPose(Math.min(1, (p.now - e.t0) / hopLength(e))).along * SQ, mv = e.mv ?? e.dir; mx += mv[0] * k; mz += mv[1] * k; }
-          rig.set(marks, rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]);
-        } else rig.set(marks, ...HIDDEN);
+          const A = rotY(phiOf(e.dir)), riderOn = DANGER_MARKS && !stunned && e.mode === 'swing' && !e.blocked && e.mounted;
+          for (const [set, offs] of markSets(e.type)) {
+            const show = set === '' ? on : riderOn && e.side === (set === 'r' ? 1 : -1);
+            offs.forEach(([lx, lz], k) => {
+              const ok = show && pipSquare(e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]);
+              rig.set(`${marks}${set}${k}`, ...(ok ? [A, EREST(e.i), [mx, 0, mz]] : HIDDEN));
+            });
+          }
+        }
         if (stunned) {
           const [ox, oz] = toRender(e.sq), bob = 0.04 * Math.sin(p.now * 9);
           rig.set(orbs, rotY(p.now * 5), STUN_BAKE(e.i), [ox, bob, oz]);
@@ -2638,7 +2649,7 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [marks + 'r', marks + 'l', body + 'spearR', body + 'spearL'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [body + 'spearR', body + 'spearL'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
@@ -2787,9 +2798,9 @@ function start() {
   {
     const isChar = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
-    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`);
+    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}spearR`, `e${e.i}spearL`);
     for (let k = 0; k < ARROW_SLOTS; k++) names.push(`arrow${k}`, `arrow${k}r`);
-    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n === 'pawn' || n === 'pawncut' || n === 'sword' || n === 'shield' ? 2 : 1; }   // 2: the player's, shown through walls
+    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n.startsWith('arrow') ? 1 : 2; }   // 2: shown through walls as a 50% checker: the player's and every enemy's (Jordan, 2026-11-30)
     pass.setPieces(isChar);
   }
   // The board picture: rebuilt when the level, the zoom or the art grid's size changes (while the zoom eases, the

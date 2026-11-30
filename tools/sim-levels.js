@@ -23,7 +23,9 @@ const KN = run('KNIGHT_ON');
 check("Combinations, five new levels, The Knight's Ride (once on) and the Sandbox", run('LEVELS.length') === (KN ? 12 : 11) && run('LEVELS[LEVELS.length - 1].sandbox') === true && (!KN || run('LEVELS[10].name') === "The Knight's Ride") && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
 check('every enemy in every level fits its pool', run(`LEVELS.every(L => TYPES.every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
 check('kills (with the new mobs): 2, 5, 4, 5, 6', levels.map(L => L.kills).join() === '2,5,4,5,6');
-check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS.find(L => L.name === 'Spike Courtyard'); return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
+check('Spike Courtyard: 44 spikes, the brute and the four squares beside it plain', run(`(() => { const L = LEVELS.find(L => L.name === 'Spike Courtyard'); return L.spikes.length === 44 && !L.spikes.some(s => Math.abs(s.sq[0] - 4) + Math.abs(s.sq[1] - 4) <= 1); })()`));
+check('Crate Rooms: half walls along rows 3 and 7 (columns 3 and 7 full), blocking like walls', run(`(() => { const L = LEVELS.find(L => L.name === 'Crate Rooms'); const h = new Set(L.halfWalls.map(q => q.join()));
+  return L.halfWalls.length === 13 && L.halfWalls.every(([x, z]) => (z === 3 || z === 7) && x !== 3 && x !== 7 && L.wallSet.has(x + ',' + z)) && !h.has('3,3') && !h.has('7,7'); })()`));
 check('archers and the brute guard; the rest march', run(`LEVELS.slice(5, 10).every(L => L.enemies.every(e => e.type === 'archer' || e.type === 'brute' ? e.still : !e.still))`));
 
 // every map level can be finished: the goal and enough enemies reachable from the start by hops (boxes break) and
@@ -269,6 +271,9 @@ const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = 
 check('knight: the 2nd hit knocks the rider off; it gets up beside the knight as a marching spear pawn; unseated it tells at 75%; the 4th hit kills',
   !unseat.w1 && unseat.m1 && !unseat.w2 && !unseat.m2 && unseat.rider && unseat.rider.type === 'spear' && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w3 && unseat.w4, JSON.stringify(unseat));
 }
+const pips = run(`(() => { use('Crate Rooms'); const a = [pipSquare(0, 0), !pipSquare(3, 0), !pipSquare(-1, 0), !pipSquare(0, 3)];
+  use('Islands'); a.push(!pipSquare(3, 0), pipSquare(2, 0)); return a; })()`);
+check('danger pips show only on board squares: not off it, in a wall, half wall or pit', pips.every(Boolean), JSON.stringify(pips));
 // ---- poker chips (design/combinations-and-chips.md) ----
 const chips = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); clearEnemies(); state.phase = 'play'; state.dead = null; state.act = null;
   const out = {}, kill = (type, sq, now) => { dropChips({ type, sq }, now); };
