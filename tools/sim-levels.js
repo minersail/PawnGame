@@ -157,5 +157,44 @@ console.log('      blends', JSON.stringify({ b0, b1, b2 }));
 check('blends: an earlier hop→attack starts the swing sooner and lands on the square with no snap', b1.swingAt < b0.swingAt - 0.15 && b1.sq === '6,7' && b1.jump < 0.2 && b0.sq === '6,7', JSON.stringify(b1));
 check('blends: a shorter swing wind-up brings the live blade sooner', b2.live < b1.live - 0.05, JSON.stringify([b1.live, b2.live]));
 
+// ---- the new mobs (in the Sandbox) ----
+run(`this.place = function (type, sq, dir, still = false) {
+  use('Sandbox'); SANDBOX_ON = true; Object.assign(tune, TUNE_DEFAULTS); applyTune(); clearEnemies(); state.phase = 'play';
+  Object.assign(state, { hp: 5, hurtAt: -Infinity, dead: null, act: null, staggerUntil: 0, pStunUntil: 0, knock: null, carry: null }); clearQueue();
+  const e = enemies.find(e => e.type === type);
+  e.def = { type, sq, dir, still };
+  Object.assign(e, { mode: 'idle', sq: sq.slice(), dir: dir.slice(), t0: 0, wait: 99, stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null, struck: false, blocked: false });
+  return e;
+};
+this.runFor = function (e, t0, t1, each) { const dt = 1 / 60; let prev = t0;
+  for (let t = t0; t < t1; t += dt) { step(t); if (each) each(t); checkEnemyHits(prev, t, null, null); prev = t; } };`);
+const spear = run(`(() => { const e = place('spear', [6, 3], [0, 1], true); state.sq = [6, 6]; state.phi = phiOf([0, -1]);
+  const modes = []; runFor(e, 0, 1.6, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); });
+  return { modes: modes.join('>'), hp: state.hp, you: state.sq.join(), spear: e.sq.join(), stunned: state.pStunUntil > 0 }; })()`);
+check('spear: tell, charge down its lane, hit: 1 damage, knocked aside, stunned; it ends at its range', spear.hp === 4 && spear.you !== '6,6' && spear.you.endsWith(',6') && spear.spear === '6,6' && spear.stunned && /aim>charge>recover/.test(spear.modes), JSON.stringify(spear));
+const spearP = run(`(() => { const e = place('spear', [6, 3], [0, 1], true); state.sq = [6, 6]; state.phi = phiOf([0, -1]);
+  runFor(e, 0, 1.6, t => { if (!state.act && e.mode === 'charge') state.act = { kind: 'parry', side: 1, t0: t - 0.12 }; });
+  return { hp: state.hp, spear: e.sq.join(), blocked: !!e.blocked, stunned: e.stunUntil > 0 }; })()`);
+check('spear: a parry stops the charge and stuns it', spearP.hp === 5 && spearP.blocked && spearP.stunned && spearP.spear !== '6,6', JSON.stringify(spearP));
+const checker = run(`(() => { const e = place('checker', [5, 4], [0, 1]); state.sq = [6, 5]; state.phi = phiOf([0, -1]);
+  const modes = []; runFor(e, 0, 1.5, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); });
+  return { modes: modes.join('>'), hp: state.hp, checker: e.sq.join(), stunned: state.pStunUntil > 0, taken: state.taken }; })()`);
+check('checker: tell, jump over the player to the far diagonal, 1 damage and a stun', checker.hp === 4 && checker.checker === '7,6' && checker.stunned && /tell>jump>idle/.test(checker.modes), JSON.stringify(checker));
+const boom = run(`(() => { const e = place('checker', [12, 12], [0, 1]); state.sq = [13, 13]; state.taken = 0;
+  runFor(e, 0, 1.2); return { mode: e.mode, taken: state.taken }; })()`);
+check('checker: no square to land on: it destroys itself, not a kill', boom.mode === 'dying' && boom.taken === 0, JSON.stringify(boom));
+const swingAt = (fromSq, face) => run(`(() => { const e = place('armored', [6, 5], [0, 1], true); e.rested = 99; state.taken = 0;
+  state.sq = ${JSON.stringify(fromSq)}; state.phi = phiOf(${JSON.stringify(face)}); state.act = { kind: 'swing', side: 1, q: 1, t0: 0 };
+  let prev = null; for (let t = 0; t <= SWING; t += 1 / 60) { const p = pose(t); checkHits(prev, p, null, null); prev = p; }
+  return e.mode; })()`);
+run(`this.realKill = killEnemy; killEnemy = e => { e.mode = 'dying'; };`);
+const front = swingAt([6, 6], [0, -1]), back = swingAt([6, 4], [0, 1]);
+run(`killEnemy = realKill;`);
+check('armored: a hit on its front clangs off; from behind it dies', front !== 'dying' && back === 'dying', JSON.stringify({ front, back }));
+const brute = run(`(() => { const e = place('brute', [6, 5], [0, 1], true); state.sq = [6, 6]; state.phi = phiOf([0, -1]);
+  runFor(e, 0, 2.4); return { hp: state.hp, stunned: state.pStunUntil > 0 }; })()`);
+check('brute: a hammer hit stuns the player', brute.hp < 5 && brute.stunned, JSON.stringify(brute));
+run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune();`);
+
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);

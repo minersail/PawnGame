@@ -14,6 +14,8 @@ let src = fs.readFileSync(root + '/web/game.js', 'utf8');
 src = src.replace(/^import .*$/mg, '');
 // level-art.js is an ES module: inline it as ART
 const art = fs.readFileSync(root + '/web/level-art.js', 'utf8').replace(/^export /mg, '');
+const mob = fs.readFileSync(root + '/web/mob-art.js', 'utf8').replace(/^export /mg, '');
+src = `const MOB = (function () { ${mob}; return { SPEAR, CHECKER }; })();\n` + src;
 src = `const ART = (function () { ${art}; return { LEVEL_PALETTE, bruteSDF, TABLE_Y, HAMMER, cellsFrom, ARROW, BOW, FIRE }; })();\n` + src;
 src = src.slice(0, src.indexOf('// ---------- HUD ----------'));
 const el = () => ({ textContent: '', hidden: true, addEventListener() {}, classList: { add() {}, remove() {} } });
@@ -69,7 +71,7 @@ this.ambush = function (ex, ez, dir, idx = 0, parryAt = null, parrySide = 1) {
   }
   return { mode: e.mode, side: e.side, hit: e.struck, parried: e.blocked };
 };`, ctx);
-const ENEMIES_N = vm.runInContext('ENEMIES', ctx);
+const ENEMIES_N = vm.runInContext('ENEMIES', ctx), BRUTE_I = vm.runInContext("POOL.indexOf('brute')", ctx);   // the brute's slot (the pool has more types after it)
 const cases = [
   ['swing left alone', ['swing', 1], null, 0],
   ['parry right alone', ['parry', -1], null, 0],
@@ -99,6 +101,6 @@ for (const [label, ex, ez, dir] of [['player ahead of it', 0, -1, [0, 1]], ['pla
   console.log(('enemy swing, ' + label).padEnd(34), JSON.stringify(ctx.ambush(ex, ez, dir)));
 // The brute, with the player on each square round it (it faces +z, toward the player's row when ahead)
 for (const [dx, dz, where] of [[0, -1, 'ahead'], [-1, -1, 'its front-right'], [1, -1, 'its front-left'], [-1, 0, 'its right'], [1, 0, 'its left'], [-1, 1, 'its back-right'], [1, 1, 'its back-left'], [0, 1, 'straight behind']])
-  console.log(('brute, player ' + where).padEnd(34), JSON.stringify(ctx.ambush(-dx, dz, [0, 1], ENEMIES_N - 1)));
-let row = ''; for (let at = 0; at <= 1.2; at += 0.05) row += (r => r.parried ? 'P' : r.hit ? 'h' : '-')(ctx.ambush(0, -1, [0, 1], ENEMIES_N - 1, at, 1));
+  console.log(('brute, player ' + where).padEnd(34), JSON.stringify(ctx.ambush(-dx, dz, [0, 1], BRUTE_I)));
+let row = ''; for (let at = 0; at <= 1.2; at += 0.05) row += (r => r.parried ? 'P' : r.hit ? 'h' : '-')(ctx.ambush(0, -1, [0, 1], BRUTE_I, at, 1));
 console.log('brute ahead, quarter parry left pressed 0..1.2 s'.padEnd(50), row);

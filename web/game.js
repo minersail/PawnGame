@@ -7,6 +7,7 @@ import { createSandboxPanel } from './sandbox.js';
 import { graphOwner } from './ink/src/webgl/render-graph.mjs';   // the renderer's per-pixel ownership hook (for the halo)
 import { createSplatInstances } from './ink/src/webgl/instances.mjs';
 import * as ART from './level-art.js';   // level art from the art thread: frames, table, props, enemies, goal
+import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
 
 const K = KIT;
@@ -159,7 +160,7 @@ LEVELS.push(
 // The Sandbox: an open 14×14 board with no goal and no kill count, for tuning with the sandbox panel. Enemies come
 // from its spawn buttons (pool: the most of each type it can field at once); dying respawns the player in place.
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 7, archer: 3, brute: 2 } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 7, archer: 3, brute: 2, spear: 3, checker: 6, armored: 3 } }));
 const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
   L.walls ??= []; L.boxes ??= []; L.spikes ??= []; L.pits ??= [];
@@ -178,7 +179,8 @@ let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const POOL = ['pawn', 'archer', 'brute'].flatMap(type =>
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored'];
+const POOL = TYPES.flatMap(type =>
   Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type).length))).fill(type));
 const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
@@ -223,6 +225,25 @@ const HAMMER_R = 0.13;                           // the head's half-size, for co
 const ARCHER_RANGE = 4;            // PLACEHOLDER: squares
 let ARCHER_DRAW = 0.6;            // PLACEHOLDER: the bow draw, its tell
 let ARCHER_REST = 1.4;           // PLACEHOLDER: seconds between shots
+// The new mobs (design/new-mobs-spear-checker-armored.md). PLACEHOLDER values are the design thread's guesses; the
+// Sandbox has a lever for each (see applyTune).
+let SPEAR_WINDUP = 0.5;      // PLACEHOLDER: the spear lowering, its tell
+let SPEAR_SQ = 0.12;         // PLACEHOLDER: seconds per square of the charge
+const SPEAR_RANGE = 3;       // squares of its lane it sees, and charges to the end of
+const SPEAR_RECOVER = 0.35;  // the spear coming back up after a charge
+let SPEAR_STUN = 0.5;        // the player's stun after a spear hit (Jordan)
+const SPEAR_DAMAGE = 1;      // PLACEHOLDER
+const SPEAR_HAND = [0.32, 0.55, 0.05];   // the spear's grip in the right hand (the pawn faces -z)
+const SPEAR_TS = []; for (let t = 0.8; t <= MOB.SPEAR.len - MOB.SPEAR.grip + 1e-6; t += 0.1) SPEAR_TS.push(t);   // contact runs along the front of the shaft
+let CHECKER_STEP = 0.8;      // PLACEHOLDER: seconds between diagonal steps
+const CHECKER_HOP = 0.45;    // a step's hop
+let CHECKER_TELL = 0.3;      // PLACEHOLDER: before the jump
+let CHECKER_JUMP = 0.45;     // PLACEHOLDER: the jump over the player
+let CHECKER_STUN = 0.25;     // the player's stun after a checker hit (Jordan)
+const CHECKER_DAMAGE = 1;    // PLACEHOLDER
+const CHECKER_HIT_H = 0.75;  // PLACEHOLDER: the checker's contact cylinder is this tall, so a sword's sweep (at hand height) reaches the low piece
+let ARMOR_ARC = 60;          // PLACEHOLDER: degrees either side of the armored pawn's facing that its shield covers
+let BRUTE_STUN = 0.5;        // the player's stun after a hammer hit (Jordan)
 let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
 const ARROW_Y = 0.62;                            // flight height: the bow's grip
 const ARROWS = 6;                                // arrows in flight at once, at most
@@ -341,16 +362,18 @@ const EREST = i => [30 + 3 * i, 0, 40];
 const threatOffsets = type => type === 'brute'
   ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
   : type === 'archer' ? Array.from({ length: ARCHER_RANGE }, (_, k) => [0, -1 - k])   // its lane
+  : type === 'spear' ? Array.from({ length: SPEAR_RANGE }, (_, k) => [0, -1 - k])    // its lane, as far as it charges
+  : type === 'checker' ? [[-1, -1], [1, -1]]                                          // its two front diagonals
   : [[-1, -1], [0, -1], [1, -1]];
 // ...as board squares, for an enemy on e.sq facing e.dir
 // (walls and standing boxes block line of sight: an archer's lane stops at the first, and no solid square is threatened)
 const threatSquares = e => {
   const s = threatOffsets(e.type).map(([lx, lz]) => [e.sq[0] - lz * e.dir[0] - lx * e.dir[1], e.sq[1] - lz * e.dir[1] + lx * e.dir[0]]);
-  if (e.type !== 'archer') return s.filter(q => !solid(...q));
-  const k = s.findIndex(q => solid(...q));
+  if (e.type !== 'archer' && e.type !== 'spear') return s.filter(q => !solid(...q));
+  const k = s.findIndex(q => solid(...q) || (e.type === 'spear' && !inBoard(...q)));   // a lane stops at a wall or box (a charge also at a pit)
   return k < 0 ? s : s.slice(0, k);
 };
-const STUN_BAKE = i => [30 + 3 * i, 0, 60];
+const STUN_BAKE = i => [30 + 3 * i, 0, 60], PSTUN_BAKE = [-30, 0, 60];
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
 const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
 const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
@@ -367,7 +390,8 @@ function sculptPawn(S, ramp, tag, fine, [x, y, z] = [0, 0, 0], k = 1) {
   S.ball([x, y + 2.55 * PK * k, z], 0.55 * PK * k, ramp, { res: r[1] * k, tag });
 }
 
-const HANDOF = e => e?.boss ? scale(HAND, BRUTE_K) : HAND;
+const HANDOF = e => e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
+const hasWeapon = type => type !== 'checker';   // a checker has no weapon part
 
 // A sword with its grip at [hx, hy, hz], blade straight up
 function sculptSword(S, [hx, hy, hz], c, tag, res) {
@@ -465,9 +489,14 @@ function bakeWorld() {
   // Enemy pool: identical dark pawns, all baked at the origin and placed by the rig
   for (let i = 0; i < ENEMIES; i++) {
     const boss = POOL[i] === 'brute';
-    if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i)); else sculptPawn(S, ebony, `e${i}`, false, EREST(i));
+    if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i));
+    else if (POOL[i] === 'checker') MOB.sculptChecker(S, EREST(i), `e${i}`, ebony);
+    else sculptPawn(S, ebony, `e${i}`, false, EREST(i));
     S.bake();
-    if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`);
+    if (POOL[i] === 'armored') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'tower', `e${i}`, ebony); S.bake(); }   // the tower shield moves with the body
+    if (POOL[i] === 'checker') continue;
+    if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: ebony });   // upright; the rig lowers it about the grip
+    else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`);
     else if (POOL[i] === 'archer') ART.sculptBow(S, add(EREST(i), BOW_GRIP), `e${i}sword`);   // limbs; the string is e{i}swordStrTop / StrBot
     else sculptSword(S, add(EREST(i), HAND), { blade: { r: [13, 14, 15] }, guard: { r: [12, 13, 14] }, grip: { r: [12, 12, 13] }, pommel: { r: [13, 14, 15] } }, `e${i}sword`, 0.022);
     S.bake();
@@ -476,10 +505,13 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? 0.5 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
+  // The player's stun orbs (a spear, checker or hammer hit), like an enemy's
+  for (let k = 0; k < 3; k++) { const a = k * 2 * Math.PI / 3; S.ball(add(PSTUN_BAKE, [0.24 * Math.cos(a), STUN_Y, 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: 'pstun' }); }
+  S.bake();
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
   for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
   // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
@@ -738,10 +770,17 @@ function occupied() {
     for (let k = 1; k <= DASH_SQUARES; k++) o.add(sqKey(state.sq[0] + k * state.act.dir[0], state.sq[1] + k * state.act.dir[1]));
   for (const e of enemies) {
     if (e.mode === 'off' || e.mode === 'dying') continue;
-    o.add(sqKey(...e.sq));
-    if (e.mode === 'hop') o.add(sqKey(e.sq[0] + e.dir[0], e.sq[1] + e.dir[1]));
+    for (const k of enemyClaims(e)) o.add(k);
   }
   return o;
+}
+// The squares an enemy stands on or is moving into
+function enemyClaims(e) {
+  const out = [sqKey(...e.sq)], mv = e.mv ?? e.dir;
+  if (e.mode === 'hop') out.push(sqKey(e.sq[0] + mv[0], e.sq[1] + mv[1]));
+  if (e.mode === 'charge') for (let k = 1; k <= e.chargeN; k++) out.push(sqKey(e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]));
+  if (e.mode === 'jump') out.push(sqKey(e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]));
+  return out;
 }
 
 // Squares enemies stand on or are hopping into
@@ -749,8 +788,7 @@ function enemySquares(except) {
   const o = new Set();
   for (const e of enemies) {
     if (e.mode === 'off' || e.mode === 'dying' || e === except) continue;
-    o.add(sqKey(...e.sq));
-    if (e.mode === 'hop') o.add(sqKey(e.sq[0] + e.dir[0], e.sq[1] + e.dir[1]));
+    for (const k of enemyClaims(e)) o.add(k);
   }
   return o;
 }
@@ -770,7 +808,7 @@ function gainStamina(now) {
 // Start (or restart) the level: the player back on its start square, and each enemy dropping in where the level says
 // (or waiting for its kill count). While the level select or an intro card is up (state.hold), the enemies stay away.
 function respawn(now) {
-  Object.assign(state, { dead: null, act: null, hp: PLAYER_HP, hurtAt: now, stamina: STAMINA, staminaAt: null, restore: true });
+  Object.assign(state, { dead: null, act: null, hp: PLAYER_HP, hurtAt: now, stamina: STAMINA, staminaAt: null, restore: true, pStunUntil: 0, staggerUntil: 0, knock: null, carry: null });
   clearQueue(); banner.hidden = true; showHp(); showStamina();
 }
 function startLevel(now) {
@@ -782,7 +820,7 @@ function startLevel(now) {
   if (state.phase === 'play' && state.freshLevel) {
     Object.assign(state, { freshLevel: false, introUntil: now + INTRO_ZOOM, levelAt: now + INTRO_ZOOM, zoomOut: true, introSnap: true });
   }
-  clearQueue(); state.staggerUntil = 0; arrows.length = 0;
+  clearQueue(); state.staggerUntil = 0; state.pStunUntil = 0; state.knock = null; state.carry = null; arrows.length = 0;
   for (const e of enemies) {
     if (e.mode !== 'off' || e.cut) { e.dirty = true; if (e.cut) e.restore = true; }
     Object.assign(e, { mode: 'off', stunUntil: 0, rested: 0, stuckSince: null, def: null });
@@ -808,7 +846,7 @@ function spawnEnemy(type, still, now) {
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  e.def = { type, sq, dir, still: type === 'pawn' ? still : true };
+  e.def = { type, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' ? true : still };
   Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
   return true;
 }
@@ -856,6 +894,31 @@ function enemySwingSide(e) {
 
 let ESPEED = 1;   // the sandbox's enemy speed: > 1 moves faster
 const ewait = (a, b) => rand(a, b) / ESPEED;
+const hopLength = e => e.type === 'checker' ? CHECKER_HOP / ESPEED : ENEMY_HOP;
+// A checker steps one square diagonally forward, onto the front diagonal nearer the player (or the other, if that one is
+// taken); with neither open it turns round (PLACEHOLDER: crowning into a king that moves both ways is for later)
+function checkerStep(e, now) {
+  const side = [-e.dir[1], e.dir[0]], busy = occupied();
+  const diags = [1, -1].map(k => [e.dir[0] + k * side[0], e.dir[1] + k * side[1]])
+    .map(d => ({ d, sq: [e.sq[0] + d[0], e.sq[1] + d[1]] }))
+    .sort((a, b) => Math.hypot(a.sq[0] - state.sq[0], a.sq[1] - state.sq[1]) - Math.hypot(b.sq[0] - state.sq[0], b.sq[1] - state.sq[1]));
+  const go = diags.find(c => walkable(...c.sq) && !busy.has(sqKey(...c.sq)));
+  if (go) Object.assign(e, { mode: 'hop', t0: now, mv: go.d });
+  else if (diags.every(c => !inBoard(...c.sq) || solid(...c.sq))) Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]] });
+  else { e.t0 = now; e.wait = CHECKER_STEP / ESPEED / 2; }   // blocked by a piece for now: try again soon
+}
+// The front diagonal the player is on (a checker's jump goes along it)
+function checkerTarget(e) {
+  const side = [-e.dir[1], e.dir[0]], mine = playerSquares();
+  for (const k of [1, -1]) { const d = [e.dir[0] + k * side[0], e.dir[1] + k * side[1]]; if (mine.includes(sqKey(e.sq[0] + d[0], e.sq[1] + d[1]))) return d; }
+  return [e.dir[0] + side[0], e.dir[1] + side[1]];
+}
+// A checker whose jump has nowhere to land bursts there like a kill; it isn't one of the player's kills (PLACEHOLDER)
+function selfDestruct(e, land, now) {
+  const [x, z] = toRender(land), ep = enemyPose(e, now);
+  knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [x, 0, z], hit: [x, 0.1, z], dir: [e.mv[0], 0, e.mv[1]], r: 99, now, burst: BOX_BURST });
+  e.cut = arrowCut([x, 0, z], ep.phi, [e.mv[0], 0, e.mv[1]], now); e.mode = 'dying'; e.t0 = now; e.dirty = true; e.sq = land;
+}
 const swingLength = e => e.boss ? BRUTE_SWING : ENEMY_SWING;
 function stepEnemies(now) {
   for (const e of enemies) {
@@ -865,9 +928,37 @@ function stepEnemies(now) {
       Object.assign(e, { mode: 'idle', t0: now, wait: ewait(0.6, 2), rested: now + ARCHER_REST });
     }
     if (e.mode === 'drop' && now - e.t0 >= 0.75) { e.mode = 'idle'; e.t0 = now; }
-    if (e.mode === 'hop' && now - e.t0 >= ENEMY_HOP) {
-      e.sq = [e.sq[0] + e.dir[0], e.sq[1] + e.dir[1]];
-      e.mode = 'idle'; e.t0 = now; e.wait = ewait(0.4, 2.8);
+    if (e.mode === 'hop' && now - e.t0 >= hopLength(e)) {
+      const mv = e.mv ?? e.dir;
+      e.sq = [e.sq[0] + mv[0], e.sq[1] + mv[1]];
+      e.mode = 'idle'; e.t0 = now; e.wait = e.type === 'checker' ? CHECKER_STEP / ESPEED : ewait(0.4, 2.8);
+    }
+    // the spear pawn: the tell (the spear lowers), then the charge down its lane, then the spear comes back up
+    if (e.mode === 'aim' && now - e.t0 >= SPEAR_WINDUP) {
+      let n = 0;
+      const busy = enemySquares(e);
+      for (let k = 1; k <= SPEAR_RANGE; k++) {
+        const x = e.sq[0] + k * e.dir[0], z = e.sq[1] + k * e.dir[1];
+        if (!walkable(x, z) || busy.has(sqKey(x, z))) break;   // stops short of a wall, box, pit, edge or another enemy
+        n = k;
+      }
+      if (n) Object.assign(e, { mode: 'charge', t0: now, chargeN: n, struck: false, blocked: false });
+      else Object.assign(e, { mode: 'recover', t0: now });
+    }
+    if (e.mode === 'charge' && now - e.t0 >= e.chargeN * SPEAR_SQ) {
+      let n = e.chargeN;   // never stop on the player (one it couldn't knock aside, or a dash through it): stop short
+      while (n > 0 && e.sq[0] + n * e.dir[0] === state.sq[0] && e.sq[1] + n * e.dir[1] === state.sq[1]) n--;
+      e.sq = [e.sq[0] + n * e.dir[0], e.sq[1] + n * e.dir[1]];
+      Object.assign(e, { mode: 'recover', t0: now });
+    }
+    if (e.mode === 'recover' && now - e.t0 >= SPEAR_RECOVER) Object.assign(e, { mode: 'idle', t0: now, wait: ewait(0.4, 2.8), rested: now + ENEMY_SWING_REST });
+    // the checker: a short tell, then the jump over the player to the square beyond; a bad landing destroys it
+    if (e.mode === 'tell' && now - e.t0 >= CHECKER_TELL) Object.assign(e, { mode: 'jump', t0: now, struck: false, blocked: false });
+    if (e.mode === 'jump' && now - e.t0 >= CHECKER_JUMP) {
+      const land = [e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]];
+      const others = enemySquares(e), you = sqKey(...state.sq);
+      if (walkable(...land) && !others.has(sqKey(...land)) && sqKey(...land) !== you) Object.assign(e, { mode: 'idle', sq: land, t0: now, wait: CHECKER_STEP / ESPEED, rested: now + 0.4 });
+      else selfDestruct(e, land, now);
     }
     if (e.mode === 'turn' && now - e.t0 >= ENEMY_TURN) { e.mode = 'idle'; e.t0 = now; e.wait = ewait(0.4, 1.6); }
     if (e.mode === 'swing' && now - e.t0 >= swingLength(e)) { e.mode = 'idle'; e.t0 = now; e.wait = ewait(0.4, 2.8); e.rested = now + ENEMY_SWING_REST; }
@@ -876,10 +967,13 @@ function stepEnemies(now) {
     if (e.mode === 'idle' && (introActive(now) || SANDBOX_ON && tune.freeze)) { e.t0 = now; continue; }   // the opening zoom-out, or the sandbox's Freeze AI: everyone waits   // the opening zoom-out: everyone waits
     if ((e.mode === 'idle') && !state.dead && state.phase !== 'won' && now >= (e.rested ?? 0) && playerInFront(e)) {
       if (e.type === 'archer') Object.assign(e, { mode: 'draw', t0: now });
+      else if (e.type === 'spear') Object.assign(e, { mode: 'aim', t0: now });
+      else if (e.type === 'checker') Object.assign(e, { mode: 'tell', t0: now, mv: checkerTarget(e) });
       else Object.assign(e, { mode: 'swing', t0: now, side: enemySwingSide(e), struck: false, blocked: false });
       continue;
     }
     if (e.mode === 'idle' && e.def?.still) e.t0 = now;   // still ones hold their square
+    else if (e.mode === 'idle' && e.type === 'checker' && now - e.t0 >= e.wait) checkerStep(e, now);
     else if (e.mode === 'idle' && now - e.t0 >= e.wait) {
       const nx = e.sq[0] + e.dir[0], nz = e.sq[1] + e.dir[1], next = sqKey(nx, nz);
       const byEnemy = enemySquares(e).has(next);
@@ -887,7 +981,7 @@ function stepEnemies(now) {
       // at the edge, or stuck behind another piece too long: turn round and walk back
       if (!walkable(nx, nz) || (byEnemy && now - e.stuckSince >= STUCK_TURN)) {
         Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]], stuckSince: null });
-      } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; }
+      } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; e.mv = e.dir.slice(); }
       else { e.t0 = now; e.wait = ewait(0.3, 1.2); }
     }
     if (e.mode === 'dying' && now - e.t0 >= 1.6) { e.mode = 'off'; e.dirty = true; e.restore = true; }
@@ -911,7 +1005,7 @@ function arrowBlade(a, now) {
   return { x, y: ARROW_Y, z, A: I3, grip: [0, 0, 0], swordA: K.M.rot([a.dir[1], 0, -a.dir[0]], Math.PI / 2), now };
 }
 const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), -ART.ARROW.tip);
-const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw'];
+const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump'];
 // Fly each arrow from prevNow to now in sub-steps: off the board it is gone; an archer's arrow meets the player's
 // shield (a parry sends it back the way the player faces after the parry, twice as fast) or the player (1 damage);
 // a parried arrow cuts down the first enemy it meets.
@@ -952,6 +1046,7 @@ function stepArrows(prevNow, now, stage, rig) {
         if (e) {
           arrows.splice(arrows.indexOf(a), 1);
           const ep = enemyPose(e, tm), dir = [a.dir[0], 0, a.dir[1]];
+          if (e.type === 'armored' && onArmor(ep, tip)) { flash('Clang'); break; }   // the shield stops a parried arrow too
           if (!wound(e, a)) break;   // the brute takes it and stands
           knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: tip, dir, r: CHUNK.r, now: tm });
           killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, 0, ep.z], ep.phi, dir, tm));
@@ -1152,7 +1247,9 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   hp: PLAYER_HP, god: false, stamina: STAMINA, refill: STAMINA_REFILL, killRefill: KILL_REFILL, dashSquares: DASH_SQUARES,
   arc: 1, invuln: INVULN, enemySpeed: 1, windup: 1, arrowSpeed: ARROW_SPEED, stun: STUN, freeze: false,
   hitstop: 0, shake: 0, zoom: 1, spring: 1, hitShapes: false, danger: DANGER_MARKS, perf: false,
-  hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false };
+  hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false,
+  spearWindup: SPEAR_WINDUP, spearSq: SPEAR_SQ, spearStun: SPEAR_STUN, checkerStep: CHECKER_STEP, checkerTell: CHECKER_TELL,
+  checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN };
 const tune = { ...TUNE_DEFAULTS };
 let SANDBOX_ON = false;
 const sandboxClock = { paused: false, step() {} };
@@ -1177,6 +1274,8 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun;
+  SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
+  CHECKER_TELL = t.checkerTell * t.windup; CHECKER_JUMP = t.checkerJump; CHECKER_STUN = t.checkerStun; ARMOR_ARC = t.armorArc; BRUTE_STUN = t.bruteStun;
   CAM_SPRING = BASE.CAM_SPRING * t.spring; DANGER_MARKS = t.danger;
   state.hp = Math.min(state.hp, PLAYER_HP); state.stamina = Math.min(state.stamina, STAMINA);
 }
@@ -1258,10 +1357,13 @@ function pose(now) {
   } else if (a?.kind === 'swing' || a?.kind === 'parry') {
     u = actU(a, now); side = a.side;
     c = sideChannels(a, now);
+    if (a.clangAt !== undefined && now >= a.clangAt) c.sweep -= a.side * 0.5 * Math.exp(-(now - a.clangAt) * 9);   // knocked back off the shield
     ({ slashing, parrying } = c);
     phi += c.turn;
     A = K.M.mul(scaleY(c.sy), rotY(phi));
   }
+  const kn = state.knock;
+  if (kn && now < kn.t0 + kn.dur) { const k = 1 - ease(Math.max(0, (now - kn.t0) / kn.dur)); x += kn.dx * k; z += kn.dz * k; }
   const cr = state.carry;
   if (cr && now < cr.t0 + cr.dur && (a?.kind === 'swing' || a?.kind === 'parry')) {
     const k = 1 - ease(Math.max(0, (now - cr.t0) / cr.dur));
@@ -1311,9 +1413,25 @@ function enemyPose(e, now) {
     if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); }
     else { const h = hopPose(0.7 + 0.3 * Math.min(1, (u - 0.4) / 0.35)); A = K.M.mul(scaleY(h.sy), A); }
   } else if (e.mode === 'hop') {
-    const h = hopPose(Math.min(1, u / ENEMY_HOP));
-    x += e.dir[0] * SQ * h.along; z += e.dir[1] * SQ * h.along; y = h.y;
+    const h = hopPose(Math.min(1, u / hopLength(e))), mv = e.mv ?? e.dir;
+    x += mv[0] * SQ * h.along; z += mv[1] * SQ * h.along; y = h.y;
     A = K.M.mul(hopMatrix(h, e.dir), A);
+  } else if (e.mode === 'aim') {    // the spear's tell: it lowers the spear and sinks into a crouch
+    const w = ease(Math.min(1, u / SPEAR_WINDUP));
+    lean = Math.PI / 2 * w; A = K.M.mul(scaleY(1 - 0.08 * w), K.M.mul(rotY(0.02 * Math.sin(u * 40) * w), A));
+  } else if (e.mode === 'charge') {   // the rush down its lane, leaning in; a parry stops it where it stands
+    const k = Math.min(e.chargeN, u / SPEAR_SQ);
+    x += e.dir[0] * SQ * k; z += e.dir[1] * SQ * k; lean = Math.PI / 2;
+    A = K.M.mul(K.M.rot([e.dir[1], 0, -e.dir[0]], -0.18), A);
+  } else if (e.mode === 'recover') {
+    lean = Math.PI / 2 * (1 - ease(Math.min(1, u / SPEAR_RECOVER)));
+  } else if (e.mode === 'tell') {   // the checker's tell: it rises a little and shivers
+    const w = Math.min(1, u / CHECKER_TELL);
+    y = 0.08 * w; A = K.M.mul(rotY(0.06 * Math.sin(u * 50) * w), A);
+  } else if (e.mode === 'jump') {   // two squares along the diagonal, in an arc over the player
+    const k = Math.min(1, u / CHECKER_JUMP);
+    x += e.mv[0] * SQ * 2 * k; z += e.mv[1] * SQ * 2 * k; y = 1.1 * 4 * k * (1 - k);
+    A = K.M.mul(K.M.rot([e.mv[1], 0, -e.mv[0]], -2 * Math.PI * ease(k)), A);   // a flip on the way over
   } else if (e.mode === 'draw') {   // the tell: it sinks a little into its stance and trembles as the string comes back
     const w = ease(Math.min(1, u / ARCHER_DRAW));
     A = K.M.mul(scaleY(1 - 0.06 * w), K.M.mul(rotY(0.03 * Math.sin(u * 40) * w), A));
@@ -1334,8 +1452,13 @@ function enemyPose(e, now) {
   const hand = HANDOF(e);
   const grip = mv(rotY(sweep), [hand[0], hand[1], hand[2] - reach]);
   const swordA = K.M.mul(rotY(sweep), K.M.rot([1, 0, 0], -lean));
-  return { x, y, z, A, grip, swordA, slashing, phi: phi0, now, sdf: e.boss ? ART.bruteSDF : pawnSDF,
-    weapon: e.boss ? HAMMER_TS : BLADE_TS, weaponR: e.boss ? HAMMER_R : BLADE_R };
+  return { x, y, z, A, grip, swordA, slashing, phi: phi0, now, sdf: e.boss ? ART.bruteSDF : e.type === 'checker' ? checkerSDF : pawnSDF,
+    weapon: e.boss ? HAMMER_TS : e.type === 'spear' ? SPEAR_TS : BLADE_TS, weaponR: e.boss ? HAMMER_R : BLADE_R };
+}
+// The checker's contact shape: an upright cylinder as wide as the piece and CHECKER_HIT_H tall (taller than it looks, so
+// a sword's sweep at hand height reaches it)
+function checkerSDF([x, y, z]) {
+  return Math.max(Math.hypot(x, z) - MOB.CHECKER.r, Math.abs(y - CHECKER_HIT_H / 2) - CHECKER_HIT_H / 2);
 }
 
 // ---------- contact ----------
@@ -1381,6 +1504,7 @@ function checkHits(prev, cur, stage, rig) {
       const tm = !prev ? cur.now : prev.now + (cur.now - prev.now) * s / STEPS;
       const p = s === STEPS || !prev ? cur : pose(tm), ep = enemyPose(e, tm);
       const t = BLADE_TS.find(t => touchesPawn(ep, bladePoint(p, t)));
+      if (t !== undefined && state.act !== e.hitBy && e.type === 'armored' && onArmor(ep, bladePoint(p, t))) { e.hitBy = state.act; clang(tm); break; }   // front: the shield takes it (no stun, PLACEHOLDER)
       if (t !== undefined && state.act !== e.hitBy) { if (wound(e, state.act)) killEnemy(e, ep, p, t, stage, rig, tm); else break; }
     }
   }
@@ -1390,6 +1514,7 @@ function checkHits(prev, cur, stage, rig) {
 function checkEnemyHits(prevNow, now, stage, rig) {
   if (state.dead || state.phase === 'won') return;
   for (const e of enemies) {
+    if ((e.mode === 'charge' || e.mode === 'jump') && !e.struck && !e.blocked) { rushHits(e, prevNow, now, stage); continue; }
     if (e.mode !== 'swing' || e.struck || e.blocked) continue;
     const STEPS = stepsFor(now - prevNow);
     for (let s = 1; s <= STEPS; s++) {
@@ -1409,10 +1534,83 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       state.hurtAt = tm; state.hp -= godMode() ? 0 : e.boss ? BRUTE_DAMAGE : 1; juice('hurt');
       showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) killPlayer(e, ep, p, hit[0], stage, tm);
-      else flash('Hit');
+      else { flash('Hit'); if (e.boss) stunPlayer(tm, BRUTE_STUN); }
       break;
     }
   }
+}
+
+// A spear pawn's charge (its spear) or a checker's jump (its body) against the player's shield, then the player. A parry
+// stops the spear where it is, or bounces the checker back to its square, and stuns it. A hit does damage and stuns the
+// player; the spear also knocks the player a square aside.
+function rushHits(e, prevNow, now, stage) {
+  const STEPS = stepsFor(now - prevNow);
+  for (let s = 1; s <= STEPS; s++) {
+    const tm = prevNow + (now - prevNow) * s / STEPS, ep = enemyPose(e, tm), p = pose(tm);
+    const spear = e.type === 'spear';
+    // the spear's shaft and, so a charge never runs through the player beside the spear, its body; the checker's body
+    const pts = spear ? [...ep.weapon.map(t => [t, bladePoint(ep, t)]), [0, [ep.x, 0.6, ep.z]]] : [[0, [ep.x, ep.y + 0.12, ep.z]]];
+    const r = spear ? 0.3 : 0.3;
+    if (p.parrying && pts.some(([, b]) => touchesShield(p, b, r))) {
+      e.blocked = true; e.blockedAt = tm; flash('Parried'); juice('parry');
+      if (spear) {   // it stops on the last square it fully reached
+        const k = Math.min(e.chargeN, Math.floor((tm - e.t0) / SPEAR_SQ));
+        Object.assign(e, { sq: [e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]], mode: 'recover', t0: tm });
+      } else Object.assign(e, { mode: 'idle', t0: tm, wait: CHECKER_STEP / ESPEED });
+      e.stunUntil = tm + STUN;
+      return;
+    }
+    const hit = pts.find(([, b]) => touchesPawn(p, b, r));
+    if (!hit) continue;
+    e.struck = true;
+    if (tm - state.hurtAt < INVULN || dashing(tm)) return;
+    state.hurtAt = tm; state.hp -= godMode() ? 0 : spear ? SPEAR_DAMAGE : CHECKER_DAMAGE; juice('hurt');
+    showHp(); clearQueue();
+    const dir = spear ? [e.dir[0], 0, e.dir[1]] : [e.mv[0], 0, e.mv[1]];
+    if (state.hp <= 0) {
+      if (spear) killPlayer(e, ep, p, hit[0], stage, tm);
+      else {
+        knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: hit[1], dir, r: CHUNK.playerR, now: tm });
+        killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
+      }
+      return;
+    }
+    flash('Hit');
+    if (spear) knockAside(e.dir, tm);
+    stunPlayer(tm, spear ? SPEAR_STUN : CHECKER_STUN);
+    return;
+  }
+}
+// The player can't act for `dur` seconds (the queue is dropped); the stun orbs circle its head meanwhile
+function stunPlayer(now, dur) {
+  state.staggerUntil = Math.max(state.staggerUntil ?? 0, now + dur);
+  state.pStunUntil = Math.max(state.pStunUntil ?? 0, now + dur);
+  clearQueue();
+}
+// A spear hit knocks the player one square to the side of the charge: the free side, or either at random (PLACEHOLDER);
+// never into a wall, pit, edge or enemy. With neither free it stays put. The move ends, and the pawn slides over.
+function knockAside(dir, now) {
+  const busy = enemySquares();
+  const sides = [[-dir[1], dir[0]], [dir[1], -dir[0]]].map(d => [state.sq[0] + d[0], state.sq[1] + d[1]])
+    .filter(q => walkable(...q) && !busy.has(sqKey(...q)));
+  if (!sides.length) return;
+  const q = sides[Math.floor(Math.random() * sides.length)];
+  const a = state.act;
+  if (a && (a.kind === 'swing' || a.kind === 'parry')) state.phi += turnOf(a);
+  state.act = null; state.carry = null;
+  state.knock = { dx: (state.sq[0] - q[0]) * SQ, dz: (state.sq[1] - q[1]) * SQ, t0: now, dur: 0.18 };
+  state.sq = q;
+}
+// The armored pawn's tower shield: a hit point within ARMOR_ARC degrees of its facing is on the shield
+function onArmor(ep, q) {
+  const v = [q[0] - ep.x, q[2] - ep.z], l = Math.hypot(...v) || 1, f = facingVec(ep.phi);
+  return (v[0] * f[0] + v[1] * f[1]) / l > Math.cos(ARMOR_ARC * DEG);
+}
+// A blade (or a parried arrow) meeting the shield: no harm done, a clang, and the swing knocked back a little
+function clang(now) {
+  flash('Clang'); juice('parry');
+  const a = state.act;
+  if (a && a.kind === 'swing') a.clangAt = now;
 }
 
 // A broken box bursts like an arrow kill, all of it at once; it isn't a kill. A restart puts it back (restoreChunks).
@@ -1903,22 +2101,24 @@ function start() {
         rig.child('sword', 'pawn', p.swordA, HAND, p.grip);
         rig.child('shield', 'pawn', p.shieldA, SHIELD_BAKE, p.shieldAt);
       }
+      if (!state.dead && p.now < (state.pStunUntil ?? 0)) rig.set('pstun', rotY(p.now * 5), PSTUN_BAKE, [p.x, 0.04 * Math.sin(p.now * 9), p.z]);
+      else rig.set('pstun', ...HIDDEN);
       const sh = 1 - 0.45 * Math.min(1, p.y / 0.8);
       rig.set('shadow', [sh, 0, 0, 0, 1, 0, 0, 0, sh], [0, 0, 0], [p.x, 0, p.z]);
       for (const e of enemies) {
         const body = `e${e.i}`, cut = `e${e.i}cut`, shadow = `e${e.i}sh`, sword = `e${e.i}sword`, marks = `e${e.i}dz`, orbs = `e${e.i}stun`;
         const stunned = p.now < (e.stunUntil ?? 0) && e.mode !== 'off' && e.mode !== 'dying';
         // Danger marks follow the enemy across the board, once it has landed and until it dies
-        if (DANGER_MARKS && !stunned && (e.mode === 'idle' || e.mode === 'hop' || e.mode === 'swing' || e.mode === 'draw')) {
+        if (DANGER_MARKS && !stunned && ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode)) {
           let [mx, mz] = toRender(e.sq);
-          if (e.mode === 'hop') { const k = hopPose(Math.min(1, (p.now - e.t0) / ENEMY_HOP)).along * SQ; mx += e.dir[0] * k; mz += e.dir[1] * k; }
+          if (e.mode === 'hop') { const k = hopPose(Math.min(1, (p.now - e.t0) / hopLength(e))).along * SQ, mv = e.mv ?? e.dir; mx += mv[0] * k; mz += mv[1] * k; }
           rig.set(marks, rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]);
         } else rig.set(marks, ...HIDDEN);
         if (stunned) {
           const [ox, oz] = toRender(e.sq), bob = 0.04 * Math.sin(p.now * 9);
           rig.set(orbs, rotY(p.now * 5), STUN_BAKE(e.i), [ox, bob, oz]);
         } else rig.set(orbs, ...HIDDEN);
-        const archer = e.type === 'archer', swordAt = add(EREST(e.i), archer ? BOW_GRIP : HANDOF(e));
+        const archer = e.type === 'archer', armed = hasWeapon(e.type), swordAt = add(EREST(e.i), archer ? BOW_GRIP : HANDOF(e));
         // the bow's string: each half turns about its limb tip so the nock comes back by up to BOW.draw
         const pull = archer && e.mode === 'draw' ? ease(Math.min(1, (p.now - e.t0) / ARCHER_DRAW)) : 0;
         const strings = () => { if (archer) for (const [half, tip] of [['StrTop', ART.BOW.tipTop], ['StrBot', ART.BOW.tipBot]]) {
@@ -1932,14 +2132,14 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, sword, marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
           const d = dyingPoses(e.cut, p.now - e.t0, EREST(e.i), false);
           rig.set(body, d.baseA, d.rest, d.basePos);
           rig.set(cut, d.topA, d.hinge, d.topP);
-          rig.child(sword, body, I3, swordAt, swordAt); strings();
+          if (armed) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }
           rig.set(shadow, uniform(Math.max(0.001, 0.9 * d.shrink)), d.rest, d.basePos);
           continue;
         }
@@ -1947,7 +2147,7 @@ function start() {
         facingLight.face(e, ep.A);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
         if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
-        else rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
+        else if (armed) rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);
         const s = 1 - 0.6 * Math.min(1, ep.y / 2);
         rig.set(shadow, [s, 0, 0, 0, 1, 0, 0, 0, s], EREST(e.i), [ep.x, 0, ep.z]);

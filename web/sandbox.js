@@ -39,6 +39,16 @@ export const LEVERS = [
     { key: 'arrowSpeed', label: 'Arrow speed', min: 1, max: 6, step: 0.25, fmt: v => v.toFixed(2) + ' sq/s' },
     { key: 'stun', label: 'Parry stun', min: 0, max: 3, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
     { key: 'freeze', label: 'Freeze AI', kind: 'toggle' }] },
+  { group: 'New mobs', note: 'Placeholders from the design thread', items: [
+    { key: 'spearWindup', label: 'Spear tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'spearSq', label: 'Spear charge, per square', min: 0.05, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'spearStun', label: 'Spear stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'checkerStep', label: 'Checker step every', min: 0.2, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'checkerTell', label: 'Checker tell', min: 0.05, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'checkerJump', label: 'Checker jump', min: 0.2, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'checkerStun', label: 'Checker stun on you', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
+    { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
   { group: 'Feel', note: 'New: both off by default', items: [
     { key: 'hitstop', label: 'Hit-stop', min: 0, max: 120, step: 5, fmt: v => v + ' ms' },
     { key: 'shake', label: 'Screen shake', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
@@ -50,7 +60,8 @@ export const LEVERS = [
     { key: 'danger', label: 'Show danger squares', kind: 'toggle' },
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
-const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute']];
+const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));
