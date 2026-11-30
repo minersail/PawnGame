@@ -161,9 +161,9 @@
     padding: 16px; background: rgba(11, 13, 20, 0.6); }
   .ledger[hidden] { display: none; }
   .ledger .menu-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  #menu-close { flex: none; width: 36px; height: 36px; margin: -6px -4px 0 0; border: 1px solid #a88660; border-radius: 6px;
+  #menu-close, .ledger .x { flex: none; width: 36px; height: 36px; margin: -6px -4px 0 0; border: 1px solid #a88660; border-radius: 6px;
     background: transparent; color: inherit; font: 400 16px/1 system-ui, sans-serif; cursor: pointer; }
-  #menu-close:hover, #menu-close:focus-visible { background: #56463a; color: #fff4dc; }
+  #menu-close:hover, #menu-close:focus-visible, .ledger .x:hover, .ledger .x:focus-visible { background: #56463a; color: #fff4dc; }
   .ledger .panel { width: min(420px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 18px 16px 14px;
     background: #3d2516; border: 3px solid #22140e; box-shadow: inset 0 0 0 2px #5e3b22, 0 6px 0 #22140e; }
   .ledger h1 { margin: 0 0 6px; font: 400 20px var(--font-display); letter-spacing: 0.15em; text-transform: uppercase;
@@ -181,6 +181,29 @@
   .ledger .row.done i::before { content: "\2714  "; color: #f2dc6b; opacity: 1; }
   .ledger .row:hover, .ledger .row:focus-visible { background: #4a2d1b; outline: none; }
   .ledger .row:focus-visible b { outline: 2px solid #f2dc6b; outline-offset: 1px; }
+  /* Pause menu and upgrade shop (placeholder look, in the level select's walnut, until the art thread's design) */
+  .ledger .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .ledger .act { height: 46px; border: 2px solid #22140e; background: #56463a; color: #fff4dc; cursor: pointer;
+    font: 400 14px var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; }
+  .ledger .act.main { background: #f2dc6b; color: #0b0d14; box-shadow: 0 3px 0 #c9a227; }
+  .ledger .act:hover, .ledger .act:focus-visible { outline: 2px solid #f2dc6b; outline-offset: 1px; }
+  .ledger .act[hidden], .ledger .tier[hidden] { display: none; }
+  .ledger .tier { display: flex; align-items: center; gap: 8px; margin-top: 12px; font: 400 10px var(--font-display);
+    letter-spacing: 0.2em; text-transform: uppercase; color: #a88660; }
+  .ledger .tier span { flex: 1; }
+  .ledger .tier button { height: 32px; padding: 0 10px; border: 1px solid #a88660; background: none; color: #d8b77a; cursor: pointer;
+    font: 400 11px var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; }
+  .ledger .tier button[aria-pressed="true"] { background: #d8b77a; color: #0b0d14; }
+  .ledger .purse { margin: 2px 0 8px; text-align: center; font: 400 14px var(--font-display); color: #f2dc6b; }
+  .ledger .up { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 9px 2px;
+    border-bottom: 1px solid #2c1a10; }
+  .ledger .up:last-child { border-bottom: 0; }
+  .ledger .up .nm { font: 400 12px var(--font-display); letter-spacing: 0.06em; color: #fff4dc; }
+  .ledger .up .pp { color: #f2dc6b; letter-spacing: 2px; font-size: 11px; }
+  .ledger .up .st { grid-column: 1; font: 400 12px var(--font-mono); color: #d8b77a; }
+  .ledger .up button { grid-column: 2; grid-row: 1 / span 2; min-width: 72px; height: 40px; border: 2px solid #22140e;
+    background: #f2dc6b; color: #0b0d14; font: 400 13px var(--font-display); cursor: pointer; }
+  .ledger .up button:disabled { background: #56463a; color: #a88660; cursor: default; }
   /* Loading screen between levels (art thread, 2026-11-29, Jordan picked "hopping pawn"): the level number and name,
      and a pixel pawn hopping along four board squares. CSS only (transform and opacity), so it keeps moving while the
      level bakes on the main thread. */
@@ -220,7 +243,7 @@
     <div>Ahead hops (hold to keep going) · a side swings and turns · behind spins round</div>
     <div>Hold <kbd>Shift</kbd> with a side or behind: block instead of slash (swings and parries cancel into each other)</div>
     <div><kbd>Space</kbd>: dash (alone, or held with ahead) · costs one stamina</div>
-    <div><kbd>Z</kbd>: zoom out · scroll: zoom · <kbd>R</kbd>: restart · <kbd>M</kbd>: levels</div>
+    <div><kbd>Z</kbd>: zoom out · scroll: zoom · <kbd>R</kbd>: restart · <kbd>Esc</kbd>: pause · <kbd>M</kbd>: levels</div>
 </div>
 </div>
 <div class="hud corner">
@@ -242,6 +265,7 @@
   <div class="row">
     <button type="button" id="next">Next level</button>
     <button type="button" id="restart">Replay <kbd>R</kbd></button>
+    <button type="button" id="b-shop">Shop</button>
     <button type="button" id="to-menu">Levels <kbd>M</kbd></button>
   </div>
 </div>
@@ -251,6 +275,21 @@
   <div id="level-list"></div>
 </div></div>
 
+<div id="pause" class="ledger" hidden><div class="panel" role="dialog" aria-labelledby="pause-title">
+  <div class="menu-head"><h1 id="pause-title">Paused</h1><button type="button" class="x" id="pause-close" aria-label="Resume" title="Resume (Esc)">✕</button></div>
+  <div class="tier" id="pause-tier"><span>Difficulty</span><button type="button" data-tier="normal">Normal</button><button type="button" data-tier="hard">Hard</button></div>
+  <div class="actions">
+    <button type="button" class="act main" id="p-resume">Resume</button>
+    <button type="button" class="act" id="p-restart">Restart level</button>
+    <button type="button" class="act" id="p-shop">Shop</button>
+    <button type="button" class="act" id="p-levels">Levels</button>
+  </div>
+</div></div>
+<div id="shop" class="ledger" hidden><div class="panel" role="dialog" aria-labelledby="shop-title">
+  <div class="menu-head"><h1 id="shop-title">Shop</h1><button type="button" class="x" id="shop-close" aria-label="Back" title="Back (Esc)">✕</button></div>
+  <div class="purse" id="shop-purse"></div>
+  <div id="shop-list"></div>
+</div></div>
 <div id="intro" class="lid" hidden><div class="card">
   <div class="eyebrow" id="intro-eyebrow"></div>
   <h1 id="intro-title"></h1>
@@ -287,7 +326,7 @@
   <button type="button" id="zoom" class="zoom" aria-label="Zoom out until your next move">Zoom out</button></div>
   <div class="touch-hint">Swipe where to go or face · long swipe ahead dashes<br>Sideways or back: left half blocks, right half slashes</div>
   <div class="half right"><span class="half-label">◂ Swing ▸</span>
-  <button type="button" id="levels" class="levels-btn">Levels</button></div>
+  <button type="button" id="levels" class="levels-btn" aria-label="Pause">❚❚ Pause</button></div>
 </div>
 
 <script src="ink/dist/ink-studio.bake.js"></script>

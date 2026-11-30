@@ -297,5 +297,36 @@ check('chips: pawn 1 + armored 2; left alone they go at the fade time', chips.pa
 check('chips: every other checker drops one', chips.checkers === 2);
 check('chips: a drop is paid in the fewest chips (7 = red + 2 white)', chips.seven === '5,1,1', chips.seven);
 check('chips: a win banks them; a restart loses the unbanked ones', chips.banked === 5 && chips.countAfterBank === 0 && chips.restartLoses);
+// ---- the steel pawn, the Hard tier and the upgrade shop (design/shop-pause-steel.md) ----
+const steel = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); clearEnemies(); state.sq = [6, 12];
+  spawnEnemy('steel', true, 0); const e = enemies.find(e => e.type === 'steel' && e.mode === 'drop'); e.mode = 'idle';
+  const out = { type: e.type, hp: e.hp, w1: wound(e, 'a', 1), f1: e.flinchAt === 1, w2: wound(e, 'b', 1), w3: wound(e, 'c', 1),
+    len: swingLength(e), pawnLen: swingLength({ type: 'pawn' }), pace: paceOf(e), chips: CHIP_DROP.steel,
+    sword: enemySwingPose(windupOf(e) + 0.01, 1, windupOf(e)).slashing, pawnSword: enemySwingPose(windupOf(e) + 0.01, 1).slashing };
+  out.hard = LEVELS[0].hard?.pawn; out.tier = TIER; return out; })()`);
+check('steel pawn: 3 HP (the first two cuts flinch it), 0.9× wind-up, 0.8× waits, drops 2; First Steps has a Hard tier of steel pawns',
+  steel.type === 'steel' && steel.hp === 3 && !steel.w1 && steel.f1 && !steel.w2 && steel.w3 && Math.abs(steel.len - steel.pawnLen + 0.1 * run('ENEMY_WINDUP')) < 1e-9
+  && steel.pace === 0.8 && steel.chips === 2 && steel.sword && !steel.pawnSword && steel.hard === 'steel' && steel.tier === 'normal', JSON.stringify(steel));
+const up = run(`(() => { use('First Steps'); SANDBOX_ON = false;
+  const snap = () => ({ hp: PLAYER_HP, st: STAMINA, refill: STAMINA_REFILL, arc: ARC, k: SWORD_K, swing: DURATION.swing, slashEnd: tOf('swing', 0.55),
+    parryWin: (PHASES.parry[1] - PHASES.parry[0]) * PARRY, parryOn: PHASES.parry[0] * PARRY, stun: STUN, magnet: CHIP_MAGNET, fade: CHIP_FADE, blink: CHIP_BLINK,
+    tip: (() => { const p = pose(0); const a = bladePoint(p, BLADE[1]), g = add([p.x, p.y, p.z], mv(p.A, p.grip)); return Math.hypot(a[0] - g[0], a[1] - g[1], a[2] - g[2]); })() });
+  applyTune(); const a = snap();
+  for (const T of UPGRADES) upg[T.key] = T.prices.length; applyTune(); const b = snap();
+  let inv = 0; for (let u = 0; u <= 1; u += 0.05) inv = Math.max(inv, Math.abs(uOf('swing', tOf('swing', u)) - u));
+  use('Sandbox'); SANDBOX_ON = true; applyTune(); const sb = snap();   // the Sandbox plays without them
+  for (const T of UPGRADES) upg[T.key] = 0; SANDBOX_ON = false; applyTune(); const c = snap();
+  return { a, b, sb, c, inv, tracks: UPGRADES.map(T => T.key + ':' + T.prices.length).join(' ') }; })()`);
+const near = (x, y) => Math.abs(x - y) < 1e-6, { a: u0, b: u1 } = up;
+check('upgrades: 10 tracks with 3, 2, 6, 5, 5, 2, 5, 5, 4, 4 tiers', up.tracks === 'hp:3 stamina:2 refill:6 length:5 arc:5 cooldown:2 parry:5 stun:5 magnet:4 linger:4', up.tracks);
+check('upgrades maxed: 6 HP, 5 stamina, 5 s refill, +25% blade, +30% arc, +0.5 s stun, +1 square magnet, +4 s linger',
+  u1.hp === 6 && u1.st === 5 && u1.refill === 5 && near(u1.tip / u0.tip, 1.25) && near(u1.arc / u0.arc, 1.3) && near(u1.stun - u0.stun, 0.5) && near(u1.magnet - u0.magnet, 1) && u1.fade === u0.fade + 4 && u1.blink === u1.fade - 2, JSON.stringify(up));
+check('upgrades: sword cooldown takes 30% off the recovery only (the slash ends at the same time); parry window +100 ms from the same start',
+  near(u0.swing - u1.swing, 0.3 * 0.45 * run('SWING')) && near(u0.slashEnd, u1.slashEnd) && up.inv < 1e-9 && near(u1.parryWin - u0.parryWin, 0.1) && near(u1.parryOn, u0.parryOn));
+check('upgrades: none in the Sandbox; all back to the defaults with none bought', up.sb.hp === u0.hp && near(up.sb.tip, u0.tip) && JSON.stringify(up.c) === JSON.stringify(u0));
+const deathMenu = run(`(() => { use('First Steps'); let called = 0; const keep = onDeathMenu; onDeathMenu = () => called++;
+  const p = pose(0); killPlayerBy(null, 0, p, null, 0, arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], 0));
+  step(DEATH_MENU - 0.05); const early = called; step(DEATH_MENU + 0.05); onDeathMenu = keep; return { early, called }; })()`);
+check('death: the pause menu opens after the death animation (DEATH_MENU), not straight away', deathMenu.early === 0 && deathMenu.called === 1, JSON.stringify(deathMenu));
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);

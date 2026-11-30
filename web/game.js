@@ -22,7 +22,9 @@ const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
   0x120d0e, 0x241a1a, 0x3b2c29, 0x5a4540, 0x7e655b,
   0x6e2622, 0xa8443a,     // 17–18: danger-square marks
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
-  ...ART.LEVEL_PALETTE];  // 21–39: level art (walnut, maple, oak, prop reds / greens / blues, iron)
+  ...ART.LEVEL_PALETTE,   // 21–47: level art (walnut, maple, oak, prop reds / greens / blues, iron)
+  0x15181d, 0x272c34, 0x434b56, 0x6b7582, 0x9aa4b0];   // 48–52: the steel pawn's ramp (P, until the art thread picks one)
+const STEEL_AT = 21 + ART.LEVEL_PALETTE.length;   // where the steel ramp starts
 const SQ = 1.3;          // square size, as in hop.js
 let HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
 let ENEMY_HOP = 1.0; // seconds per enemy hop (unchanged)
@@ -88,6 +90,7 @@ const LEVELS = [
       { type: 'pawn', sq: [7, 2], dir: LEFT, still: true }    // faces the way you come: take it from the side
     ],
     goal: { sq: [8, 1], kills: 2 },
+    hard: { pawn: 'steel' },   // its Hard tier: every pawn a steel pawn (Jordan, 2026-11-30)
     intro: ['Swipe toward a square to hop. Swipe sideways on the right half to swing, which also turns you.',
       'Enemies only see the three squares in front of them.'] },
   { name: 'Double Step', frame: 'cells',
@@ -177,7 +180,7 @@ const KNIGHT_ON = true;   // the knight boss: its level and Sandbox spawn button
 if (KNIGHT_ON) LEVELS.push(fromMap("The Knight's Ride", Array.from({ length: 10 }, (_, z) => z === 0 ? '....GN....' : z === 9 ? '.....@....' : '..........'), 2,
   { intro: ['The knight leaps in an L, over anything. Its 8 squares light up before it goes; stay off its path.', 'Two hits knock its rider off. Four bring it down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0 } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, steel: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0 } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -210,12 +213,17 @@ for (const L of LEVELS) {
 // reload); with none, the level select opens over the first level. The node sims set PAWN_ALL_LEVELS to bake for all.
 const BOOT_KEY = 'pawngame.level';
 const BOOT = (() => { try { const k = Number(sessionStorage.getItem(BOOT_KEY)); return Number.isInteger(k) && k >= 0 && k < LEVELS.length && sessionStorage.getItem(BOOT_KEY) !== null ? k : null; } catch { return null; } })();
+// Difficulty tiers (design thread, 2026-11-30): a level with `hard` has a Hard tier, the same layout with its mobs
+// swapped for tougher variants (hard maps a type to its variant). The tier rides along with the level across the reload.
+const TIER_KEY = 'pawngame.tier', HARD_CHIPS = 1.5;   // (P) Hard pays 1.5× the chips
+const TIER = (() => { try { return BOOT !== null && LEVELS[BOOT].hard && sessionStorage.getItem(TIER_KEY) === 'hard' ? 'hard' : 'normal'; } catch { return 'normal'; } })();
+if (TIER === 'hard') for (const e of LEVELS[BOOT].enemies) e.type = LEVELS[BOOT].hard[e.type] ?? e.type;
 const BAKED = globalThis.PAWN_ALL_LEVELS ? LEVELS : [LEVELS[BOOT ?? 0]];   // the levels this load's pieces are sized for
 let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight'];
+const TYPES = ['pawn', 'steel', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight'];
 const POOL = TYPES.flatMap(type =>   // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one)
   Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type || type === 'spear' && e.type === 'knight').length))).fill(type));
 const ENEMIES = POOL.length;
@@ -267,7 +275,14 @@ const RIDER_GRIP = side => [side * 0.24, 1.44, 0.6];   // boss-art riderGrip: th
 // with the length anywhere from 2.16 to 2.24, which sim-levels checks)
 let SPEAR_REACH = 2.2; const SPEAR_ART_REACH = 2.25, SPEAR_PITCH = 0.2, SPEAR_AIM = { rest: 0.3, front: 1.1, back: -0.45 };
 const KNIGHT_TOP = 2.1, RIDER_FALL = 0.35;
-const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : 1, maxHp = e => maxHpOf(e.type);
+// The steel pawn (design thread, 2026-11-30; design/shop-pause-steel.md): the first enemy variant, a pawn in every
+// way but 3 HP, shorter waits between hops and a quicker wind-up (P, the Sandbox's levers). Each cut that doesn't
+// kill it makes it flinch, and its heart meter shows.
+const STEEL = { hp: 3, move: 0.8, wind: 0.9 }, STEEL_HEARTS = 5, FLINCH = 0.25;   // hearts baked per slot (the HP lever's top)
+const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'steel' ? STEEL.hp : 1, maxHp = e => maxHpOf(e.type);
+const heartsOf = type => type === 'steel' ? STEEL_HEARTS : maxHpOf(type);
+const windupOf = e => ENEMY_WINDUP * (e?.type === 'steel' ? STEEL.wind : 1);   // an enemy's swing wind-up
+const paceOf = e => e.type === 'steel' ? STEEL.move : 1;                       // its waits between hops, against a pawn's
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
 // straight behind.
 const BRUTE_K = 1.35;                            // size against a pawn
@@ -468,7 +483,7 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, steel: 2, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
@@ -570,7 +585,7 @@ function bakeWorld() {
   const S = K.sculpt(makeSculpt(B));
   const rig = K.rig(B, S);
   const capture = K.light.capture(B, S);   // remember each splat's ramp and normal, for live lighting
-  const ivory = { r: [1, 2, 3, 4, 5] }, ebony = { r: [12, 13, 14, 15, 16] };
+  const ivory = { r: [1, 2, 3, 4, 5] }, ebony = { r: [12, 13, 14, 15, 16] }, steel = { r: [0, 1, 2, 3, 4].map(k => STEEL_AT + k) };
 
   // Blob shadows first (thin dark discs just above the board), so nothing bakes a shadow onto them
   S.lathe([0, 0.005, 0], 0.01, 0.42, { r: [6, 6] }, { res: 0.05, tag: 'shadow' });
@@ -607,14 +622,15 @@ function bakeWorld() {
     }
     if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i));
     else if (POOL[i] === 'checker') MOB.sculptChecker(S, EREST(i), `e${i}`, ebony);
-    else sculptPawn(S, ebony, `e${i}`, false, EREST(i));
+    else sculptPawn(S, POOL[i] === 'steel' ? steel : ebony, `e${i}`, false, EREST(i));
     S.bake();
     if (POOL[i] === 'armored') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'tower', `e${i}`, ebony); S.bake(); }   // the tower shield moves with the body
     if (POOL[i] === 'checker') continue;
     if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: ebony });   // upright; the rig lowers it about the grip
     else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`);
     else if (POOL[i] === 'archer') ART.sculptBow(S, add(EREST(i), BOW_GRIP), `e${i}sword`);   // limbs; the string is e{i}swordStrTop / StrBot
-    else sculptSword(S, add(EREST(i), HAND), { blade: { r: [13, 14, 15] }, guard: { r: [12, 13, 14] }, grip: { r: [12, 12, 13] }, pommel: { r: [13, 14, 15] } }, `e${i}sword`, 0.022);
+    else { const b = POOL[i] === 'steel' ? STEEL_AT : 12;   // monotone: the sword in its own pawn's ramp
+      sculptSword(S, add(EREST(i), HAND), { blade: { r: [b + 1, b + 2, b + 3] }, guard: { r: [b, b + 1, b + 2] }, grip: { r: [b, b, b + 1] }, pommel: { r: [b + 1, b + 2, b + 3] } }, `e${i}sword`, 0.022); }
     S.bake();
   }
   // Stun orbs: three small yellow balls that circle above a stunned enemy's head; baked far off, carried by the rig
@@ -647,7 +663,7 @@ function bakeWorld() {
     S.bake();
   }
   // Heart meters: a full and an empty heart for each hit point of each multi-hit mob slot
-  for (let i = 0; i < ENEMIES; i++) for (let k = 0; k < maxHpOf(POOL[i]); k++) if (maxHpOf(POOL[i]) > 1) for (const lost of [false, true]) {
+  for (let i = 0; i < ENEMIES; i++) for (let k = 0; k < heartsOf(POOL[i]); k++) if (heartsOf(POOL[i]) > 1) for (const lost of [false, true]) {
     MOB.sculptHeart(S, HEART_REST(i, k, lost), `e${i}heart${k}${lost ? 'x' : ''}`, { lost }); S.bake();
   }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
@@ -819,16 +835,16 @@ function parryPose(u, side) {
 // at the end instead of keeping the quarter turn. Returns null once the swing is over.
 const ENEMY_SLASH = 0.75 * SWING;   // an enemy's slash and recovery: the player's default swing, so the sandbox's swing lever leaves it alone
 let ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH;
-function enemySwingPose(t, side) {
-  if (t >= ENEMY_SWING) return null;
-  const u = t < ENEMY_WINDUP ? 0.25 * t / ENEMY_WINDUP : 0.25 + 0.75 * (t - ENEMY_WINDUP) / ENEMY_SLASH;
+function enemySwingPose(t, side, W = ENEMY_WINDUP) {
+  if (t >= W + ENEMY_SLASH) return null;
+  const u = t < W ? 0.25 * t / W : 0.25 + 0.75 * (t - W) / ENEMY_SLASH;
   const s = swingPose(u, side);
   if (!ENEMIES_TURN && u >= 0.55) {                   // recover: unwind the turn so it faces its line again
     const r = 1 - ease((u - 0.55) / 0.45);
     s.turn = side * (Math.PI / 2) * r;
   }
-  if (t < ENEMY_WINDUP) {            // the tell: the blade trembles as it draws back, and the body coils lower
-    const w = t / ENEMY_WINDUP;
+  if (t < W) {            // the tell: the blade trembles as it draws back, and the body coils lower
+    const w = t / W;
     s.lean += 0.12 * Math.sin(t * 45) * w; s.sy -= 0.06 * w;
   }
   return s;
@@ -949,13 +965,14 @@ function gainStamina(now) {
 // (or waiting for its kill count). While the level select or an intro card is up (state.hold), the enemies stay away.
 function respawn(now) {
   Object.assign(state, { dead: null, act: null, hp: PLAYER_HP, hurtAt: now, stamina: STAMINA, staminaAt: null, restore: true, pStunUntil: 0, staggerUntil: 0, knock: null, carry: null });
-  clearQueue(); banner.hidden = true; showHp(); showStamina();
+  clearQueue(); banner.hidden = true; showHp(); showStamina(); onLevelStart();
 }
 function startLevel(now) {
   Object.assign(state, { sq: LV.start.sq.slice(), phi: phiOf(LV.start.dir), act: null, dead: null, hp: PLAYER_HP,
     hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true, chips: [], chipCount: 0, checkerKills: 0,
     phase: EMPTY ? 'empty' : state.hold || 'play', levelAt: now, introUntil: 0 });
   state.boxes = LV.boxes.map((sq, k) => ({ k, sq, broken: false }));
+  onLevelStart();
   // a freshly loaded level opens zoomed out on the whole board, then eases in (a restart doesn't)
   if (state.phase === 'play' && state.freshLevel) {
     Object.assign(state, { freshLevel: false, introUntil: now + INTRO_ZOOM, levelAt: now + INTRO_ZOOM, zoomOut: true, introSnap: true });
@@ -1063,7 +1080,7 @@ function selfDestruct(e, land, now) {
   knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [x, 0, z], hit: [x, 0.1, z], dir: [e.mv[0], 0, e.mv[1]], r: 99, now, burst: BOX_BURST });
   e.cut = arrowCut([x, 0, z], ep.phi, [e.mv[0], 0, e.mv[1]], now); e.mode = 'dying'; e.t0 = now; e.dirty = true; e.sq = land;
 }
-const swingLength = e => e.boss ? BRUTE_SWING : ENEMY_SWING;
+const swingLength = e => e.boss ? BRUTE_SWING : windupOf(e) + ENEMY_SLASH;
 // ---- the knight ----
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 const knightPace = e => e.mounted ? 1 : KNIGHT_FAST;
@@ -1199,7 +1216,7 @@ function stepEnemies(now) {
     }
     if (e.mode === 'idle' && e.def?.still) e.t0 = now;   // still ones hold their square
     else if (e.mode === 'idle' && e.type === 'checker' && now - e.t0 >= e.wait) checkerStep(e, now);
-    else if (e.mode === 'idle' && now - e.t0 >= e.wait) {
+    else if (e.mode === 'idle' && now - e.t0 >= e.wait * paceOf(e)) {
       const nx = e.sq[0] + e.dir[0], nz = e.sq[1] + e.dir[1], next = sqKey(nx, nz);
       const byEnemy = enemySquares(e).has(next);
       e.stuckSince = byEnemy ? e.stuckSince ?? now : null;
@@ -1438,9 +1455,9 @@ const heldForward = () => [...held.values()].some(sdir => same(boardDir(sdir), f
 
 function step(now) {
   if (state.restartPending || !state.phase) { state.restartPending = false; startLevel(now); }
-  if (state.dead && now - state.dead.t0 > 2.2 && state.phase === 'play') {
+  if (state.dead && now - state.dead.t0 > (LV.sandbox ? 2.2 : DEATH_MENU) && state.phase === 'play' && !state.paused) {
     if (LV.sandbox) respawn(now);   // the Sandbox: back on your feet where you fell, the enemies left as they are
-    else state.restartPending = true;   // dying restarts the level
+    else onDeathMenu();   // the pause menu opens over the fallen pawn, Restart first (the node sims: straight to a restart)
   }
   if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won' || introActive(now)) { clearQueue(); held.clear(); }
   if (state.introUntil && !introActive(now)) { state.introUntil = 0; state.zoomOut = false; }   // the opening zoom-out ends: ease in
@@ -1482,33 +1499,55 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false,
   spearWindup: SPEAR_WINDUP, spearSq: SPEAR_SQ, spearStun: SPEAR_STUN, checkerStep: CHECKER_STEP, checkerTell: CHECKER_TELL,
   checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN,
-  chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET };
+  chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET,
+  steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
 const tune = { ...TUNE_DEFAULTS };
+// The upgrade shop (design thread, 2026-11-30; design/shop-pause-steel.md): ten tracks of small steps, bought in order
+// with banked chips (prices P, about 1.45× a tier). Every level but the Sandbox plays with them; the Sandbox has its
+// own levers. `show(n)` is the stat with n tiers bought. Bought tiers are kept in localStorage, like the chip total.
+const D = TUNE_DEFAULTS;
+const UPGRADES = [
+  { key: 'hp', name: 'Max health', prices: [20, 40, 70], show: n => `${D.hp + n} HP` },
+  { key: 'stamina', name: 'Stamina', prices: [40, 80], show: n => `${D.stamina + n} units` },
+  { key: 'refill', name: 'Stamina refill', prices: [10, 15, 22, 32, 45, 60], show: n => `${D.refill - 0.5 * n} s a unit` },
+  { key: 'length', name: 'Sword length', prices: [8, 12, 18, 26, 36], show: n => `+${5 * n}% reach` },
+  { key: 'arc', name: 'Swing arc', prices: [8, 12, 18, 26, 36], show: n => `+${6 * n}% sweep` },
+  { key: 'cooldown', name: 'Sword cooldown', prices: [25, 50], show: n => `${15 * n}% quicker recovery` },
+  { key: 'parry', name: 'Parry window', prices: [10, 15, 22, 32, 45], show: n => `+${20 * n} ms` },
+  { key: 'stun', name: 'Parry stun', prices: [10, 15, 22, 32, 45], show: n => `${(D.stun + 0.1 * n).toFixed(1)} s` },
+  { key: 'magnet', name: 'Chip magnet', prices: [6, 9, 13, 19], show: n => `${+(D.chipMagnet + 0.25 * n).toFixed(3)} squares` },
+  { key: 'linger', name: 'Chip linger', prices: [6, 9, 13, 19], show: n => `${D.chipFade + n} s` }];
+const UPG_KEY = 'pawngame.upgrades', NO_UPG = Object.fromEntries(UPGRADES.map(u => [u.key, 0]));
+const upg = (() => { try { const o = JSON.parse(localStorage.getItem(UPG_KEY) || '{}');
+  return Object.fromEntries(UPGRADES.map(u => [u.key, Math.max(0, Math.min(u.prices.length, Math.floor(Number(o[u.key]) || 0)))])); } catch { return { ...NO_UPG }; } })();
+let SWORD_K = 1, REC_K = 1;   // the sword length and cooldown upgrades
 let SANDBOX_ON = false;
 const sandboxClock = { paused: false, step() {} };
 const godMode = () => SANDBOX_ON && tune.god;
 function applyTune() {
-  const t = SANDBOX_ON ? tune : TUNE_DEFAULTS;
+  const t = SANDBOX_ON ? tune : TUNE_DEFAULTS, u = SANDBOX_ON ? NO_UPG : upg;
   HOP = BASE.HOP * t.hop; DASH = BASE.DASH * t.dash; SWING = BASE.SWING * t.swing;
-  PARRY_BASE = BASE.PARRY_BASE * t.parry; PARRY_HOLD = BASE.PARRY_HOLD * t.parry; PARRY = PARRY_BASE + PARRY_HOLD;
-  SWING_WIND = t.swingWind;
-  Object.assign(DURATION, { hop: HOP, dash: DASH, swing: SWING * (0.75 + 0.25 * SWING_WIND), parry: PARRY });
+  PARRY_BASE = BASE.PARRY_BASE * t.parry; PARRY_HOLD = BASE.PARRY_HOLD * t.parry + 0.02 * u.parry; PARRY = PARRY_BASE + PARRY_HOLD;
+  ACTIVE.parry[0] = PHASES.parry[0] = 0.15 * PARRY_BASE / PARRY; ACTIVE.parry[1] = PHASES.parry[1] = (0.6 * PARRY_BASE + PARRY_HOLD) / PARRY;   // the shield up
+  SWING_WIND = t.swingWind; SWORD_K = 1 + 0.05 * u.length; REC_K = 1 - 0.15 * u.cooldown;
+  Object.assign(DURATION, { hop: HOP, dash: DASH, swing: swingSegs().reduce((a, b) => a + b), parry: PARRY });
   // Blends: where a hop or dash may turn into a swing or parry (its recovery starts), where a swing or parry may turn
   // into a hop or dash, and whether a hop's crouch cancels into a swing or parry
   PHASES.hop[1] = t.hopAttack; PHASES.dash[1] = t.dashAttack;
   MOVE_AFTER.swing = Math.max(PHASES.swing[1], t.swingMove); MOVE_AFTER.parry = Math.max(PHASES.parry[1], t.parryMove);
   HOP_CANCEL.length = 0; if (t.hopCancel) HOP_CANCEL.push('swing', 'parry');
   BLEND = t.blend; QUEUE_EXPIRY = t.buffer;
-  PLAYER_HP = t.hp; STAMINA = t.stamina; STAMINA_REFILL = t.refill; KILL_REFILL = t.killRefill; DASH_SQUARES = t.dashSquares;
-  ARC = BASE.ARC * t.arc; INVULN = t.invuln;
+  PLAYER_HP = t.hp + u.hp; STAMINA = t.stamina + u.stamina; STAMINA_REFILL = Math.max(0.5, t.refill - 0.5 * u.refill); KILL_REFILL = t.killRefill; DASH_SQUARES = t.dashSquares;
+  ARC = BASE.ARC * t.arc * (1 + 0.06 * u.arc); INVULN = t.invuln;
   ESPEED = t.enemySpeed;
   ENEMY_HOP = BASE.ENEMY_HOP / ESPEED; ENEMY_TURN = BASE.ENEMY_TURN / ESPEED; STUCK_TURN = BASE.STUCK_TURN / ESPEED;
   ENEMY_SWING_REST = BASE.ENEMY_SWING_REST / ESPEED; ARCHER_REST = BASE.ARCHER_REST / ESPEED;
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
-  ARROW_SPEED = t.arrowSpeed; STUN = t.stun;
-  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute });
-  CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade; CHIP_MAGNET = t.chipMagnet; CHIP_BLINK = Math.max(0, t.chipFade - 2);
+  ARROW_SPEED = t.arrowSpeed; STUN = t.stun + 0.1 * u.stun;
+  Object.assign(CHIP_DROP, { steel: 2, pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute });
+  CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
+  Object.assign(STEEL, { hp: t.steelHp, move: t.steelMove, wind: t.steelWind });
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
   CHECKER_TELL = t.checkerTell * t.windup; CHECKER_JUMP = t.checkerJump; CHECKER_STUN = t.checkerStun; ARMOR_ARC = t.armorArc; BRUTE_STUN = t.bruteStun;
   CAM_SPRING = BASE.CAM_SPRING * t.spring; DANGER_MARKS = t.danger;
@@ -1524,6 +1563,8 @@ const fxClock = () => globalThis.__clock ?? (typeof performance === 'undefined' 
 function parryBurst(p) { state.fxBurst = { at: add([p.x, p.y, p.z], mv(p.A, p.shieldAt)), t0: fxClock() }; }
 let gameNow = () => 0;   // the game clock (start)
 let onSandbox = () => {};   // shows or hides the sandbox panel's button (HUD)
+const DEATH_MENU = 1.2;   // seconds of the death animation before the pause menu opens (P)
+let onDeathMenu = () => { state.restartPending = true; }, onLevelStart = () => {};   // (HUD)
 const toRender = sq => [(sq[0] - state.origin[0]) * SQ, (sq[1] - state.origin[1]) * SQ];
 
 // Side moves (swing, parry) as named channels, so one can blend into another. `turn` is the body's yaw on top of
@@ -1553,15 +1594,17 @@ function moveChannels(kind, u, side, q = 1) {
 }
 // A move's progress u from the seconds since it started, and back. The swing's wind-up (u 0–0.25) can be stretched
 // or shortened by the sandbox's wind-up lever (SWING_WIND × its default length) without changing the slash and recovery.
+// The sword cooldown upgrade shortens the recovery (u 0.55–1) the same way (REC_K × its default length).
+const swingSegs = () => [0.25 * SWING * SWING_WIND, 0.3 * SWING, 0.45 * SWING * REC_K];   // wind-up, slash, recovery (s)
 const uOf = (kind, e) => {
-  if (kind !== 'swing' || SWING_WIND === 1) return e / DURATION[kind];
-  const wind = 0.25 * SWING * SWING_WIND, rest = 0.75 * SWING;
-  return e < wind ? 0.25 * e / wind : 0.25 + 0.75 * (e - wind) / rest;
+  if (kind !== 'swing') return e / DURATION[kind];
+  const [w, s, r] = swingSegs();
+  return e < w ? 0.25 * e / w : e < w + s ? 0.25 + 0.3 * (e - w) / s : 0.55 + 0.45 * (e - w - s) / r;
 };
 const tOf = (kind, u) => {
-  if (kind !== 'swing' || SWING_WIND === 1) return u * DURATION[kind];
-  const wind = 0.25 * SWING * SWING_WIND;
-  return u < 0.25 ? wind * u / 0.25 : wind + (u - 0.25) / 0.75 * 0.75 * SWING;
+  if (kind !== 'swing') return u * DURATION[kind];
+  const [w, s, r] = swingSegs();
+  return u < 0.25 ? w * u / 0.25 : u < 0.55 ? w + s * (u - 0.25) / 0.3 : w + s + r * (u - 0.55) / 0.45;
 };
 const actU = (a, now) => Math.min(1, Math.max(a.u0 ?? 0, uOf(a.kind, now - a.t0)));
 // The channels of the current side move at `now`, cross-faded from where a cancelled move left off. This is the
@@ -1620,6 +1663,7 @@ function build(p) {
   // Sword: carried round the pawn's axis by `sweep`, tilted outward by `lean`, held further out by `reach`
   p.grip = mv(rotY(c.sweep), [HAND[0], HAND[1], HAND[2] - c.reach]);
   p.swordA = K.M.mul(rotY(c.sweep), K.M.rot([1, 0, 0], -c.lean));
+  if (SWORD_K !== 1) p.swordA = K.M.mul(p.swordA, uniform(SWORD_K));   // the sword length upgrade: a longer blade (contact follows)
   // Shield: carried round the pawn's axis, its face pointing outward along `sweep`; face is an extra turn on its own axis
   p.shieldAt = mv(rotY(c.shSweep), [0, c.shY, -c.shR]);
   p.shieldA = K.M.mul(rotY(c.shSweep + c.shFace), K.M.rot([1, 0, 0], c.shTilt));
@@ -1736,7 +1780,7 @@ function enemyPose(e, now) {
     const w = ease(Math.min(1, u / ARCHER_DRAW));
     A = K.M.mul(scaleY(1 - 0.06 * w), K.M.mul(rotY(0.03 * Math.sin(u * 40) * w), A));
   } else if (e.mode === 'swing') {
-    const s = e.boss ? bruteSwingPose(u, e.side) : enemySwingPose(u, e.side);
+    const s = e.boss ? bruteSwingPose(u, e.side) : enemySwingPose(u, e.side, windupOf(e));
     if (s) {
       A = K.M.mul(scaleY(s.sy), rotY(phi0 + s.turn));
       ({ sweep, lean, reach } = s);
@@ -1754,6 +1798,11 @@ function enemyPose(e, now) {
     if (e.mode === 'hop') y = CHECKER_ARC * Math.sin(Math.PI * hopPose(Math.min(1, u / hopLength(e))).along);   // a low arc over the step
     y += CHECKER_FLOAT + CHECKER_BOB[0] * Math.sin(2 * Math.PI * (now / CHECKER_BOB[1] + ph));
     A = K.M.mul(K.M.rot([Math.cos(th), 0, Math.sin(th)], CHECKER_WOBBLE[0]), A);
+  }
+  const fl = now - (e.flinchAt ?? -9);
+  if (fl >= 0 && fl < FLINCH && e.mode !== 'dying') {   // a steel pawn's flinch: it rocks back away from the cut
+    const [px, pz] = toRender(state.sq), d = norm([x - px, 0, z - pz]), j = Math.sin(Math.PI * fl / FLINCH);
+    A = K.M.mul(K.M.rot([d[2], 0, -d[0]], -0.3 * j), A); x += d[0] * 0.08 * j; z += d[2] * 0.08 * j;
   }
   const hand = HANDOF(e);
   const grip = mv(rotY(sweep), [hand[0], hand[1], hand[2] - reach]);
@@ -2075,6 +2124,7 @@ function wound(e, by, now) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
+  if (e.hp > 0 && e.type === 'steel' && now !== undefined) e.flinchAt = now;
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.hp > 0 && e.boss && now !== undefined) {
     const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1];
@@ -2120,7 +2170,7 @@ function stepChips(now) {
   });
 }
 function bankChips() {
-  chipTotal += state.chipCount; state.chipCount = 0;
+  chipTotal += Math.round(state.chipCount * (TIER === 'hard' ? HARD_CHIPS : 1)); state.chipCount = 0;
   try { localStorage.setItem(CHIP_KEY, String(chipTotal)); } catch {}
   hudFx('bank');
 }
@@ -2144,8 +2194,7 @@ function killPlayer(e, ep, p, t, stage, now) { killPlayerBy(tm => enemyPose(e, t
 function killPlayerBy(blade, t, p, stage, now, cut = null) {
   state.dead = cut ?? cutPiece({ blade, t, now, rows: state.pawnRows, rest: [0, 0, 0], pos: [p.x, 0, p.z],
     cutPart: 'pawncut', stage, rig: state.rig, phi: p.phi });
-  state.act = null;
-  showBanner('dead');
+  state.act = null;   // the pause menu opens shortly (DEATH_MENU), headed "Cut down"
 }
 
 // Death: the top half slides off along the cut and topples to the board; the base wobbles.
@@ -2215,7 +2264,7 @@ document.getElementById('restart').addEventListener('click', restart);
 const menuEl = document.getElementById('menu'), introEl = document.getElementById('intro'), levelNameEl = document.getElementById('level-name');
 const nextBtn = document.getElementById('next');
 function showLevel() {
-  levelNameEl.textContent = LV.name;
+  levelNameEl.textContent = LV.name + (TIER === 'hard' ? ' · Hard' : '');
   menuEl.hidden = state.phase !== 'menu' && !state.menuOver;
   introEl.hidden = state.phase !== 'intro';
   if (state.phase !== 'won' && !state.dead) banner.hidden = true;
@@ -2223,12 +2272,12 @@ function showLevel() {
 function showBanner(kind) {
   bannerTitle.textContent = kind === 'won' ? 'Level cleared' : 'Cut down';
   nextBtn.hidden = kind !== 'won' || levelIndex >= LEVELS.length - 1 || LEVELS[levelIndex + 1].sandbox;
-  document.getElementById('restart').hidden = kind !== 'won';   // dying restarts the level by itself
+  document.getElementById('restart').hidden = kind !== 'won';
   banner.hidden = false;
 }
 // Load level k: its board, then its intro card (if it has one) before the enemies come
-function loadLevel(k) {
-  if (k !== (BOOT ?? 0) && !globalThis.PAWN_ALL_LEVELS) { reloadInto(k); return; }   // another level: a fresh page bakes its pieces
+function loadLevel(k, tier = 'normal') {
+  if ((k !== (BOOT ?? 0) || tier !== TIER) && !globalThis.PAWN_ALL_LEVELS) { reloadInto(k, tier); return; }   // another level: a fresh page bakes its pieces
   levelIndex = k; LV = LEVELS[k];
   SANDBOX_ON = !!LV.sandbox; applyTune(); onSandbox(SANDBOX_ON);
   rebuildBoard();
@@ -2250,17 +2299,18 @@ function loadLevel(k) {
   state.restartPending = true;
 }
 // Show the loading screen for level k (also done by index.html's inline script on the new page)
-function showLoading(k) {
+const levelLabel = (k, tier) => LEVELS[k].sandbox ? 'Sandbox' : 'Level ' + (k + 1) + (tier === 'hard' ? ' · Hard' : '');
+function showLoading(k, tier) {
   const L = LEVELS[k], el = document.getElementById('loading');
-  document.getElementById('loading-num').textContent = L.sandbox ? 'Sandbox' : 'Level ' + (k + 1);
+  document.getElementById('loading-num').textContent = levelLabel(k, tier);
   document.getElementById('loading-name').textContent = L.name;
   el.hidden = false;
 }
-function reloadInto(k) {
-  try { sessionStorage.setItem(BOOT_KEY, String(k)); sessionStorage.setItem(BOOT_KEY + '.label', JSON.stringify([LEVELS[k].sandbox ? 'Sandbox' : 'Level ' + (k + 1), LEVELS[k].name])); } catch {
+function reloadInto(k, tier = 'normal') {
+  try { sessionStorage.setItem(BOOT_KEY, String(k)); sessionStorage.setItem(TIER_KEY, tier); sessionStorage.setItem(BOOT_KEY + '.label', JSON.stringify([levelLabel(k, tier), LEVELS[k].name])); } catch {
     status.hidden = false; status.textContent = 'Could not switch level: this browser blocks session storage.'; return;   // surfaced, not hidden
   }
-  showLoading(k);
+  showLoading(k, tier);
   requestAnimationFrame(() => requestAnimationFrame(() => location.reload()));   // let the screen paint first
 }
 // The level select. Over a level under way it is only an overlay: the game clock stops behind it, and closing it (✕ or
@@ -2272,7 +2322,7 @@ function openMenu() {
 }
 // The level select's ✕ (or Esc): back to the level this page is on, as if it had just been picked (its intro card, if any)
 function closeMenu() {
-  if (state.menuOver) { state.menuOver = false; showLevel(); return; }
+  if (state.menuOver) { state.menuOver = false; showLevel(); if (state.paused) pauseEl.hidden = false; return; }   // back to the pause menu it came from
   if (state.phase === 'menu') { state.hold = LV.intro ? 'intro' : null; state.restartPending = true; }   // nothing started yet: start this level
 }
 document.getElementById('menu-close').addEventListener('click', closeMenu);
@@ -2284,14 +2334,91 @@ document.getElementById('level-list').replaceChildren(...LEVELS.flatMap((L, k) =
   row.append(Object.assign(document.createElement('b'), { textContent: k + 1 }),
     Object.assign(document.createElement('span'), { textContent: L.name }), Object.assign(document.createElement('i'), { textContent: '›' }));
   row.addEventListener('click', () => loadLevel(k));
+  const rows = [row];
+  if (L.hard) {   // its Hard tier, as a row of its own under it
+    const hard = Object.assign(document.createElement('button'), { type: 'button', className: 'row hard' });
+    hard.append(Object.assign(document.createElement('b'), { textContent: k + 1 }),
+      Object.assign(document.createElement('span'), { textContent: L.name + ' · Hard' }), Object.assign(document.createElement('i'), { textContent: '›' }));
+    hard.addEventListener('click', () => loadLevel(k, 'hard'));
+    rows.push(hard);
+  }
   const head = k === 0 ? 'Tutorials' : k === TUTORIALS ? 'Battles' : L.sandbox ? 'Sandbox' : null;
-  return head ? [Object.assign(document.createElement('div'), { className: 'group', textContent: head }), row] : [row];
+  return head ? [Object.assign(document.createElement('div'), { className: 'group', textContent: head }), ...rows] : rows;
 }));
 document.getElementById('intro-go').addEventListener('click', startPlay);
 introEl.addEventListener('pointerup', startPlay);
 nextBtn.addEventListener('click', () => loadLevel(Math.min(LEVELS.length - 1, levelIndex + 1)));
 document.getElementById('to-menu').addEventListener('click', openMenu);
-document.getElementById('levels').addEventListener('click', openMenu);
+document.getElementById('levels').addEventListener('click', () => openPause());
+
+// The pause menu (design thread, 2026-11-30): the HUD's pause button or Esc. Resume, Restart level, Shop, Levels, and the
+// level's difficulty (a change restarts it, on a fresh page). The game clock stops while it is up. On death it opens by
+// itself, headed "Cut down", without Resume, Restart first; the world carries on behind it.
+const pauseEl = document.getElementById('pause'), shopEl = document.getElementById('shop');
+function openPause(dead = false) {
+  if (state.paused || state.phase !== 'play' || state.panelOpen || (!dead && state.dead)) return;
+  state.paused = true; state.pauseDead = dead; clearQueue(); held.clear();
+  document.getElementById('pause-title').textContent = dead ? 'Cut down' : 'Paused';
+  document.getElementById('p-resume').hidden = dead; document.getElementById('pause-close').hidden = dead;
+  document.getElementById('p-restart').classList.toggle('main', dead);
+  const tierEl = document.getElementById('pause-tier');
+  tierEl.hidden = !LV.hard;
+  for (const b of tierEl.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tier === TIER));
+  pauseEl.hidden = false;
+  (dead ? document.getElementById('p-restart') : document.getElementById('p-resume')).focus({ preventScroll: true });
+}
+function closePause() { state.paused = false; state.pauseDead = false; pauseEl.hidden = true; }
+function resume() { if (!state.pauseDead) closePause(); }
+function restartFromPause() { closePause(); state.restartPending = true; }
+function levelsFromPause() { pauseEl.hidden = true; openMenu(); }
+onDeathMenu = () => openPause(true);
+onLevelStart = () => { if (state.paused) closePause(); };
+document.getElementById('p-resume').addEventListener('click', resume);
+document.getElementById('pause-close').addEventListener('click', resume);
+document.getElementById('p-restart').addEventListener('click', restartFromPause);
+document.getElementById('p-levels').addEventListener('click', levelsFromPause);
+for (const b of document.querySelectorAll('#pause-tier button')) b.addEventListener('click', () => { if (b.dataset.tier !== TIER) loadLevel(levelIndex, b.dataset.tier); });
+
+// The upgrade shop: from the pause menu or the win banner. Each track shows its tiers as pips, what it is now and what
+// the next tier makes it, and the next tier's price; tiers are bought in order from the banked chips (no refunds yet).
+function openShop() {
+  state.shopOpen = true; state.shopOver = state.phase === 'play' && !state.dead;   // over a live level the clock stops
+  pauseEl.hidden = true; renderShop(); shopEl.hidden = false;
+}
+function closeShop() {
+  state.shopOpen = false; state.shopOver = false; shopEl.hidden = true;
+  if (state.paused) pauseEl.hidden = false;
+}
+function renderShop() {
+  document.getElementById('shop-purse').textContent = `${chipTotal} chips banked`;
+  document.getElementById('shop-list').replaceChildren(...UPGRADES.map(T => {
+    const n = upg[T.key], max = n >= T.prices.length, price = T.prices[n];
+    const row = Object.assign(document.createElement('div'), { className: 'up' });
+    const nm = Object.assign(document.createElement('div'), { className: 'nm' });
+    nm.append(T.name + ' ', Object.assign(document.createElement('span'), { className: 'pp', textContent: '■'.repeat(n) + '□'.repeat(T.prices.length - n) }));
+    const st = Object.assign(document.createElement('div'), { className: 'st', textContent: max ? T.show(n) + ' (max)' : `${T.show(n)} → ${T.show(n + 1)}` });
+    const buyBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: max ? 'Max' : `${price}`, disabled: max || chipTotal < price });
+    if (!max) buyBtn.setAttribute('aria-label', `Buy ${T.name} for ${price} chips`);
+    buyBtn.addEventListener('click', () => buy(T.key));
+    row.append(nm, buyBtn, st);
+    return row;
+  }));
+}
+function buy(key) {
+  const T = UPGRADES.find(T => T.key === key), n = upg[key];
+  if (!T || n >= T.prices.length || chipTotal < T.prices[n]) return false;
+  chipTotal -= T.prices[n]; upg[key] = n + 1;
+  try { localStorage.setItem(CHIP_KEY, String(chipTotal)); localStorage.setItem(UPG_KEY, JSON.stringify(upg)); } catch {}   // else: this session only
+  applyTune();
+  if (!state.dead && key === 'hp') state.hp = Math.min(PLAYER_HP, state.hp + 1);   // the new heart comes full
+  if (!state.dead && key === 'stamina') state.stamina = Math.min(STAMINA, state.stamina + 1);
+  showHp(); showStamina(); showChips(); if (state.shopOpen) renderShop();
+  return true;
+}
+document.getElementById('p-shop').addEventListener('click', openShop);
+document.getElementById('b-shop').addEventListener('click', openShop);
+document.getElementById('shop-close').addEventListener('click', closeShop);
+window.__upgrades = upg; window.__buy = buy; window.__pause = openPause; window.__chipTotal = v => { if (v !== undefined) chipTotal = v; return chipTotal; };   // for tests
 window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 // The Sandbox panel (sandbox.js): only while the Sandbox level is loaded; while it's open, game input is ignored
 const sandbox = createSandboxPanel(tune, TUNE_DEFAULTS, {
@@ -2309,8 +2436,9 @@ window.__tune = tune; window.__applyTune = applyTune; window.__spawn = (type, st
 // ---------- input ----------
 
 // Any control brings the camera back from the zoomed-out view
-const press = (kind, side = 0) => { if (state.introUntil || state.panelOpen) return; state.zoomOut = false; enqueue({ kind, side }); };
-const pressDir = (sdir, dash, shield) => { if (state.introUntil || state.panelOpen) return; state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
+const blocked = () => state.introUntil || state.panelOpen || state.paused || state.shopOpen;
+const press = (kind, side = 0) => { if (blocked()) return; state.zoomOut = false; enqueue({ kind, side }); };
+const pressDir = (sdir, dash, shield) => { if (blocked()) return; state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
 const zoomOut = () => { state.zoomOut = true; };
 
 // Keyboard: W A S D or the arrows are screen directions. F toggles sword / shield mode, and holding Shift uses the
@@ -2319,10 +2447,18 @@ const zoomOut = () => { state.zoomOut = true; };
 const SDIR = { KeyW: 0, ArrowUp: 0, KeyA: 1, ArrowLeft: 1, KeyS: 2, ArrowDown: 2, KeyD: 3, ArrowRight: 3 };
 let spaceHeld = false, spaceUsed = false;
 addEventListener('keydown', e => {
+  if (state.shopOpen) { if (e.code === 'Escape') closeShop(); return; }
   if ((state.phase === 'menu' || state.menuOver) && e.code === 'Escape') { closeMenu(); return; }
+  if (state.paused && !state.menuOver) {
+    if (e.code === 'Escape' && !state.pauseDead) resume();
+    else if ((e.code === 'KeyR' || (e.code === 'Enter' && state.pauseDead)) && !e.repeat) { e.preventDefault(); restartFromPause(); }
+    else if (e.code === 'KeyM' && !e.repeat) levelsFromPause();
+    return;
+  }
   if (state.phase === 'menu' || state.menuOver || state.panelOpen) return;
   if (state.phase === 'intro') { if (!e.repeat) startPlay(); e.preventDefault(); return; }   // any key starts the level
   if (e.code === 'KeyM' && !e.repeat) { openMenu(); return; }
+  if (e.code === 'Escape' && !e.repeat && state.phase === 'play') { openPause(); return; }
   if (state.phase === 'won' && e.code === 'Enter' && !nextBtn.hidden) { nextBtn.click(); return; }
   if (e.code === 'KeyR' && !e.repeat) { restart(); return; }
   if (e.code === 'KeyZ' && !e.repeat) { if (state.zoomOut) state.zoomOut = false; else zoomOut(); return; }
@@ -2911,7 +3047,7 @@ function start() {
     return out;
   };
   // ?level=N opens that level (its intro card first, unless ?intro=0); otherwise the level select
-  if (BOOT !== null) loadLevel(BOOT); else openMenu();   // after a level change's reload: straight into that level
+  if (BOOT !== null) loadLevel(BOOT, TIER); else openMenu();   // after a level change's reload: straight into that level
   // No lights beyond the sun: the warm desk lamp that followed the camera was removed (Jordan, 2026-11-30: it added
   // little for about half the render time). Discuss any dynamic lighting with Jordan first: it is likely expensive.
   world.areaLights = [];
@@ -3020,7 +3156,7 @@ function start() {
     // window.__clock (seconds), when a test sets it, replaces the real clock so frames can be inspected one by one
     const real = Math.min(0.1, (ms - last) / 1000 / SLOW);
     const speed = !SANDBOX_ON ? 1 : sandboxClock.paused ? 0 : tune.speed;
-    const stopped = performance.now() < holdUntil || state.menuOver;   // the level select over a level stops its clock
+    const stopped = performance.now() < holdUntil || state.menuOver || (state.paused && !state.pauseDead) || state.shopOver;   // the level select over a level stops its clock
     const before = gameT;
     if (!stopped) gameT += real * speed;
     const now = window.__clock ?? gameT, dt = window.__clock !== undefined ? 1 / 60 : Math.max(0, gameT - before);
