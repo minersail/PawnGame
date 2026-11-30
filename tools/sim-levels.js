@@ -352,9 +352,9 @@ const badges = run(`(() => { globalThis.showBanner = () => {}; for (const k in b
   out.b = win({ kills: 3, hurt: false, at: 10 });           // everything; Clear already paid
   out.c = win({ kills: 3, hurt: false, at: 10 });           // again: no bonus
   out.timer = (() => { use('Turn the Blade'); state.freshLevel = true; startLevel(0); const a = state.runStart; step(INTRO_ZOOM / 2); const b = state.runStart; step(INTRO_ZOOM + 0.1); return [a, b, state.runStart]; })();
-  out.all = Object.keys(SWIFT).length === 4 && ['First Steps', 'Double Step', 'Turn the Blade', 'Combinations'].every(n => hasBadges(LEVELS.find(L => L.name === n))) && !hasBadges(LEVELS.find(L => L.sandbox)) && !hasBadges(LEVELS[4]);
+  out.all = LEVELS.every(L => L.sandbox ? !hasBadges(L) : hasBadges(L) && swiftTarget(L, 'normal') < swiftTarget(L, 'hard') && swiftTarget(L, 'hard') < Infinity);
   return out; })()`);
-check('badges: Hard locked until a Normal clear; Clear pays 5 once; Flawless, Sweep and Swift pay 10, 10, 15 the first time; the clock starts after the intro zoom; tutorials only',
+check('badges: Hard locked until a Normal clear; Clear pays 5 once; Flawless, Sweep and Swift pay 10, 10, 15 the first time; the clock starts after the intro zoom; every level but the Sandbox, with Normal and Hard Swift targets',
   badges.lockedBefore && badges.a.got === 'clear' && badges.a.bonus === 5 && badges.unlocked && badges.b.got === 'clear,flawless,sweep,swift' && badges.b.bonus === 35 && badges.b.chips === 0
   && badges.c.bonus === 0 && badges.timer[0] === null && badges.timer[1] === null && badges.timer[2] > 0 && badges.all, JSON.stringify(badges));
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');

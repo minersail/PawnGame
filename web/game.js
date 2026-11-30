@@ -1335,10 +1335,15 @@ function checkGoal(now) {
 // (P) once, the first time it is earned for that level and tier; Hard pays 1.5× as with the chips. Saved in localStorage.
 const BADGES = [{ key: 'clear', name: 'Clear', bonus: 5 }, { key: 'flawless', name: 'Flawless', bonus: 10 },
   { key: 'sweep', name: 'Sweep', bonus: 10 }, { key: 'swift', name: 'Swift', bonus: 15 }];
-// Swift targets (P), seconds: about 1.5× the bot's run in tools/sim-runs.js (it neither chains nor dashes but to get past
-// an armored pawn, so a good run beats it), Normal / Hard: First Steps 17.0 / 19.1 s, Double Step 10.7 / 15.9, Turn the Blade 27.1 / 31.4,
-// Combinations 13.1 / 17.3
-const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 }, 'Combinations': { normal: 20, hard: 26 } };
+// Swift targets (P), seconds: about 1.5× the bot's median run in tools/sim-runs.js (it neither chains nor dashes but to
+// get past an armored pawn, so a good run beats it), Normal / Hard: First Steps 17.0 / 19.1 s, Double Step 10.7 / 15.9,
+// Turn the Blade 27.1 / 31.4, Combinations 13.1 / 17.3, The Arena 37.6 / 80.3, Spike Courtyard 18.5 / 38.1, The Knight's
+// Ride 20.7 / 23.5. The bot can't find its way through walls and pits, so The Gauntlet, Crate Rooms, Islands and The Keep
+// have rough guesses from their size and kill count, to tune once played (Jordan, 2026-11-30: badges on every level).
+const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 },
+  'Combinations': { normal: 20, hard: 26 }, 'The Arena': { normal: 56, hard: 120 }, 'The Gauntlet': { normal: 30, hard: 38 },
+  'Crate Rooms': { normal: 50, hard: 62 }, 'Islands': { normal: 40, hard: 50 }, 'Spike Courtyard': { normal: 28, hard: 57 },
+  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 } };
 const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';
