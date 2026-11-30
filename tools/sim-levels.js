@@ -271,10 +271,11 @@ const chips = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); cle
   const out = {}, kill = (type, sq, now) => { dropChips({ type, sq }, now); };
   state.sq = [9, 9]; kill('brute', [4, 4], 0);
   const per = {}; for (const c of state.chips) per[c.sq.join()] = (per[c.sq.join()] ?? 0) + 1;
-  out.brute = state.chips.length; out.red = state.chips.every(c => c.value === 5); out.near = state.chips.every(c => Math.max(Math.abs(c.sq[0] - 4), Math.abs(c.sq[1] - 4)) <= 1 && walkable(...c.sq));
+  out.brute = state.chips.length; out.red = state.chips.every(c => c.value === 5); out.near = state.chips.every(c => { const d = Math.max(Math.abs(c.sq[0] - 4), Math.abs(c.sq[1] - 4)); return d >= 1 && d <= 2 && walkable(...c.sq); });
   out.max2 = Object.values(per).every(n => n <= 2);
   stepChips(1); out.leftAlone = state.chips.length;
-  state.sq = [4, 4]; stepChips(1.1); stepChips(1.11 + CHIP_PULL); out.picked = state.chipCount; out.left = state.chips.length;
+  const c0 = state.chips[0]; state.sq = [c0.sq[0] + 1, c0.sq[1]]; stepChips(1.05); out.nextDoor = !c0.pull;   // the square beside: too far now
+  state.sq = c0.sq.slice(); stepChips(1.1); stepChips(1.11 + CHIP_PULL); out.picked = state.chipCount; out.left = state.chips.length;
   state.sq = [9, 9]; kill('pawn', [2, 2], 2); kill('armored', [2, 2], 2); out.pawnArmored = state.chips.length;
   stepChips(2 + CHIP_FADE - 0.1); out.beforeFade = state.chips.length; stepChips(2 + CHIP_FADE + 0.01); out.faded = state.chips.length;
   kill('checker', [2, 2], 9); kill('checker', [2, 2], 9); kill('checker', [2, 2], 9); out.checkers = state.chips.length;
@@ -282,8 +283,8 @@ const chips = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); cle
   const before = chipTotal; bankChips(); out.banked = chipTotal - before; out.countAfterBank = state.chipCount;
   state.chipCount = 3; startLevel(10); out.restartLoses = state.chipCount === 0 && state.chips.length === 0 && chipTotal === before + 5;
   return out; })()`);
-check('chips: a brute drops 5 (one red chip); it stays till you come near, then is pulled in',
-  chips.brute === 1 && chips.picked === 5 && chips.near && chips.max2 && chips.red && chips.leftAlone === 1 && chips.left === 0, JSON.stringify(chips));
+check('chips: a brute drops 5 (one red chip) 1-2 squares out; it stays till you step onto its square (not beside it), then is pulled in',
+  chips.brute === 1 && chips.nextDoor && chips.picked === 5 && chips.near && chips.max2 && chips.red && chips.leftAlone === 1 && chips.left === 0, JSON.stringify(chips));
 check('chips: pawn 1 + armored 2; left alone they go at the fade time', chips.pawnArmored === 3 && chips.beforeFade === 3 && chips.faded === 0);
 check('chips: every other checker drops one', chips.checkers === 2);
 check('chips: a drop is paid in the fewest chips (7 = red + 2 white)', chips.seven === '5,1,1', chips.seven);

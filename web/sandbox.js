@@ -54,7 +54,8 @@ export const LEVERS = [
     { key: 'chipArmored', label: 'Armored pawn', min: 0, max: 8, step: 1, fmt: v => v + '' },
     { key: 'chipBrute', label: 'Brute, knight', min: 0, max: 12, step: 1, fmt: v => v + '' },
     { key: 'chipChecker', label: 'Checker: 1 chip every', min: 1, max: 4, step: 1, fmt: v => v === 1 ? 'kill' : v + ' kills' },
-    { key: 'chipFade', label: 'Chip lasts', min: 2, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' }] },
+    { key: 'chipFade', label: 'Chip lasts', min: 2, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'chipMagnet', label: 'Magnet reach', min: 0, max: 2, step: 0.125, fmt: v => v.toFixed(2) + ' sq' }] },
   { group: 'Feel', note: 'In every level: screen shake 0.8×, a 100 ms hit-stop and a big shake on a successful parry', items: [
     { key: 'hitstop', label: 'Hit-stop (parries)', min: 0, max: 200, step: 5, fmt: v => v + ' ms' },
     { key: 'shake', label: 'Screen shake', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },

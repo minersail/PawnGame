@@ -458,6 +458,9 @@ const SPARK_LIFE = 0.14;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
 let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 6, CHIP_BLINK = 4;   // (P)
+// the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
+// everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
+let CHIP_MAGNET = 0.375; const CHIP_SCATTER = 2;
 // Chip colours and worth (Jordan, 2026-11-30), lowest first, and the pool slots baked for each (a chip is ~700 splats)
 const CHIP_KINDS = [['white', 1, 16], ['red', 5, 8], ['blue', 10, 4], ['green', 20, 4], ['black', 50, 2]];
 const CHIP_SLOT = CHIP_KINDS.flatMap(([color, value, n]) => Array.from({ length: n }, () => ({ color, value })));   // slot k's colour and worth
@@ -1453,7 +1456,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false,
   spearWindup: SPEAR_WINDUP, spearSq: SPEAR_SQ, spearStun: SPEAR_STUN, checkerStep: CHECKER_STEP, checkerTell: CHECKER_TELL,
   checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN,
-  chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE };
+  chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET };
 const tune = { ...TUNE_DEFAULTS };
 let SANDBOX_ON = false;
 const sandboxClock = { paused: false, step() {} };
@@ -1479,7 +1482,7 @@ function applyTune() {
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun;
   Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute });
-  CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade; CHIP_BLINK = Math.max(0, t.chipFade - 2);
+  CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade; CHIP_MAGNET = t.chipMagnet; CHIP_BLINK = Math.max(0, t.chipFade - 2);
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
   CHECKER_TELL = t.checkerTell * t.windup; CHECKER_JUMP = t.checkerJump; CHECKER_STUN = t.checkerStun; ARMOR_ARC = t.armorArc; BRUTE_STUN = t.bruteStun;
   CAM_SPRING = BASE.CAM_SPRING * t.spring; DANGER_MARKS = t.danger;
@@ -2042,9 +2045,13 @@ function wound(e, by, now) {
 let chipTotal = (() => { try { return Number(localStorage.getItem(CHIP_KEY)) || 0; } catch { return 0; } })();
 function dropChips(e, now) {
   let v = e.type === 'checker' ? (state.checkerKills = (state.checkerKills ?? 0) + 1) % CHECKER_CHIP_EVERY === 1 % CHECKER_CHIP_EVERY ? 1 : 0 : CHIP_DROP[e.type] ?? 1;
-  const sqs = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dz]) => [e.sq[0] + dx, e.sq[1] + dz])
-    .filter(q => inBoard(...q) && !solid(...q) && !LV.pitSet?.has(sqKey(...q)));
-  for (let i = sqs.length - 1; i > 1; i--) { const j = 1 + Math.floor(Math.random() * i); [sqs[i], sqs[j]] = [sqs[j], sqs[i]]; }   // the kill's own square first, the rest shuffled
+  // onto the free squares 1 or 2 out from the kill, never its own (Jordan, 2026-11-30: a bit further from the enemy)
+  const sqs = [];
+  for (let dz = -CHIP_SCATTER; dz <= CHIP_SCATTER; dz++) for (let dx = -CHIP_SCATTER; dx <= CHIP_SCATTER; dx++) {
+    const q = [e.sq[0] + dx, e.sq[1] + dz];
+    if ((dx || dz) && inBoard(...q) && !solid(...q) && !LV.pitSet?.has(sqKey(...q))) sqs.push(q);
+  }
+  for (let i = sqs.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [sqs[i], sqs[j]] = [sqs[j], sqs[i]]; }
   // the drop's worth in the fewest chips, biggest first (Jordan, 2026-11-30); a colour whose slots are all out
   // pays in smaller ones
   const used = new Set(state.chips.map(c => c.k));
@@ -2056,14 +2063,14 @@ function dropChips(e, now) {
     used.add(k); v -= CHIP_SLOT[k].value;
   }
 }
-// Chips land, get pulled in when you stand on or next to their square, and fade if left
+// Chips land, get pulled in when the pawn comes within CHIP_MAGNET squares of one, and fade if left
 function stepChips(now) {
   if (state.phase !== 'play') return;
   const g = groundSquare(now) ?? state.sq;
   state.chips = state.chips.filter(c => {
     if (c.pull) { if (now - c.pull >= CHIP_PULL - 1e-9) { state.chipCount += c.value; state.chipFlash = { t0: now }; hudFx('chip'); return false; } return true; }
     if (now - c.t0 >= CHIP_FADE) return false;
-    if (!state.dead && now - c.t0 >= CHIP_IN && Math.max(Math.abs(c.sq[0] - g[0]), Math.abs(c.sq[1] - g[1])) <= 1) c.pull = now;
+    if (!state.dead && now - c.t0 >= CHIP_IN && Math.hypot(c.sq[0] + c.off[0] - g[0], c.sq[1] + c.off[1] - g[1]) <= CHIP_MAGNET) c.pull = now;
     return true;
   });
 }
