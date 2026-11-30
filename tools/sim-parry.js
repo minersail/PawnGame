@@ -21,7 +21,7 @@ src = `const ART = (function () { ${art}; return { LEVEL_PALETTE, bruteSDF, TABL
 src = src.slice(0, src.indexOf('// ---------- HUD ----------'));
 const el = () => ({ textContent: '', hidden: true, addEventListener() {}, classList: { add() {}, remove() {} } });
 const prelude = `const location = { search: ${JSON.stringify(query)} }; const document = { getElementById: () => (${el.toString()})() };
-const flash = () => {}; const showHp = () => {}; const showStamina = () => {}; const banner = {}; `;
+const flash = () => {}; const showHp = () => {}; const showStamina = () => {}; const showChips = () => {}; const banner = {}; `;
 vm.runInContext(prelude + src + `
 state.phase = "empty";   // no level: the sims place pieces themselves
 this.simFrames = function (pressAt, side, dt, phase) {

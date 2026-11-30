@@ -145,6 +145,7 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
       else if ('udlr'.includes(c)) L.enemies.push({ type: 'pawn', sq: [x, z], dir: FACING[c], still: guard.some(q => q[0] === x && q[1] === z) });
       else if ('UDLRA'.includes(c)) L.enemies.push({ type: 'archer', sq: [x, z], dir: FACING[c === 'A' ? 'd' : c.toLowerCase()], still: true });
       else if (c === 'B') L.enemies.push({ type: 'brute', sq: [x, z], dir: DOWN, still: true });
+      else if (c === 'K') L.enemies.push({ type: 'armored', sq: [x, z], dir: DOWN, still: true });   // armored pawn, guarding, facing down
     });
     L.grid.push(g);
   });
@@ -175,6 +176,12 @@ function recast(name, { swap = [], extra = [], kills }) {
   for (const [x, z, type, f] of extra) L.enemies.push({ type, sq: [x, z], dir: FACING[f], still: false });
   if (kills) L.goal.kills = kills;
 }
+// Combinations (design thread, 2026-11-30; design/combinations-and-chips.md): a tutorial for chained moves, level 4,
+// after Turn the Blade. Station 1: hop up beside a pawn facing left and swing into its blind side; 2: hop, dash through
+// the armored pawn in the gap and turn round with two swings; 3: parry the pawn in the one-wide corridor, then cut.
+LEVELS.splice(LEVELS.findIndex(L => L.name === 'Turn the Blade') + 1, 0, fromMap('Combinations',
+  ['###G###', '###.###', '###d###', '###.###', '###.###', '##...##', '###K###', '###.###', '.......', '.l.....', '.......', '..@....'], 3,
+  { guard: [[3, 2], [1, 9]], intro: ['Chain moves in one swipe: up then right hops, then swings right.', 'Moves queue up, so you can plan two or three ahead.'] }));
 recast('The Gauntlet', { swap: [[2, 4, 'spear', 'd']] });
 recast('Crate Rooms', { swap: [[5, 5, 'armored', 'u']], extra: [[8, 8, 'checker', 'l'], [10, 8, 'checker', 'l'], [10, 10, 'checker', 'l']], kills: 5 });
 recast('Islands', { extra: [[4, 0, 'checker', 'd'], [6, 5, 'checker', 'u'], [8, 5, 'checker', 'u'], [11, 2, 'checker', 'l']], kills: 4 });
@@ -418,6 +425,14 @@ const HEARTS_SHOW = 1.6,   // (the brute's row sits 0.9 over its head, clear of 
   HEART_REST = (i, k, lost) => [-40 - 1.5 * k, 0, 60 + 3 * i + (lost ? 1.5 : 0)];
 const CAM_RIGHT = [Math.cos(20 * Math.PI / 180), 0, -Math.sin(20 * Math.PI / 180)];   // the screen's right on the board (yaw 20°), for rows of camera-facing cards
 const SPARK_LIFE = 0.14;
+// Poker chips (design thread, 2026-11-30; design/combinations-and-chips.md; (P) = placeholder): kills drop chips that
+// bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
+// left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
+// the total is kept per browser. The look is a placeholder until the art thread's chip.
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_FADE = 6, CHIP_BLINK = 4;   // (P)
+const CHIPS_MAX = 32, CHIP_REST = k => [-60 - 1.2 * (k % 16), 0, 80 + 1.2 * Math.floor(k / 16)], CHIP_IN = 0.35, CHIP_PULL = 0.2;
+const CHIP_KEY = 'pawngame.chips';
 // Juice (art thread's prototypes, Jordan's OK 2026-11-30; art/juice/README.md): pooled parts baked far off and placed
 // by the rig. Swing arc while the blade sweeps, then a 0.12 s shrink; dust at a dash's take-off and landing (0.35 s);
 // a parry burst (star 0.1 s, ring 0.4 -> 1.6 over 0.25 s); a flat ivory shell over the player for 0.05 s on a hit.
@@ -564,6 +579,13 @@ function bakeWorld() {
   S.bake();
   // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
   MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
+  // Poker chips (placeholder look until the art thread's): a red disc with an ivory rim, lying flat
+  for (let k = 0; k < CHIPS_MAX; k++) {
+    const c = CHIP_REST(k);
+    S.lathe(c, 0.05, 0.15, { r: [5], em: true }, { res: 0.03, tag: `chip${k}` });
+    S.lathe(add(c, [0, 0.03, 0]), 0.03, 0.105, { r: [29], em: true }, { res: 0.03, tag: `chip${k}` });
+    S.bake();
+  }
   // Juice parts (see FX_REST)
   // sized to the blade's hit shape (Jordan: the arc looked smaller than the sword's reach): over the live sweep the
   // contact points run from ~0.6 to ~1.79 from the pawn's centre, at ~0.6 high, plus the blade's 0.05 contact radius
@@ -801,6 +823,7 @@ const state = {
   hp: PLAYER_HP,
   stamina: STAMINA, staminaAt: null,   // units left; when the next unit refills (null when full)
   hurtAt: -Infinity,  // when the player was last hit
+  chips: [], chipCount: 0,   // chips on the board { k (pool slot), sq, from, t0, off, pull }; this level's chips picked up
   boxes: [],          // this level's cardboard boxes: { k (pool slot), sq, broken }
   levelAt: 0, introUntil: 0,   // when play started (the spikes' beat counts from it); the opening zoom-out's end
   dead: null          // the cut, once the last hit point is gone
@@ -882,7 +905,7 @@ function respawn(now) {
 }
 function startLevel(now) {
   Object.assign(state, { sq: LV.start.sq.slice(), phi: phiOf(LV.start.dir), act: null, dead: null, hp: PLAYER_HP,
-    hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true,
+    hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true, chips: [], chipCount: 0, checkerKills: 0,
     phase: EMPTY ? 'empty' : state.hold || 'play', levelAt: now, introUntil: 0 });
   state.boxes = LV.boxes.map((sq, k) => ({ k, sq, broken: false }));
   // a freshly loaded level opens zoomed out on the whole board, then eases in (a restart doesn't)
@@ -903,7 +926,7 @@ function startLevel(now) {
       if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
     }
   }
-  taken.textContent = 0; showHp(); showStamina(); showLevel();
+  taken.textContent = 0; showHp(); showStamina(); showChips(); showLevel();
 }
 // The Sandbox's spawn buttons: one enemy of a type drops in on a random free square at least 3 squares from the
 // player (in both directions' larger), facing the player. Returns false when every one of that type is out.
@@ -1134,6 +1157,7 @@ function stepArrows(prevNow, now, stage, rig) {
 function checkGoal() {
   if (state.phase !== 'play' || state.act || state.dead || goalLit() || !same(state.sq, LV.goal.sq)) return;
   state.phase = 'won';
+  bankChips();   // a level's chips count only once it is won
   showBanner('won');
 }
 
@@ -1297,6 +1321,7 @@ function step(now) {
   if (state.dead) { state.act = null; clearQueue(); }
   advance(now);
   stepEnemies(now);
+  stepChips(now);
   checkGoal();
   // Rebase so render coordinates stay small however far the pawn walks.
   // Shifts are even, so every square keeps its colour and nothing visibly moves.
@@ -1327,7 +1352,8 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT, zoom: 1, spring: CAM_FOLLOW, hitShapes: false, danger: DANGER_MARKS, perf: false,
   hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false,
   spearWindup: SPEAR_WINDUP, spearSq: SPEAR_SQ, spearStun: SPEAR_STUN, checkerStep: CHECKER_STEP, checkerTell: CHECKER_TELL,
-  checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN };
+  checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN,
+  chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE };
 const tune = { ...TUNE_DEFAULTS };
 let SANDBOX_ON = false;
 const sandboxClock = { paused: false, step() {} };
@@ -1352,6 +1378,8 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun;
+  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute });
+  CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade; CHIP_BLINK = Math.max(0, t.chipFade - 2);
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
   CHECKER_TELL = t.checkerTell * t.windup; CHECKER_JUMP = t.checkerJump; CHECKER_STUN = t.checkerStun; ARMOR_ARC = t.armorArc; BRUTE_STUN = t.bruteStun;
   CAM_SPRING = BASE.CAM_SPRING * t.spring; DANGER_MARKS = t.danger;
@@ -1829,10 +1857,43 @@ function wound(e, by, now) {
   }
   return e.hp <= 0;
 }
+// Chips: a kill's drop scatters onto the kill's square and the free ones round it, at most 2 a square
+let chipTotal = (() => { try { return Number(localStorage.getItem(CHIP_KEY)) || 0; } catch { return 0; } })();
+function dropChips(e, now) {
+  let n = e.type === 'checker' ? (state.checkerKills = (state.checkerKills ?? 0) + 1) % CHECKER_CHIP_EVERY === 1 % CHECKER_CHIP_EVERY ? 1 : 0 : CHIP_DROP[e.type] ?? 1;
+  const sqs = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dz]) => [e.sq[0] + dx, e.sq[1] + dz])
+    .filter(q => inBoard(...q) && !solid(...q) && !LV.pitSet?.has(sqKey(...q)));
+  for (let i = sqs.length - 1; i > 1; i--) { const j = 1 + Math.floor(Math.random() * i); [sqs[i], sqs[j]] = [sqs[j], sqs[i]]; }   // the kill's own square first, the rest shuffled
+  const used = new Set(state.chips.map(c => c.k));
+  for (let k = 0, i = 0; n > 0 && sqs.length && k < CHIPS_MAX; k++) {
+    if (used.has(k)) continue;
+    const q = sqs[i % sqs.length], j = Math.floor(i / sqs.length);
+    if (j > 1) break;   // every square has 2
+    state.chips.push({ k, sq: q.slice(), from: e.sq.slice(), t0: now, off: [(j ? 0.18 : -0.12) + 0.06 * Math.random(), (j ? -0.14 : 0.1)], pull: null });
+    n--; i++;
+  }
+}
+// Chips land, get pulled in when you stand on or next to their square, and fade if left
+function stepChips(now) {
+  if (state.phase !== 'play') return;
+  const g = groundSquare(now) ?? state.sq;
+  state.chips = state.chips.filter(c => {
+    if (c.pull) { if (now - c.pull >= CHIP_PULL) { state.chipCount++; hudFx('chip'); return false; } return true; }
+    if (now - c.t0 >= CHIP_FADE) return false;
+    if (!state.dead && now - c.t0 >= CHIP_IN && Math.max(Math.abs(c.sq[0] - g[0]), Math.abs(c.sq[1] - g[1])) <= 1) c.pull = now;
+    return true;
+  });
+}
+function bankChips() {
+  chipTotal += state.chipCount; state.chipCount = 0;
+  try { localStorage.setItem(CHIP_KEY, String(chipTotal)); } catch {}
+  hudFx('bank');
+}
 function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
   e.cut = cut ?? cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, e.type === 'checker' ? ep.y : 0, ep.z],
     cutPart: `e${e.i}cut`, stage, rig, phi: ep.phi });
   e.mode = 'dying'; e.t0 = now; e.dirty = true;
+  dropChips(e, now);
   state.taken++;
   taken.textContent = state.taken;
   for (let k = 0; k < KILL_REFILL && state.stamina < STAMINA; k++) gainStamina(now);   // a kill refills one unit
@@ -1881,7 +1942,10 @@ function showHp() {
 }
 const edgeEl = Object.assign(document.createElement('div'), { className: 'edge-fx' });
 document.body.append(edgeEl);
+const chipsEl = document.getElementById('chips');
+function showChips() { chipsEl.textContent = `${state.chipCount} · ${chipTotal}`; }
 hudFx = kind => {
+  if (kind === 'chip' || kind === 'bank') { showChips(); replay(chipsEl, kind === 'chip' ? 'chip-pop' : 'glint'); }
   if (kind === 'hurt') replay(edgeEl, 'hurt-edge');
   if (kind === 'empty') replay(stEl, 'empty-flash');
 };
@@ -2272,6 +2336,27 @@ function start() {
       if (bu >= 0 && bu < FX_T.ring) rig.set('fxBurstRing', uniform(0.4 + 1.2 * bu / FX_T.ring), FX_REST.burst, fb.at); else rig.set('fxBurstRing', ...HIDDEN);
       const su2 = rt - (state.fxShell ?? -9);
       if (su2 >= 0 && su2 < FX_T.shell && !state.dead) rig.set('fxShell', p.A, FX_REST.shell, [p.x, p.y, p.z]); else rig.set('fxShell', ...HIDDEN);
+      {   // chips: bounce in from the kill, lie spinning slowly, blink before they go, fly to the pawn when pulled
+        const live = new Map(state.chips.map(c => [c.k, c]));
+        for (let k = 0; k < CHIPS_MAX; k++) {
+          const c = live.get(k);
+          if (!c) { rig.set(`chip${k}`, ...HIDDEN); continue; }
+          const [tx, tz] = toRender(c.sq), at = [tx + c.off[0] * SQ, 0.02, tz + c.off[1] * SQ], u = p.now - c.t0;
+          let pos = at, sc = 1;
+          if (u < CHIP_IN) {
+            const f = Math.max(0, u / CHIP_IN), [fx, fz] = toRender(c.from);
+            pos = [fx + (at[0] - fx) * f, 0.02 + 0.7 * 4 * f * (1 - f), fz + (at[2] - fz) * f];
+            sc = 0.6 + 0.4 * f;
+          } else if (u < CHIP_IN + 0.12) pos = [at[0], 0.02 + 0.12 * Math.sin(Math.PI * (u - CHIP_IN) / 0.12), at[2]];   // a little second bounce
+          if (c.pull) {
+            const f = ease(Math.min(1, (p.now - c.pull) / CHIP_PULL));
+            pos = [at[0] + (p.x - at[0]) * f, at[1] + (p.y + 0.5 - at[1]) * f, at[2] + (p.z - at[2]) * f];
+            sc = 1 - 0.6 * f;
+          } else if (u >= CHIP_BLINK && Math.floor((u - CHIP_BLINK) / 0.12) % 2) { rig.set(`chip${k}`, ...HIDDEN); continue; }
+          const A = rotY(p.now * 2 + k), s3 = sc;
+          rig.set(`chip${k}`, A.map(v => v * s3), CHIP_REST(k), pos);
+        }
+      }
       for (const e of enemies) {   // heart meters
         const n = maxHp(e);
         if (n < 2) continue;

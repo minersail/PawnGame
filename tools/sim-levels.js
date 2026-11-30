@@ -15,19 +15,19 @@ run(`this.use = function (name) {
 this.hopFrom = function (sq, dir, kind) { state.sq = sq.slice(); state.phi = phiOf(dir); state.act = null; state.stamina = STAMINA; return startHop(kind, 0); };`);
 
 // ---- the maps ----
-const levels = run(`LEVELS.slice(4, 9).map(L => ({ name: L.name, w: L.w, h: L.h, kills: L.goal.kills, start: L.start.sq,
+const levels = run(`LEVELS.slice(5, 10).map(L => ({ name: L.name, w: L.w, h: L.h, kills: L.goal.kills, start: L.start.sq,
   walls: L.walls.length, boxes: L.boxes.length, pits: L.pits.length, spikes: L.spikes.length,
   enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
 for (const L of levels) console.log('     ', JSON.stringify(L));
-check('five new levels and the Sandbox, 10 in all', run('LEVELS.length') === 10 && run('LEVELS[9].sandbox') === true);
+check('Combinations, five new levels and the Sandbox, 11 in all', run('LEVELS.length') === 11 && run('LEVELS[10].sandbox') === true && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
 check('every enemy in every level fits its pool', run(`LEVELS.every(L => TYPES.every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
 check('kills (with the new mobs): 2, 5, 4, 5, 6', levels.map(L => L.kills).join() === '2,5,4,5,6');
-check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS[7]; return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
-check('archers and the brute guard; the rest march', run(`LEVELS.slice(4, 9).every(L => L.enemies.every(e => e.type === 'archer' || e.type === 'brute' ? e.still : !e.still))`));
+check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS.find(L => L.name === 'Spike Courtyard'); return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
+check('archers and the brute guard; the rest march', run(`LEVELS.slice(5, 10).every(L => L.enemies.every(e => e.type === 'archer' || e.type === 'brute' ? e.still : !e.still))`));
 
 // every map level can be finished: the goal and enough enemies reachable from the start by hops (boxes break) and
 // dashes over one pit
-const reach = run(`LEVELS.slice(4, 9).map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
+const reach = run(`[LEVELS[3], ...LEVELS.slice(5, 10)].map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
   const floor = k => L.has.has(k) && !L.wallSet.has(k);
   while (q.length) { const [x, z] = q.shift();
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const n of [[x + dx, z + dz], [x + 2 * dx, z + 2 * dz]]) {
@@ -36,7 +36,7 @@ const reach = run(`LEVELS.slice(4, 9).map(L => { const seen = new Set([L.start.s
       seen.add(k); q.push(n); } }
   return { name: L.name, goal: seen.has(L.goal.sq.join()), enemies: L.enemies.filter(e => seen.has(e.sq.join())).length, kills: L.goal.kills }; })`);
 for (const r of reach) check(`${r.name} can be finished`, r.goal && r.enemies >= r.kills, JSON.stringify(r));
-check('every enemy stands alone on a floor square (no wall, box, pit or spike)', run(`LEVELS.slice(4, 9).every(L => {
+check('every enemy stands alone on a floor square (no wall, box, pit or spike)', run(`LEVELS.slice(5, 10).every(L => {
   const keys = L.enemies.map(e => e.sq.join()), boxes = new Set((L.boxes ?? []).map(b => (b.sq ?? b).join())), spikes = new Set((L.spikes ?? []).map(q => (q.sq ?? q).join()));
   return new Set(keys).size === keys.length && keys.every(k => L.has.has(k) && !L.wallSet.has(k) && !L.pitSet.has(k) && !boxes.has(k) && !spikes.has(k) && k !== L.start.sq.join()); })`));
 
@@ -224,5 +224,25 @@ const chain = inputs => run(`(() => { const L0 = LV; LV = { has: new Set(Array.f
   LV = L0; return most; })()`);
 const cc = { hopHop: chain([[0, 0], [0.05, 0]]), hopSwing: chain([[0, 0], [0.05, 3]]), hopSwingSwing: chain([[0, 0], [0.05, 3], [0.1, 1]]) };
 check('combo: hop into hop is no chain; hop into swing is 1; and a swing back is 2', cc.hopHop === 0 && cc.hopSwing === 1 && cc.hopSwingSwing === 2, JSON.stringify(cc));
+// ---- poker chips (design/combinations-and-chips.md) ----
+const chips = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); clearEnemies(); state.phase = 'play'; state.dead = null; state.act = null;
+  const out = {}, kill = (type, sq, now) => { dropChips({ type, sq }, now); };
+  state.sq = [9, 9]; kill('brute', [4, 4], 0);
+  const per = {}; for (const c of state.chips) per[c.sq.join()] = (per[c.sq.join()] ?? 0) + 1;
+  out.brute = state.chips.length; out.near = state.chips.every(c => Math.max(Math.abs(c.sq[0] - 4), Math.abs(c.sq[1] - 4)) <= 1 && walkable(...c.sq));
+  out.max2 = Object.values(per).every(n => n <= 2);
+  stepChips(1); out.leftAlone = state.chips.length;
+  state.sq = [4, 4]; stepChips(1.1); stepChips(1.11 + CHIP_PULL); out.picked = state.chipCount; out.left = state.chips.length;
+  state.sq = [9, 9]; kill('pawn', [2, 2], 2); kill('armored', [2, 2], 2); out.pawnArmored = state.chips.length;
+  stepChips(2 + CHIP_FADE - 0.1); out.beforeFade = state.chips.length; stepChips(2 + CHIP_FADE + 0.01); out.faded = state.chips.length;
+  kill('checker', [2, 2], 9); kill('checker', [2, 2], 9); kill('checker', [2, 2], 9); out.checkers = state.chips.length;
+  const before = chipTotal; bankChips(); out.banked = chipTotal - before; out.countAfterBank = state.chipCount;
+  state.chipCount = 3; startLevel(10); out.restartLoses = state.chipCount === 0 && state.chips.length === 0 && chipTotal === before + 5;
+  return out; })()`);
+check('chips: a brute drops 5 round its square, 2 a square at most; they stay till you come near, then all are pulled in',
+  chips.brute === 5 && chips.near && chips.max2 && chips.leftAlone === 5 && chips.picked === 5 && chips.left === 0, JSON.stringify(chips));
+check('chips: pawn 1 + armored 2; left alone they go at the fade time', chips.pawnArmored === 3 && chips.beforeFade === 3 && chips.faded === 0);
+check('chips: every other checker drops one', chips.checkers === 2);
+check('chips: a win banks them; a restart loses the unbanked ones', chips.banked === 5 && chips.countAfterBank === 0 && chips.restartLoses);
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);

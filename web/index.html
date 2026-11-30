@@ -70,6 +70,11 @@
   .pip.lost-now { animation: lost 0.3s steps(3) forwards; }
   @keyframes lost { 0% { color: #fff4dc; } 40% { color: #a8443a; } 100% { color: #3a2f2a; } }
   /* Stamina: the spent pip pops (scales up, fades), 0.2 s */
+  /* Chips: the counter pops gold on each pickup; glints when a won level banks them */
+  #chips { display: inline-block; }
+  #chips.chip-pop { animation: chip-pop 0.22s ease-out; }
+  @keyframes chip-pop { 0% { transform: scale(1); } 35% { transform: scale(1.35); color: #e8c25a; } 100% { transform: scale(1); } }
+  #chips.glint { animation: glint 0.5s steps(4); }
   .pip.pop { animation: pop 0.2s ease-out forwards; }
   @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.6); color: #fff4dc; } 100% { transform: scale(1); color: #3a2f2a; } }
   /* Stamina: a refilled pip glints white with a little sparkle, 0.25 s */
@@ -249,6 +254,8 @@
   <span id="hp" class="stat" aria-live="polite">■■■</span>
   <span class="label">Stamina</span>
   <span id="stamina" class="stat">◆◆◆</span>
+  <span class="label">Chips</span>
+  <span id="chips" class="stat" title="This level · banked">0 · 0</span>
 </div>
 
 <div id="flash" class="flash" hidden></div>
