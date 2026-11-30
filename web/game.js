@@ -564,7 +564,9 @@ function bakeWorld() {
   // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
   MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
   // Juice parts (see FX_REST)
-  FX.sculptSwingArcCells(S, FX_REST.arc, 'fxArc', ARC_GROUPS); S.bake();
+  // sized to the blade's hit shape (Jordan: the arc looked smaller than the sword's reach): over the live sweep the
+  // contact points run from ~0.6 to ~1.79 from the pawn's centre, at ~0.6 high, plus the blade's 0.05 contact radius
+  FX.sculptSwingArcCells(S, FX_REST.arc, 'fxArc', ARC_GROUPS, { r0: 0.55, r1: 1.84 }); S.bake();
   for (let k = 0; k < DUST_N; k++) { FX.sculptDustCloud(S, FX_REST.dust(k), `fxDust${k}`, 1.3); S.bake(); }
   FX.sculptParryBurst(S, FX_REST.burst, 'fxBurst', 1.4); S.bake();
   {   // the hit flash: the pawn's body, flat ivory, a little inflated and coarse (no shading to resolve)
