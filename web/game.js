@@ -974,12 +974,17 @@ function checkGoal() {
 // shield is up, or the pawn is in the air) and recovery (cancellable). TRANSITIONS says which queued moves may start
 // from each action and phase; any other move waits in the queue. The animation follows from the same clock
 // (sideChannels cross-fades a cancel), so gameplay drives the look and contact can sample any instant.
-const PHASES = { hop: [0.22, 0.7], dash: [0.15, 0.72], swing: ACTIVE.swing, parry: ACTIVE.parry };
+const PHASES = { hop: [0.22, 0.7], dash: [0.15, 0.72], swing: ACTIVE.swing.slice(), parry: ACTIVE.parry.slice() };
+// Where a hop or dash has landed (whatever the sandbox sets its recovery to: a hop never chains into another before),
+// and where a swing or parry may turn into a hop or dash (the sandbox can push this later than its recovery's start)
+const LAND = { hop: PHASES.hop[1], dash: PHASES.dash[1] };
+const MOVE_AFTER = { swing: PHASES.swing[1], parry: PHASES.parry[1] };
+let SWING_WIND = 1;   // the swing's wind-up length against its default (sandbox)
 const ANY = ['swing', 'parry', 'hop', 'dash'];
 // A hop's or dash's wind-up (the crouch) lasts 0.13 s, too short to react in, so a swing or parry pressed then is
 // almost always the next move of a combo (an L swipe's second leg lands there). It waits for the recovery instead of
 // cancelling the hop. ?hopcancel=1 lets it cancel the hop and stay on the square, as the design's table has it.
-const HOP_CANCEL = [];   // PLACEHOLDER: ['swing', 'parry'] would follow the design's table
+const HOP_CANCEL = [];   // PLACEHOLDER: ['swing', 'parry'] would follow the design's table (the sandbox's hop-cancel toggle)
 const TRANSITIONS = {
   hop: { windup: HOP_CANCEL, recovery: ANY },
   dash: { windup: HOP_CANCEL, recovery: ANY },
@@ -1017,7 +1022,7 @@ function enterSide(next, from, yaw, now) {
     if (d < best) { best = d; u0 = t; }
   }
   const debt = yaw - (state.phi + moveChannels(next.kind, u0, next.side, next.q).turn);
-  state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now - u0 * DURATION[next.kind], u0, tb: now, from, debt };
+  state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now - tOf(next.kind, u0), u0, tb: now, from, debt };
 }
 // Start a hop or dash the way the pawn faces, if it may: never onto an enemy (its square, or the one it is hopping
 // into), off the board or through a lit goal. A dash passes over its first square, enemy or not. Out of stamina, a
@@ -1037,6 +1042,15 @@ function startHop(kind, now) {
 }
 // End the current action where it stands: a hop or dash lands (only from its recovery, where it already has), and a
 // swing's or parry's quarter turn counts, cancelled or not
+// A hop or dash cut short before it landed: the pawn takes its new square at once, and the travel and height it still had
+// left fade out over the time the hop had left to land (pose adds state.carry), so nothing snaps
+function carry(a, now) {
+  const u = actU(a, now);
+  if (u >= LAND[a.kind]) return;
+  const dash = a.kind === 'dash', h = (dash ? dashPose : hopPose)(u), n = dash ? DASH_SQUARES : 1;
+  const back = n * SQ * (h.along - 1);
+  state.carry = { dx: a.dir[0] * back, dz: a.dir[1] * back, y: h.y, t0: now, dur: Math.max(0.04, (LAND[a.kind] - u) * DURATION[a.kind]) };
+}
 function settle(a, landed) {
   if (a.kind === 'hop' || a.kind === 'dash') {
     if (landed) { const n = a.kind === 'dash' ? DASH_SQUARES : 1; state.sq[0] += n * a.dir[0]; state.sq[1] += n * a.dir[1]; }
@@ -1070,6 +1084,8 @@ function advance(now) {
   if (!next) { take(); return; }   // no move that way (behind, with ?behind=none)
   const side = next.kind === 'swing' || next.kind === 'parry';
   if (a && !TRANSITIONS[a.kind][ph].includes(next.kind)) return;   // not from here: it waits (until it expires)
+  if (a && !side && (a.kind === 'hop' || a.kind === 'dash') && actU(a, now) < LAND[a.kind]) return;   // a hop follows a landing
+  if (a && !side && (a.kind === 'swing' || a.kind === 'parry') && actU(a, now) < MOVE_AFTER[a.kind]) return;
   if (!a) {
     take();
     if (side) state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now };
@@ -1081,6 +1097,7 @@ function advance(now) {
     const fromSide = a.kind === 'swing' || a.kind === 'parry';
     const from = fromSide ? sideChannels(a, now) : hopChannels(a, now);
     const yaw = state.phi + (fromSide ? from.turn : 0);
+    if (!fromSide && ph === 'recovery') carry(a, now);   // still in the air: the rest of the travel blends into the swing
     settle(a, ph === 'recovery');
     enterSide(next, from, yaw, now);
   } else {
@@ -1134,7 +1151,8 @@ let KILL_REFILL = 1;   // stamina units a kill refills
 const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BLEND, buffer: QUEUE_EXPIRY,
   hp: PLAYER_HP, god: false, stamina: STAMINA, refill: STAMINA_REFILL, killRefill: KILL_REFILL, dashSquares: DASH_SQUARES,
   arc: 1, invuln: INVULN, enemySpeed: 1, windup: 1, arrowSpeed: ARROW_SPEED, stun: STUN, freeze: false,
-  hitstop: 0, shake: 0, zoom: 1, spring: 1, hitShapes: false, danger: DANGER_MARKS, perf: false };
+  hitstop: 0, shake: 0, zoom: 1, spring: 1, hitShapes: false, danger: DANGER_MARKS, perf: false,
+  hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false };
 const tune = { ...TUNE_DEFAULTS };
 let SANDBOX_ON = false;
 const sandboxClock = { paused: false, step() {} };
@@ -1143,7 +1161,13 @@ function applyTune() {
   const t = SANDBOX_ON ? tune : TUNE_DEFAULTS;
   HOP = BASE.HOP * t.hop; DASH = BASE.DASH * t.dash; SWING = BASE.SWING * t.swing;
   PARRY_BASE = BASE.PARRY_BASE * t.parry; PARRY_HOLD = BASE.PARRY_HOLD * t.parry; PARRY = PARRY_BASE + PARRY_HOLD;
-  Object.assign(DURATION, { hop: HOP, dash: DASH, swing: SWING, parry: PARRY });
+  SWING_WIND = t.swingWind;
+  Object.assign(DURATION, { hop: HOP, dash: DASH, swing: SWING * (0.75 + 0.25 * SWING_WIND), parry: PARRY });
+  // Blends: where a hop or dash may turn into a swing or parry (its recovery starts), where a swing or parry may turn
+  // into a hop or dash, and whether a hop's crouch cancels into a swing or parry
+  PHASES.hop[1] = t.hopAttack; PHASES.dash[1] = t.dashAttack;
+  MOVE_AFTER.swing = Math.max(PHASES.swing[1], t.swingMove); MOVE_AFTER.parry = Math.max(PHASES.parry[1], t.parryMove);
+  HOP_CANCEL.length = 0; if (t.hopCancel) HOP_CANCEL.push('swing', 'parry');
   BLEND = t.blend; QUEUE_EXPIRY = t.buffer;
   PLAYER_HP = t.hp; STAMINA = t.stamina; STAMINA_REFILL = t.refill; KILL_REFILL = t.killRefill; DASH_SQUARES = t.dashSquares;
   ARC = BASE.ARC * t.arc; INVULN = t.invuln;
@@ -1187,7 +1211,19 @@ function moveChannels(kind, u, side, q = 1) {
     shSweep: b.shield.sweep, shFace: b.shield.face, shY: b.shield.y, shR: b.shield.r, shTilt: b.shield.tilt,
     slashing: false, parrying: b.parrying };
 }
-const actU = (a, now) => Math.min(1, Math.max(a.u0 ?? 0, (now - a.t0) / DURATION[a.kind]));
+// A move's progress u from the seconds since it started, and back. The swing's wind-up (u 0–0.25) can be stretched
+// or shortened by the sandbox's wind-up lever (SWING_WIND × its default length) without changing the slash and recovery.
+const uOf = (kind, e) => {
+  if (kind !== 'swing' || SWING_WIND === 1) return e / DURATION[kind];
+  const wind = 0.25 * SWING * SWING_WIND, rest = 0.75 * SWING;
+  return e < wind ? 0.25 * e / wind : 0.25 + 0.75 * (e - wind) / rest;
+};
+const tOf = (kind, u) => {
+  if (kind !== 'swing' || SWING_WIND === 1) return u * DURATION[kind];
+  const wind = 0.25 * SWING * SWING_WIND;
+  return u < 0.25 ? wind * u / 0.25 : wind + (u - 0.25) / 0.75 * 0.75 * SWING;
+};
+const actU = (a, now) => Math.min(1, Math.max(a.u0 ?? 0, uOf(a.kind, now - a.t0)));
 // The channels of the current side move at `now`, cross-faded from where a cancelled move left off. This is the
 // cross-fade K.machine does (smoothstep over BLEND seconds from a snapshot), written as a function of the game clock
 // so contact sub-steps can sample any instant. The body's turn blends over the rest of the move instead, so a
@@ -1225,6 +1261,11 @@ function pose(now) {
     ({ slashing, parrying } = c);
     phi += c.turn;
     A = K.M.mul(scaleY(c.sy), rotY(phi));
+  }
+  const cr = state.carry;
+  if (cr && now < cr.t0 + cr.dur && (a?.kind === 'swing' || a?.kind === 'parry')) {
+    const k = 1 - ease(Math.max(0, (now - cr.t0) / cr.dur));
+    x += cr.dx * k; z += cr.dz * k; y += cr.y * k;
   }
   const hurt = now - state.hurtAt;   // flinch when hit: a sharp squash that rings out
   if (hurt >= 0 && hurt < 0.45) A = K.M.mul(scaleY(1 - 0.16 * Math.exp(-7 * hurt) * Math.cos(hurt * 28)), A);

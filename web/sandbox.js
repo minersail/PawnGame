@@ -16,6 +16,13 @@ export const LEVERS = [
     { key: 'parry', label: 'Parry', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { key: 'blend', label: 'Cancel blend', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
     { key: 'buffer', label: 'Input buffer', min: 0.1, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
+  { group: 'Blends', note: 'Where one move may turn into the next (fractions of the move)', items: [
+    { key: 'hopAttack', label: 'Hop → attack from', min: 0.3, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
+    { key: 'dashAttack', label: 'Dash → attack from', min: 0.3, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
+    { key: 'swingMove', label: 'Swing → move from', min: 'default', max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+    { key: 'parryMove', label: 'Parry → move from', min: 'default', max: 1, step: 0.01, fmt: v => v.toFixed(2) },
+    { key: 'swingWind', label: 'Swing wind-up', min: 0.2, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'hopCancel', label: 'Hop crouch cancels into attack', kind: 'toggle' }] },
   { group: 'Player stats', items: [
     { key: 'hp', label: 'Hit points', min: 1, max: 10, step: 1, fmt: v => String(v) },
     { key: 'god', label: 'God mode', kind: 'toggle' },
@@ -149,7 +156,8 @@ export function createSandboxPanel(tune, defaults, hooks) {
         sec.append(el('label', { className: 'tog' }, el('span', { textContent: it.label }), box));
       } else {
         const id = 'sb-' + it.key;
-        const input = el('input', { type: 'range', id, min: it.min, max: it.max, step: it.step, value: tune[it.key] });
+        const min = it.min === 'default' ? defaults[it.key] : it.min;   // a lever that can only go later than now
+        const input = el('input', { type: 'range', id, min, max: it.max, step: it.min === 'default' ? 'any' : it.step, value: tune[it.key] });
         const val = el('output', { htmlFor: id });
         const reset = el('button', { type: 'button', className: 'reset', textContent: '↺', title: 'Reset to ' + it.fmt(defaults[it.key]) });
         const row = el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: it.label }), val, reset, input);

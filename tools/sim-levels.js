@@ -141,5 +141,21 @@ const reborn = run(`(() => { tune.freeze = false; state.dead = { t0: 0 }; state.
 check('Sandbox: dying respawns in place', reborn);
 run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune();`);
 
+// ---- the Sandbox's blends ----
+const blend = (hopAttack, swingWind = 1) => run(`(() => { use('Sandbox'); SANDBOX_ON = true; Object.assign(tune, TUNE_DEFAULTS, { hopAttack: ${hopAttack}, swingWind: ${swingWind} }); applyTune();
+  state.sq = [6, 8]; state.phi = phiOf([0, -1]); state.act = null; clearQueue(); state.carry = null;
+  startHop('hop', 0); enqueue({ kind: 'swing', side: 1 });
+  let last = null, jump = 0, swingAt = null, live = null;
+  for (let t = 0; t < 1.6; t += 1 / 60) { step(t); const p = pose(t);
+    if (!swingAt && state.act?.kind === 'swing') swingAt = +t.toFixed(3);
+    if (live === null && p.slashing) live = +t.toFixed(3);
+    if (last) jump = Math.max(jump, Math.hypot(p.x - last[0], p.z - last[1])); last = [p.x, p.z]; }
+  const out = { swingAt, live, jump: +jump.toFixed(3), sq: state.sq.join() };
+  Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune(); return out; })()`);
+const b0 = blend(0.7), b1 = blend(0.4), b2 = blend(0.4, 0.5);
+console.log('      blends', JSON.stringify({ b0, b1, b2 }));
+check('blends: an earlier hop→attack starts the swing sooner and lands on the square with no snap', b1.swingAt < b0.swingAt - 0.15 && b1.sq === '6,7' && b1.jump < 0.2 && b0.sq === '6,7', JSON.stringify(b1));
+check('blends: a shorter swing wind-up brings the live blade sooner', b2.live < b1.live - 0.05, JSON.stringify([b1.live, b2.live]));
+
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);
