@@ -10,6 +10,7 @@ import * as ART from './level-art.js';   // level art from the art thread: frame
 import * as FX from './fx-art.js';   // juice effects (art thread): swing arc, dash dust, parry burst
 import { markSVG } from './combo-mark.js';   // the combo annotation mark (art thread, Wedge)
 import * as BOSS from './boss-art.js';   // the knight boss and the poker chip (art thread)
+import { CARDS, iconSVG } from './intro-cards.js';   // the intro cards' tips and pixel icons (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
 
@@ -170,7 +171,7 @@ LEVELS.push(
 // from its spawn buttons (pool: the most of each type it can field at once: 9 of each, 3 brutes, Jordan 2026-11-30); dying respawns the player in place.
 // The first chess-piece boss (design thread, 2026-11-30; design/knight-boss.md): an open 10×10 board, the knight on the
 // far edge; 2 kills, the knight and its unseated rider
-const KNIGHT_ON = false;   // held back while the rider gets its spear (Jordan, 2026-11-30): the level and the spawn button
+const KNIGHT_ON = true;   // the knight boss: its level and Sandbox spawn button (off while the rider got its spear, 2026-11-30)
 if (KNIGHT_ON) LEVELS.push(fromMap("The Knight's Ride", Array.from({ length: 10 }, (_, z) => z === 0 ? '....GN....' : z === 9 ? '.....@....' : '..........'), 2,
   { intro: ['The knight leaps in an L, over anything. Its 8 squares light up before it goes; stay off its path.', 'Two hits knock its rider off. Four bring it down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
@@ -250,8 +251,14 @@ let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 1.2, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75%
 const KNIGHT_HP = 4, KNIGHT_UNSEAT = 2, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 1;   // (P) hits that unseat the rider; the path's stun
 const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1, 2], [-1, 2]];
-const RIDER_SQUARES = [[1, -1], [1, 0], [1, 1]];   // (P) the rider swing's squares, in the knight's frame (x right, -z ahead)
-const RIDER_PIVOT = [0, 1.02, 0.6];   // the rider's seat (boss-art KNIGHT.saddle), about which it turns to swing
+// The rider's spear (Jordan, 2026-11-30: the sword couldn't reach) sweeps one side, the side the player is on (straight
+// ahead or behind: either). Its geometry decides what it hits (Jordan); these are the squares a pawn standing on them gets
+// hit on (tools/sim-levels.js checks them against the sweep), in the knight's frame (x right, -z ahead) for side +1: the
+// three beside it, plus two out level with it and two out one back (the grip sits behind the knight's centre).
+const RIDER_SQUARES = [[1, -1], [1, 0], [1, 1], [2, 0], [2, 1]];
+const RIDER_PIVOT = [0, 1.02, 0.6];   // the rider's seat (boss-art KNIGHT.saddle)
+const RIDER_GRIP = side => [side * 0.24, 1.44, 0.6];   // boss-art riderGrip: the spear turns about the vertical through it
+const SPEAR_REACH = 2.25, SPEAR_PITCH = 0.2, SPEAR_AIM = { rest: 0.3, front: 1.1, back: -0.62 };   // boss-art RIDER_SPEAR
 const KNIGHT_TOP = 2.1, RIDER_FALL = 0.35;
 const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : 1, maxHp = e => maxHpOf(e.type);
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
@@ -559,7 +566,7 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (const [dx, dz] of threatOffsets(POOL[i])) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz` });
     S.bake();
-    if (POOL[i] === 'knight') { for (const [dx, dz] of RIDER_SQUARES) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dzr` }); S.bake(); }
+    if (POOL[i] === 'knight') for (const sd of [1, -1]) { for (const [dx, dz] of RIDER_SQUARES) S.lathe(add(EREST(i), [sd * dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz${sd > 0 ? 'r' : 'l'}` }); S.bake(); }
   }
 
   sculptPawn(S, ivory, 'pawn', true);
@@ -581,6 +588,7 @@ function bakeWorld() {
     if (POOL[i] === 'knight') {   // the art thread's knight; the rider (with its sword) is the weapon part, so it can turn and fall off
       BOSS.sculptKnight(S, ebony, EREST(i), [0, 0, -1], `e${i}`); S.bake();
       BOSS.sculptRider(S, BOSS.riderRamp(ebony), EREST(i), [0, 0, -1], `e${i}sword`); S.bake();
+      for (const sd of [1, -1]) { BOSS.sculptRiderSpear(S, BOSS.riderRamp(ebony), EREST(i), [0, 0, -1], `e${i}spear${sd > 0 ? 'R' : 'L'}`, { side: sd, aim: 0 }); S.bake(); }
       continue;
     }
     if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i));
@@ -1088,7 +1096,10 @@ function stepKnight(e, now) {
   if (e.mode === 'leap' && now - e.t0 >= KNIGHT_LEAP) {
     Object.assign(e, { sq: e.land.slice(), dir: e.minor.slice(), t0: now });
     if (same(state.sq, e.sq) && !state.dead) knockAside(e.minor, now);   // the player stepped onto its landing
-    if (e.mounted) Object.assign(e, { mode: 'swing', side: 1, struck: false, blocked: false });
+    if (e.mounted) {   // the rider strikes on the side the player is on
+      const lat = (state.sq[0] - e.sq[0]) * -e.dir[1] + (state.sq[1] - e.sq[1]) * e.dir[0];   // > 0: on its right
+      Object.assign(e, { mode: 'swing', side: lat > 0 ? 1 : lat < 0 ? -1 : Math.random() < 0.5 ? 1 : -1, struck: false, blocked: false });
+    }
     else Object.assign(e, { mode: 'idle', rested: now + KNIGHT_REST * pace });
   }
   if (e.mode === 'swing' && now - e.t0 >= ENEMY_SWING) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
@@ -1603,54 +1614,57 @@ function bladePoint(p, t) {
   return add([p.x, p.y, p.z], mv(p.A, add(p.grip, mv(p.swordA, [0, t, 0]))));
 }
 
-// The rider's swing, t in seconds: the pawn's wind-up (the sword drawn forward, trembling), then a sweep round the
-// knight's right side from front to back, and back to rest. `sweep` turns the rider about its seat (0: the sword held
-// out to the right, as baked; + turns it forward).
+// The rider's spear thrust, t in seconds: the pawn's wind-up (the spear drawn forward along its side, trembling), then
+// a sweep from the front square on that side round to the back one, and back to rest. `aim` turns the spear about the
+// vertical through the grip (0: straight out to the side; + toward the front).
 function riderSwing(t) {
-  if (t >= ENEMY_SWING) return { sweep: 0, slashing: false };
-  if (t < ENEMY_WINDUP) { const w = ease(t / ENEMY_WINDUP); return { sweep: 0.75 * w + 0.05 * Math.sin(t * 45) * w, slashing: false }; }
+  const { rest, front, back } = SPEAR_AIM;
+  if (t >= ENEMY_SWING) return { aim: rest, slashing: false };
+  if (t < ENEMY_WINDUP) { const w = ease(t / ENEMY_WINDUP); return { aim: rest + (front - rest) * w + 0.04 * Math.sin(t * 45) * w, slashing: false }; }
   const a = (t - ENEMY_WINDUP) / ENEMY_SLASH;
-  if (a < 0.4) return { sweep: 0.75 - 2.15 * ease(a / 0.4), slashing: true };   // from 43° ahead of square right to 80° behind it
-  return { sweep: -1.4 * (1 - ease((a - 0.4) / 0.6)), slashing: false };
+  if (a < 0.4) return { aim: front + (back - front) * ease(a / 0.4), slashing: true };
+  return { aim: back + (rest - back) * ease((a - 0.4) / 0.6), slashing: false };
 }
-const KNIGHT_TS = []; for (let t = 0.3; t <= 2.4 + 1e-6; t += 0.15) KNIGHT_TS.push(t);   // contact along the rider's reach
+const KNIGHT_TS = []; for (let t = 0.45; t <= SPEAR_REACH + 1e-6; t += 0.15) KNIGHT_TS.push(t);   // contact along the spear from the grip
 function knightPose(e, now) {
-  let [x, z] = toRender(e.sq), y = 0, phi = phiOf(e.dir), pitch = 0, roll = 0, sweep = 0, slashing = false;
+  let [x, z] = toRender(e.sq), y = 0, phi = phiOf(e.dir), pitch = 0, roll = 0, aim = SPEAR_AIM.rest, slashing = false;
   const u = now - e.t0, pace = knightPace(e);
   if (e.mode === 'drop') { if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); } }
   else if (e.mode === 'ktell') {   // rears back, trembling more and more
     const w = Math.min(1, u / (KNIGHT_TELL * pace));
     pitch = -0.18 * ease(w) + 0.04 * Math.sin(u * 50) * w;
   } else if (e.mode === 'leap') {
-    const k = Math.min(1, u / KNIGHT_LEAP), [sx, sz] = toRender(knightPath(e, k));
+    const k = Math.max(0, Math.min(1, u / KNIGHT_LEAP)), [sx, sz] = toRender(knightPath(e, k));
     x = sx; z = sz; y = 0.3 * Math.sin(Math.PI * k);
     const a0 = phiOf(e.major), a1 = phiOf(e.minor);
     phi = e.turnFrom + wrapAngle(a0 - e.turnFrom) * ease(Math.min(1, k / 0.2));
     if (k > 0.45) phi = a0 + wrapAngle(a1 - a0) * ease(Math.min(1, (k - 0.45) / 0.4));
     pitch = 0.22 * Math.sin(Math.PI * k);   // leaning into the run
-  } else if (e.mode === 'swing') ({ sweep, slashing } = riderSwing(u));
+  } else if (e.mode === 'swing') ({ aim, slashing } = riderSwing(u));
   else if (e.mode === 'idle') {   // calm while mounted; unseated it tosses its head and stamps
     if (e.mounted) pitch = 0.025 * Math.sin(now * 2 * Math.PI);
     else { pitch = 0.07 * Math.sin(now * 6 * Math.PI); const st = (now % 0.8) / 0.8; y = st < 0.15 ? 0.04 * Math.sin(Math.PI * st / 0.15) : 0; }
   }
-  if (e.blocked && e.mode === 'swing') { const k = Math.min(1, (now - e.blockedAt) / 0.45); roll = -0.25 * Math.sin(Math.PI * k); sweep *= 1 - Math.sin(Math.PI * k); }
+  if (e.blocked && e.mode === 'swing') { const k = Math.min(1, (now - e.blockedAt) / 0.45); roll = -0.25 * Math.sin(Math.PI * k); aim += (SPEAR_AIM.front - aim) * Math.sin(Math.PI * k) * 0.5; }
   const [fx, fz] = facingVec(phi), f = [fx, 0, fz], right = [-fz, 0, fx];
   const A = K.M.mul(K.M.rot(f, roll), K.M.mul(K.M.rot(right, pitch), rotY(phi)));
-  const pivot = RIDER_PIVOT, swordA = rotY(sweep), dir0 = norm([1, 0, -0.3]);
-  // contact: the rider's reach at the player's sword height, turned with the swing (longer than the drawn sword, so
-  // it covers the three squares on the knight's right)
-  const bladeAt = t => add([x, y, z], mv(A, add([pivot[0], 0.75, pivot[2]], scale(mv(swordA, dir0), t))));
-  return { x, y, z, A, grip: pivot, swordA, slashing: slashing && !e.blocked, phi, now, sdf: knightSDF, weapon: KNIGHT_TS, weaponR: 0.12, bladeAt };
+  const side = e.side ?? 1, spearA = rotY(side * aim), grip = RIDER_GRIP(side), out = mv(spearA, [side, 0, 0]);
+  // contact: points along the spear's line on the ground plan, at the player's sword height (the spear dips to about
+  // chest height out at the squares). The geometry decides what it hits (Jordan, 2026-11-30), and RIDER_SQUARES marks
+  // every square it reaches
+  const bladeAt = t => add([x, y, z], mv(A, [grip[0] + out[0] * t, 0.75, grip[2] + out[2] * t]));
+  return { x, y, z, A, grip: RIDER_PIVOT, swordA: I3, spearA, side, slashing: slashing && !e.blocked, phi, now, sdf: knightSDF, weapon: KNIGHT_TS, weaponR: 0.12, bladeAt };
 }
 // The unseated rider (the knight's weapon part): it tips over sideways and drops from the saddle onto its square over
 // RIDER_FALL s (the art thread's knock-off), then is gone; a pawn takes its place there
-function riderOff(e, now) {
+function riderOff(e, now, rig) {
   const f = e.riderFall, u = f ? (now - f.t0) / RIDER_FALL : 1, part = `e${e.i}sword`;
-  if (!f || u >= 1 || !f.sq) { rig.set(part, ...HIDDEN); return; }
+  if (!f || u >= 1 || !f.sq) return false;   // (the caller hides it)
   const k = Math.max(0, u), seat = add(EREST(e.i), RIDER_PIVOT), phi = phiOf(e.dir), [fx, fz] = facingVec(phi);
   const from = add(toRender3(e.sq), mv(rotY(phi), RIDER_PIVOT)), to = toRender3(f.sq);
   const at = [from[0] + (to[0] - from[0]) * k, from[1] * (1 - k * k) + 0.25 * Math.sin(Math.PI * k), from[2] + (to[2] - from[2]) * k];
   rig.set(part, K.M.mul(K.M.rot([fx, 0, fz], -0.9 * ease(k)), rotY(phi)), seat, at);
+  return true;
 }
 const toRender3 = sq => { const [x, z] = toRender(sq); return [x, 0, z]; };
 // The knight's contact shape: a column round its body
@@ -1849,7 +1863,9 @@ function rushHits(e, prevNow, now, stage) {
 function leapHits(e, prevNow, now, stage) {
   const STEPS = stepsFor(now - prevNow);
   for (let s = 1; s <= STEPS; s++) {
-    const tm = prevNow + (now - prevNow) * s / STEPS, ep = enemyPose(e, tm), p = pose(tm);
+    const tm = prevNow + (now - prevNow) * s / STEPS;
+    if (tm < e.t0) continue;   // (before the leap began)
+    const ep = enemyPose(e, tm), p = pose(tm);
     if (Math.hypot(ep.x - p.x, ep.z - p.z) > 0.8 || dashing(tm) || tm - state.hurtAt < INVULN) continue;
     e.struck = true;
     const k = Math.min(1, (tm - e.t0) / KNIGHT_LEAP), way = k < 0.6 ? e.major : e.minor, dir = [way[0], 0, way[1]];
@@ -2160,7 +2176,18 @@ function loadLevel(k) {
   SANDBOX_ON = !!LV.sandbox; applyTune(); onSandbox(SANDBOX_ON);
   rebuildBoard();
   document.getElementById('intro-title').textContent = LV.name;
-  document.getElementById('intro-text').replaceChildren(...(LV.intro ?? []).map(t => Object.assign(document.createElement('p'), { textContent: t })));
+  // the intro card (art thread's style C, 2026-11-30): one row per tip, a pixel icon on a board square; a level without
+  // a card entry falls back to its plain intro lines (no icon)
+  const TUTORIALS = ['First Steps', 'Double Step', 'Turn the Blade', 'Combinations'], tn = TUTORIALS.indexOf(LV.name);
+  document.getElementById('intro-eyebrow').textContent = tn >= 0 ? `Tutorial ${tn + 1} of ${TUTORIALS.length}` : 'Battle';
+  const tips = CARDS[LV.name] ?? (LV.intro ?? []).map(text => ({ text }));
+  document.getElementById('intro-text').replaceChildren(...tips.map((t, k) => {
+    const li = document.createElement('li'), g = document.createElement('span'), body = document.createElement('span');
+    g.className = 'g';
+    if (t.icon) g.innerHTML = k % 2 ? iconSVG(t.icon, '#fff4dc', '#f2dc6b') : iconSVG(t.icon, '#0b0d14', '#93302a');
+    if (t.label) body.append(Object.assign(document.createElement('b'), { textContent: t.label + ':' }), ' ');
+    body.append(t.text); li.append(g, body); return li;
+  }));
   state.hold = LV.intro ? 'intro' : null; state.menuOver = false;
   state.freshLevel = true;
   state.restartPending = true;
@@ -2560,7 +2587,7 @@ function start() {
         if (e.type === 'knight') {   // its 8 squares light up in the tell; the rider's in its swing
           const show = DANGER_MARKS && !stunned, [mx, mz] = toRender(e.sq);
           rig.set(marks, ...(show && e.mode === 'ktell' ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
-          rig.set(marks + 'r', ...(show && e.mode === 'swing' && !e.blocked && e.mounted ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
+          for (const sd of [1, -1]) rig.set(marks + (sd > 0 ? 'r' : 'l'), ...(show && e.mode === 'swing' && e.side === sd && !e.blocked && e.mounted ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
         } else if (DANGER_MARKS && !stunned && ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode)) {
           let [mx, mz] = toRender(e.sq);
           if (e.mode === 'hop') { const k = hopPose(Math.min(1, (p.now - e.t0) / hopLength(e))).along * SQ, mv = e.mv ?? e.dir; mx += mv[0] * k; mz += mv[1] * k; }
@@ -2584,14 +2611,14 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [marks + 'r'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [marks + 'r', marks + 'l', body + 'spearR', body + 'spearL'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
           const d = dyingPoses(e.cut, p.now - e.t0, EREST(e.i), false);
           rig.set(body, d.baseA, d.rest, d.basePos);
           rig.set(cut, d.topA, d.hinge, d.topP);
-          if (e.type === 'knight') { if (!e.mounted) riderOff(e, p.now); else rig.child(sword, body, I3, swordAt, swordAt); }
+          if (e.type === 'knight') { if (!e.mounted) { if (!riderOff(e, p.now, rig)) rig.set(sword, ...HIDDEN); } else rig.child(sword, body, I3, swordAt, swordAt); rig.set(body + 'spearR', ...HIDDEN); rig.set(body + 'spearL', ...HIDDEN); }
           else if (armed) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }
           rig.set(shadow, uniform(Math.max(0.001, 0.9 * d.shrink)), d.rest, d.basePos);
           continue;
@@ -2599,8 +2626,13 @@ function start() {
         const ep = enemyPose(e, p.now);
         facingLight.face(e, ep.A);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
-        if (e.type === 'knight' && !e.mounted) riderOff(e, p.now);
-        else if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
+        if (e.type === 'knight') {   // the rider sits still on its saddle; its spear turns about the grip on the side it holds it
+          if (!e.mounted) { if (!riderOff(e, p.now, rig)) rig.set(sword, ...HIDDEN); } else rig.child(sword, body, I3, swordAt, swordAt);
+          for (const sd of [1, -1]) {
+            const g = add(EREST(e.i), RIDER_GRIP(sd)), part = `${body}spear${sd > 0 ? 'R' : 'L'}`;
+            if (e.mounted && (ep.side ?? 1) === sd) rig.child(part, body, ep.spearA, g, g); else rig.set(part, ...HIDDEN);
+          }
+        } else if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else if (armed) rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);
         const s = e.type === 'checker' ? 0.85 * (1 - 0.6 * Math.min(1, (ep.y - CHECKER_FLOAT + CHECKER_BOB[0]) / 1.2))   // a floating checker's shadow: smaller, tighter as it rises

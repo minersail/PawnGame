@@ -237,12 +237,26 @@ const leapDash = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq =
   runFor(e, 0, 0.8 + 0.45 + 0.1, t => { if (e.mode === 'leap' && !state.act) { state.act = { kind: 'dash', dir: [0, -1], t0: t - 0.05 }; } if (state.act?.kind === 'dash') state.act.t0 = t - 0.05; });
   return { hp: state.hp }; })()`);
 check('knight: a dash through its path is safe', leapDash.hp === 5, JSON.stringify(leapDash));
-const riderAt = (you, parry = false) => run(`(() => { const e = placeKnight([6, 5], [0, -1]); Object.assign(e, { mode: 'swing', t0: 0, side: 1, struck: false, blocked: false });
+const riderAt = (you, side = 1, parry = false) => run(`(() => { const e = placeKnight([6, 5], [0, -1]); Object.assign(e, { mode: 'swing', t0: 0, side: ${side}, struck: false, blocked: false });
   state.sq = ${JSON.stringify(you)}; state.phi = phiOf([-1, 0]); if (${parry}) state.act = { kind: 'parry', side: 1, q: 1, t0: ENEMY_WINDUP - 0.1 };
   runFor(e, 0, ENEMY_SWING); return { hp: state.hp, blocked: !!e.blocked, stunned: e.stunUntil > 0 }; })()`);
-const rider = { right: riderAt([7, 5]), frontRight: riderAt([7, 4]), backRight: riderAt([7, 6]), front: riderAt([6, 4]), left: riderAt([5, 5]) };
-check("knight: the rider's swing hits the three squares on its right, not its front or left",
-  rider.right.hp === 4 && rider.frontRight.hp === 4 && rider.backRight.hp === 4 && rider.front.hp === 5 && rider.left.hp === 5, JSON.stringify(rider));
+const rider = { right: riderAt([7, 5]), frontRight: riderAt([7, 4]), backRight: riderAt([7, 6]), front: riderAt([6, 4]), left: riderAt([5, 5]), twoOut: riderAt([8, 5]),
+  L: riderAt([5, 5], -1), frontL: riderAt([5, 4], -1), backL: riderAt([5, 6], -1), rightWhenL: riderAt([7, 5], -1), parried: riderAt([7, 5], 1, true) };
+check("knight: the rider's spear hits the squares beside it on the side it strikes (and two out), not its front or the other side",
+  rider.right.hp === 4 && rider.frontRight.hp === 4 && rider.backRight.hp === 4 && rider.front.hp === 5 && rider.left.hp === 5 && rider.twoOut.hp === 4
+  && rider.L.hp === 4 && rider.frontL.hp === 4 && rider.backL.hp === 4 && rider.rightWhenL.hp === 5, JSON.stringify(rider));
+const reachMap = run(`(() => { const hits = [];
+  for (let lz = -3; lz <= 3; lz++) for (let lx = -3; lx <= 3; lx++) { if (!lx && !lz) continue;
+    const e = placeKnight([6, 6], [0, -1]); Object.assign(e, { mode: 'swing', t0: 0, side: 1, struck: false, blocked: false });
+    Object.assign(state, { hp: 5, hurtAt: -Infinity, act: null, sq: [6 + lx, 6 + lz], phi: 0 });
+    let prev = 0; for (let t = 0; t < ENEMY_SWING; t += 1 / 120) { checkEnemyHits(prev, t, null, null); prev = t; }
+    if (state.hp < 5) hits.push([lx, lz].join()); }
+  return { hits: hits.sort().join(' '), marked: RIDER_SQUARES.map(q => q.join()).sort().join(' ') }; })()`);
+check("knight: the spear's danger pips are exactly the squares its sweep hits", reachMap.hits === reachMap.marked, JSON.stringify(reachMap));
+check("knight: a parry stops the spear and stuns the knight", rider.parried.hp === 5 && rider.parried.blocked && rider.parried.stunned, JSON.stringify(rider.parried));
+const sideOf = you => run(`(() => { const e = placeKnight([6, 3], [0, 1]); e.mode = 'leap'; Object.assign(e, { t0: 0, from: [6, 3], land: [6, 5], major: [0, 1], minor: [0, 1], struck: true });
+  state.sq = ${JSON.stringify(you)}; runFor(e, KNIGHT_LEAP, KNIGHT_LEAP + 0.02); return e.side; })()`);
+check('knight: the rider strikes on the side the player is on', sideOf([5, 6]) === 1 && sideOf([7, 6]) === -1, JSON.stringify([sideOf([5, 6]), sideOf([7, 6])]));
 const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = [6, 9]; state.taken = 0;
   const w1 = wound(e, 'a', 1), m1 = e.mounted, w2 = wound(e, 'b', 1), m2 = e.mounted;
   runFor(e, 1, 1 + RIDER_FALL + 0.1); const r = enemies.find(x => x.def?.rider);

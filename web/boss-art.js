@@ -29,7 +29,7 @@ export function sculptKnight(S, ramp, at, F, tag) {
 }
 // The rider: a small pawn seated on the saddle, sword held out to its right. Pass `tilt` (radians, about the forward
 // axis) and `off` to pose it falling off.
-export function sculptRider(S, ramp, at, F, tag, { tilt = 0, off = [0, 0, 0] } = {}) {
+export function sculptRider(S, ramp, at, F, tag, { tilt = 0, off = [0, 0, 0], sword = false } = {}) {
   const f = frame(at, F), k = KNIGHT.riderScale, PK = 0.5;
   const base = f.p(off[0], KNIGHT.saddle[1] + 0.02 + off[1], KNIGHT.saddle[0] + 0.06 + off[2]);
   const up = [f.R[0] * Math.sin(tilt), Math.cos(tilt), f.R[2] * Math.sin(tilt)];
@@ -39,6 +39,7 @@ export function sculptRider(S, ramp, at, F, tag, { tilt = 0, off = [0, 0, 0] } =
   S.lathe(base, 1.9 * PK * k, t => pawnProfile(t) * k, ramp, { res: 0.03, ax: lax, tag });
   S.lathe(at2(1.85 * PK * k), 0.16 * PK * k, [0.52 * PK * k, 0.5 * PK * k], ramp, { res: 0.028, ax: lax, tag });
   S.ball(at2(2.55 * PK * k), 0.55 * PK * k, ramp, { res: 0.028, tag });
+  if (!sword) return;   // the rider now carries a spear (sculptRiderSpear), baked as its own part
   // sword: grip at the rider's right hip, blade held out to the SIDE (a rider can't reach past the horse's head), slightly
   // raised and angled a little forward; the swing sweeps it around the rider's vertical axis across the side squares.
   const g = at2(0.42, 0.24), bl = 0.9, e = 0.25, rz = 0.3;
@@ -93,3 +94,24 @@ export function sculptChipFlash(S, c, tag, s = 1) {
 }
 // The rider takes the upper half of the knight's ramp, so it separates from the darker horse (still one tone family).
 export const riderRamp = ramp => tone(ramp, 0.4, 1);
+
+// Rider spear (Jordan 2026-11-30: the short sword couldn't reach; the rider carries a long spear and strikes to the left
+// or right). The spear is its own part (tag) so the rig can sweep it about the rider's vertical axis through the grip.
+// side: +1 right, -1 left (of the knight's facing). aim: radians from straight out to that side, + toward the front.
+// The spear is pitched down so its tip sits at about pawn-chest height out where the squares are.
+export const RIDER_SPEAR = { len: 2.4, grip: 0.45, pitch: 0.2, sweep: [-0.62, 1.1] };   // tip reach ~2.25 from the grip   // grip: shaft length behind the hand
+export function riderGrip(at, F, side = 1) {
+  const f = frame(at, F);
+  return f.p(side * 0.24, KNIGHT.saddle[1] + 0.02 + 0.42, KNIGHT.saddle[0] + 0.06);
+}
+export function sculptRiderSpear(S, ramp, at, F, tag, { side = 1, aim = 0.5 } = {}) {
+  const f = frame(at, F), g = riderGrip(at, F, side), { len, grip, pitch } = RIDER_SPEAR;
+  const h = [f.R[0] * side * Math.cos(aim) + F[0] * Math.sin(aim), 0, f.R[2] * side * Math.cos(aim) + F[2] * Math.sin(aim)];
+  const dir = [h[0] * Math.cos(pitch), -Math.sin(pitch), h[2] * Math.cos(pitch)];
+  const p1 = [-h[2], 0, h[0]], p2 = [dir[1] * p1[2] - dir[2] * p1[1], dir[2] * p1[0] - dir[0] * p1[2], dir[0] * p1[1] - dir[1] * p1[0]];
+  const ax = [p1, dir, p2], base = g.map((v, i) => v - dir[i] * grip), along = d => base.map((v, i) => v + dir[i] * d);
+  S.lathe(base, len, 0.034, tone(ramp, 0, 0.5), { res: 0.022, ax, tag });
+  S.lathe(along(len), 0.3, t => 0.08 * Math.sin(Math.PI * Math.min(1, t * 1.25 + 0.12)) * (1 - t * 0.6), tone(ramp, 0.5, 1), { res: 0.018, ax, tag });
+  S.lathe(along(len - 0.03), 0.05, [0.042, 0.042], tone(ramp, 0.25, 0.5), { res: 0.015, ax, tag });
+  return { tip: along(len + 0.3), grip: g };
+}
