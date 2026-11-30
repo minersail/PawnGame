@@ -2,6 +2,8 @@
 // Dark pawns drop in from every side and hop forward; a sword hit cuts them in two along the blade's path.
 // Rendered by ink-studio's WebGL renderer; the player's pawn and sword are re-shaded live as they turn.
 import { createRenderer } from './ink/src/webgl/renderer.mjs';
+import { cameraImpulses } from './ink/src/webgl/camera-impulses.mjs';
+import { createSandboxPanel } from './sandbox.js';
 import { graphOwner } from './ink/src/webgl/render-graph.mjs';   // the renderer's per-pixel ownership hook (for the halo)
 import { createSplatInstances } from './ink/src/webgl/instances.mjs';
 import * as ART from './level-art.js';   // level art from the art thread: frames, table, props, enemies, goal
@@ -17,28 +19,28 @@ const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
   ...ART.LEVEL_PALETTE];  // 21–39: level art (walnut, maple, oak, prop reds / greens / blues, iron)
 const SQ = 1.3;          // square size, as in hop.js
-const HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
-const ENEMY_HOP = 1.0; // seconds per enemy hop (unchanged)
-const SWING = 0.7;   // seconds per swing
+let HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
+let ENEMY_HOP = 1.0; // seconds per enemy hop (unchanged)
+let SWING = 0.7;   // seconds per swing
 // Dash and shield. Every value marked PLACEHOLDER is a stand-in until the design decides it.
-const DASH = 0.45;    // seconds per dash
-const DASH_SQUARES = 2;            // a dash covers two squares, like a pawn's opening move
+let DASH = 0.45;    // seconds per dash
+let DASH_SQUARES = 2;            // a dash covers two squares, like a pawn's opening move
 // A hop or dash may never land on an enemy's square (or one an enemy is hopping into); the move is refused.
 // A dash passes through an enemy on its first square.
-const STAMINA = 3;         // stamina units; a dash costs one, and with none a dash is a plain hop
-const STAMINA_REFILL = 8;   // seconds to refill one unit; a kill also refills one
-const DANGER_MARKS = true;   // marks on each enemy's threatened squares
-const PARRY_BASE = 0.7;   // seconds per parry, before the extra hold
-const PARRY_HOLD = 0.25;    // extra seconds the shield stays up in the braced hold (was 0; ?hold=0 restores)
-const PARRY = PARRY_BASE + PARRY_HOLD;   // whole parry; the shield is up from 0.1 s to 0.42 s + PARRY_HOLD
+let STAMINA = 3;         // stamina units; a dash costs one, and with none a dash is a plain hop
+let STAMINA_REFILL = 8;   // seconds to refill one unit; a kill also refills one
+let DANGER_MARKS = true;   // marks on each enemy's threatened squares
+let PARRY_BASE = 0.7;   // seconds per parry, before the extra hold
+let PARRY_HOLD = 0.25;    // extra seconds the shield stays up in the braced hold (was 0; ?hold=0 restores)
+let PARRY = PARRY_BASE + PARRY_HOLD;   // whole parry; the shield is up from 0.1 s to 0.42 s + PARRY_HOLD
 const PARRY_TURNS = true;          // a parry turns the pawn a quarter turn toward its side, like a swing
 // Cancels: a swing or parry can be cancelled into another swing or parry outside its active frames (u ranges below).
 // The new move starts partway in, at the wind-up frame nearest the current pose, and cross-fades from it.
 const ACTIVE = { swing: [0.25, 0.55], parry: [0.15 * PARRY_BASE / PARRY, (0.6 * PARRY_BASE + PARRY_HOLD) / PARRY] };   // the slash; the shield up (bash and hold)
-const BLEND = 0.15;           // seconds of cross-fade into a cancelling move
+let BLEND = 0.15;           // seconds of cross-fade into a cancelling move
 // PLACEHOLDER: a cancelled move's quarter turn still counts, so swing left into parry right ends facing the same way,
 // and left into left turns 180°.
-const STUN = 1.0;              // seconds an enemy is stunned after its blade meets an active parry
+let STUN = 1.0;              // seconds an enemy is stunned after its blade meets an active parry
 const PASSIVE_BLOCK = false;   // PLACEHOLDER: the resting shield does not block; only a parry does
 const SHIELD_REST = { sweep: 0, y: 0.62, r: 0.44 };     // at rest: directly in front of the pawn, over the sword
 const SHIELD_GUARD = { y: 0.74, r: 0.52 };               // raised and pushed out during a parry
@@ -47,14 +49,14 @@ const SHIELD_BAKE = [-24, 0.6, 40];                      // baked away from the 
 const SHIELD_SCALE = 1.5;                // shield size: 1.5× the original heater (2026-11-28), drawn and for contact
 const SHIELD_R = [0.2 * SHIELD_SCALE, 0.24 * SHIELD_SCALE, 0.032];   // shield ellipsoid radii for contact (faces -z when baked)
 // Enemy attacks and health. PLACEHOLDER values wait on design.
-const PLAYER_HP = 3;          // PLACEHOLDER: hit points
-const ENEMY_WINDUP = 0.5; // PLACEHOLDER: an enemy's wind-up, the tell (the player's is 0.175 s)
+let PLAYER_HP = 3;          // PLACEHOLDER: hit points
+let ENEMY_WINDUP = 0.5; // PLACEHOLDER: an enemy's wind-up, the tell (the player's is 0.175 s)
 const ENEMY_SWING_SIDE = 1; // an enemy swings toward the side the player is on; straight ahead it swings left (+1, PLACEHOLDER; ?eside=-1 flips it)
-const ENEMY_SWING_REST = 0.8;            // PLACEHOLDER: an enemy waits this long after a swing before it may swing again
+let ENEMY_SWING_REST = 0.8;            // PLACEHOLDER: an enemy waits this long after a swing before it may swing again
 const ENEMIES_TURN = false;              // PLACEHOLDER: enemies never turn; they travel and swing along one line
 const ENEMY_FRIENDLY_FIRE = false;       // PLACEHOLDER: enemy blades pass through other enemies
 const TRADE_HITS = 'both';               // PLACEHOLDER: when both blades land in the same swing, both hits count
-const INVULN = 1.0;       // PLACEHOLDER: seconds of invulnerability after the player is hit
+let INVULN = 1.0;       // PLACEHOLDER: seconds of invulnerability after the player is hit
 // A dash is invincible for its whole length (crouch, skim and skid): an enemy's blade or an arrow passes through.
 const dashing = tm => state.act?.kind === 'dash' && tm >= state.act.t0 && tm <= state.act.t0 + DASH;
 const BLADE_R = 0.05;                    // blade half-thickness for contact tests
@@ -154,6 +156,10 @@ LEVELS.push(
   fromMap('Spike Courtyard', courtyard, 3),
   fromMap('The Keep', ['.............', '.ooooooooooo.', '.o#########o.', '.o#...G...#o.', '.o#.A.D.A.#o.', '.o#...B...#o.', '.o#.......#o.', '.o####x####o.', '.ooooo^ooooo.', '.....r.......', '.d.........l.', '.............', '......@......'], 4)
 );
+// The Sandbox: an open 14×14 board with no goal and no kill count, for tuning with the sandbox panel. Enemies come
+// from its spawn buttons (pool: the most of each type it can field at once); dying respawns the player in place.
+LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 7, archer: 3, brute: 2 } }));
 const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
   L.walls ??= []; L.boxes ??= []; L.spikes ??= []; L.pits ??= [];
@@ -167,7 +173,7 @@ let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the busiest level; pawns first, then archers, then the brute
 const POOL = ['pawn', 'archer', 'brute'].flatMap(type =>
-  Array(Math.max(...LEVELS.map(L => L.enemies.filter(e => e.type === type).length))).fill(type));
+  Array(Math.max(...LEVELS.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type).length))).fill(type));
 const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
 const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
@@ -193,14 +199,14 @@ function spikeState(group, now) {
 // The level opens zoomed out on the whole board for this long (after its intro card, if any); input waits for it
 const INTRO_ZOOM = 1.5;
 const introActive = now => now < state.introUntil;
-const ENEMY_TURN = 0.4;          // seconds for a pawn to turn round at the edge
-const STUCK_TURN = 2;   // a pawn blocked by another this long turns round
+let ENEMY_TURN = 0.4;          // seconds for a pawn to turn round at the edge
+let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
 // straight behind.
 const BRUTE_K = 1.35;                            // size against a pawn
-const BRUTE_WINDUP = 0.8;        // the tell (a pawn's is 0.5 s)
+let BRUTE_WINDUP = 0.8;        // the tell (a pawn's is 0.5 s)
 const BRUTE_SLASH = 0.45, BRUTE_RECOVER = 0.6;
-const BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
+let BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
 const BRUTE_HP = 3;              // hit points (Jordan, 2026-11-29); every other enemy has 1
 const BRUTE_DAMAGE = 2;          // PLACEHOLDER: hit points a hammer blow takes
 const BRUTE_ARC = 2.6;                           // the hammer sweeps ±149° round from the front
@@ -209,9 +215,9 @@ const HAMMER_R = 0.13;                           // the head's half-size, for co
 // The archer pawn: a pawn with a bow and no sword. It looks straight ahead only, draws when the player is within
 // ARCHER_RANGE squares in its lane, and looses an arrow that flies until it hits something or leaves the board.
 const ARCHER_RANGE = 4;            // PLACEHOLDER: squares
-const ARCHER_DRAW = 0.6;            // PLACEHOLDER: the bow draw, its tell
-const ARCHER_REST = 1.4;           // PLACEHOLDER: seconds between shots
-const ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
+let ARCHER_DRAW = 0.6;            // PLACEHOLDER: the bow draw, its tell
+let ARCHER_REST = 1.4;           // PLACEHOLDER: seconds between shots
+let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
 const ARROW_Y = 0.62;                            // flight height: the bow's grip
 const ARROWS = 6;                                // arrows in flight at once, at most
 const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer's left hand (the pawn faces -z)
@@ -228,7 +234,7 @@ const LIVE_LIGHT = true;
 const LAMP_GLOW = 6;   // the desk lamp's pool drawn over the board picture: brightness (tuned to match the lamp it replaces)
 const LAMP_LINEAR = [1, 0.69, 0.35];   // #ffd9a0 in linear light
 // The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time.
-const CAM_SPRING = 4.7 / HOP;
+let CAM_SPRING = 4.7 / HOP;
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.)
@@ -522,7 +528,7 @@ const hopMatrix = (h, dir) => K.M.mul(K.M.rot([dir[1], 0, -dir[0]], h.tilt), sca
 // One swing with u in [0, 1]; side +1 swings left, -1 right.
 // The blade's world angle (body turn + sweep) runs from 100° on one side of the starting facing to 100° on the
 // other, so it covers both front diagonals, then the body finishes a quarter turn toward the swing.
-const ARC = 1.75;
+let ARC = 1.75;
 function swingPose(u, side) {
   let sweep, lean, turn, sy, reach = 0, slashing = false;
   const start = -ARC * side + 0.15 * side, end = ARC * side - side * Math.PI / 2;   // sweep, relative to the body
@@ -634,10 +640,11 @@ function parryPose(u, side) {
 
 // An enemy's swing: the player's swing with a longer wind-up (the tell), and the body turns back to its line
 // at the end instead of keeping the quarter turn. Returns null once the swing is over.
-const ENEMY_SWING = ENEMY_WINDUP + 0.75 * SWING;
+const ENEMY_SLASH = 0.75 * SWING;   // an enemy's slash and recovery: the player's default swing, so the sandbox's swing lever leaves it alone
+let ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH;
 function enemySwingPose(t, side) {
   if (t >= ENEMY_SWING) return null;
-  const u = t < ENEMY_WINDUP ? 0.25 * t / ENEMY_WINDUP : 0.25 + 0.75 * (t - ENEMY_WINDUP) / (0.75 * SWING);
+  const u = t < ENEMY_WINDUP ? 0.25 * t / ENEMY_WINDUP : 0.25 + 0.75 * (t - ENEMY_WINDUP) / ENEMY_SLASH;
   const s = swingPose(u, side);
   if (!ENEMIES_TURN && u >= 0.55) {                   // recover: unwind the turn so it faces its line again
     const r = 1 - ease((u - 0.55) / 0.45);
@@ -755,6 +762,10 @@ function gainStamina(now) {
 
 // Start (or restart) the level: the player back on its start square, and each enemy dropping in where the level says
 // (or waiting for its kill count). While the level select or an intro card is up (state.hold), the enemies stay away.
+function respawn(now) {
+  Object.assign(state, { dead: null, act: null, hp: PLAYER_HP, hurtAt: now, stamina: STAMINA, staminaAt: null, restore: true });
+  clearQueue(); banner.hidden = true; showHp(); showStamina();
+}
 function startLevel(now) {
   Object.assign(state, { sq: LV.start.sq.slice(), phi: phiOf(LV.start.dir), act: null, dead: null, hp: PLAYER_HP,
     hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true,
@@ -779,6 +790,27 @@ function startLevel(now) {
     }
   }
   taken.textContent = 0; showHp(); showStamina(); showLevel();
+}
+// The Sandbox's spawn buttons: one enemy of a type drops in on a random free square at least 3 squares from the
+// player (in both directions' larger), facing the player. Returns false when every one of that type is out.
+function spawnEnemy(type, still, now) {
+  const e = enemies.find(e => e.type === type && e.mode === 'off' && !e.cut);
+  if (!e) return false;
+  const busy = occupied(), [px, pz] = state.sq;
+  const free = LV.cells.filter(([x, z]) => walkable(x, z) && !busy.has(sqKey(x, z)) && Math.max(Math.abs(x - px), Math.abs(z - pz)) >= 3);
+  if (!free.length) return false;
+  const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
+  const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
+  e.def = { type, sq, dir, still: type === 'pawn' ? still : true };
+  Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
+  return true;
+}
+function clearEnemies() {
+  for (const e of enemies) {
+    if (e.mode !== 'off' || e.cut) { e.dirty = true; if (e.cut) e.restore = true; }
+    Object.assign(e, { mode: 'off', stunUntil: 0, rested: 0, stuckSince: null, def: null });
+  }
+  arrows.length = 0;
 }
 // An enemy that waits for a kill count drops in on its square, or the nearest free one
 function dropIn(e, now) {
@@ -815,24 +847,26 @@ function enemySwingSide(e) {
   return ENEMY_SWING_SIDE;
 }
 
+let ESPEED = 1;   // the sandbox's enemy speed: > 1 moves faster
+const ewait = (a, b) => rand(a, b) / ESPEED;
 const swingLength = e => e.boss ? BRUTE_SWING : ENEMY_SWING;
 function stepEnemies(now) {
   for (const e of enemies) {
     if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
     if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW) {   // the arrow leaves the string
       fireArrow(e, now);
-      Object.assign(e, { mode: 'idle', t0: now, wait: rand(0.6, 2), rested: now + ARCHER_REST });
+      Object.assign(e, { mode: 'idle', t0: now, wait: ewait(0.6, 2), rested: now + ARCHER_REST });
     }
     if (e.mode === 'drop' && now - e.t0 >= 0.75) { e.mode = 'idle'; e.t0 = now; }
     if (e.mode === 'hop' && now - e.t0 >= ENEMY_HOP) {
       e.sq = [e.sq[0] + e.dir[0], e.sq[1] + e.dir[1]];
-      e.mode = 'idle'; e.t0 = now; e.wait = rand(0.4, 2.8);
+      e.mode = 'idle'; e.t0 = now; e.wait = ewait(0.4, 2.8);
     }
-    if (e.mode === 'turn' && now - e.t0 >= ENEMY_TURN) { e.mode = 'idle'; e.t0 = now; e.wait = rand(0.4, 1.6); }
-    if (e.mode === 'swing' && now - e.t0 >= swingLength(e)) { e.mode = 'idle'; e.t0 = now; e.wait = rand(0.4, 2.8); e.rested = now + ENEMY_SWING_REST; }
+    if (e.mode === 'turn' && now - e.t0 >= ENEMY_TURN) { e.mode = 'idle'; e.t0 = now; e.wait = ewait(0.4, 1.6); }
+    if (e.mode === 'swing' && now - e.t0 >= swingLength(e)) { e.mode = 'idle'; e.t0 = now; e.wait = ewait(0.4, 2.8); e.rested = now + ENEMY_SWING_REST; }
     // On a square, it swings once the player stands on a square it threatens; once committed it plays out
     if (e.mode === 'idle' && now < (e.stunUntil ?? 0)) continue;   // stunned: no moves, no swings
-    if (e.mode === 'idle' && introActive(now)) { e.t0 = now; continue; }   // the opening zoom-out: everyone waits
+    if (e.mode === 'idle' && (introActive(now) || SANDBOX_ON && tune.freeze)) { e.t0 = now; continue; }   // the opening zoom-out, or the sandbox's Freeze AI: everyone waits   // the opening zoom-out: everyone waits
     if ((e.mode === 'idle') && !state.dead && state.phase !== 'won' && now >= (e.rested ?? 0) && playerInFront(e)) {
       if (e.type === 'archer') Object.assign(e, { mode: 'draw', t0: now });
       else Object.assign(e, { mode: 'swing', t0: now, side: enemySwingSide(e), struck: false, blocked: false });
@@ -847,7 +881,7 @@ function stepEnemies(now) {
       if (!walkable(nx, nz) || (byEnemy && now - e.stuckSince >= STUCK_TURN)) {
         Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]], stuckSince: null });
       } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; }
-      else { e.t0 = now; e.wait = rand(0.3, 1.2); }
+      else { e.t0 = now; e.wait = ewait(0.3, 1.2); }
     }
     if (e.mode === 'dying' && now - e.t0 >= 1.6) { e.mode = 'off'; e.dirty = true; e.restore = true; }
   }
@@ -891,13 +925,13 @@ function stepArrows(prevNow, now, stage, rig) {
         if (p.parrying && touchesShield(p, tip, ART.ARROW.r)) {
           const act = state.act;
           a.dir = facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
-          a.speed *= 2; a.reflected = true; flash('Parried');
+          a.speed *= 2; a.reflected = true; flash('Parried'); juice('parry');
           continue;
         }
         if (touchesPawn(p, tip, ART.ARROW.r) && !dashing(tm)) {
           arrows.splice(arrows.indexOf(a), 1);
           if (tm - state.hurtAt >= INVULN) {
-            state.hurtAt = tm; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
+            state.hurtAt = tm; state.hp -= godMode() ? 0 : 1; juice('hurt'); showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
             const dir = [a.dir[0], 0, a.dir[1]];
             if (state.hp <= 0) {   // only a kill knocks a chunk out
               knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: tip, dir, r: CHUNK.playerR, now: tm });
@@ -954,7 +988,7 @@ const turnOf = a => (a.kind === 'swing' || (a.kind === 'parry' && PARRY_TURNS)) 
 // it got there if it still can't start. A screen direction becomes a pawn move only when that move starts, against
 // the facing at that moment, so the gesture is always where you want to go or face.
 const QUEUE_MAX = 3;           // PLACEHOLDER
-const QUEUE_EXPIRY = 0.4;     // PLACEHOLDER: seconds
+let QUEUE_EXPIRY = 0.4;     // PLACEHOLDER: seconds
 const HIT_STAGGER = 0.3;     // PLACEHOLDER: seconds the player can't act after a hit
 const queue = [];
 const enqueue = m => { if (queue.length < QUEUE_MAX) queue.push(m); };
@@ -1054,7 +1088,10 @@ const heldForward = () => [...held.values()].some(sdir => same(boardDir(sdir), f
 
 function step(now) {
   if (state.restartPending || !state.phase) { state.restartPending = false; startLevel(now); }
-  if (state.dead && now - state.dead.t0 > 2.2 && state.phase === 'play') state.restartPending = true;   // dying restarts the level
+  if (state.dead && now - state.dead.t0 > 2.2 && state.phase === 'play') {
+    if (LV.sandbox) respawn(now);   // the Sandbox: back on your feet where you fell, the enemies left as they are
+    else state.restartPending = true;   // dying restarts the level
+  }
   if (state.phase === 'menu' || state.phase === 'intro' || state.phase === 'won' || introActive(now)) { clearQueue(); held.clear(); }
   if (state.introUntil && !introActive(now)) { state.introUntil = 0; state.zoomOut = false; }   // the opening zoom-out ends: ease in
   if (state.staminaAt !== null && now >= state.staminaAt) gainStamina(now);
@@ -1079,6 +1116,43 @@ function step(now) {
 
 let rebuildBoard = () => {};   // set once the board's pieces are baked (start)
 const DURATION = { hop: HOP, dash: DASH, swing: SWING, parry: PARRY };
+
+// ---------- the sandbox's levers ----------
+// The Sandbox level's tuning panel (sandbox.js) sets `tune`. Its values apply only while the Sandbox level is loaded
+// (SANDBOX_ON); every other level plays the defaults below. Durations are multipliers on the defaults, other values
+// absolute. "Copy settings" in the panel exports the values that differ from these defaults.
+const BASE = { HOP, DASH, SWING, PARRY_BASE, PARRY_HOLD, ENEMY_WINDUP, BRUTE_WINDUP, ARCHER_DRAW, ENEMY_HOP, ENEMY_TURN, STUCK_TURN,
+  ENEMY_SWING_REST, ARCHER_REST, ARC, CAM_SPRING };
+let KILL_REFILL = 1;   // stamina units a kill refills
+const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BLEND, buffer: QUEUE_EXPIRY,
+  hp: PLAYER_HP, god: false, stamina: STAMINA, refill: STAMINA_REFILL, killRefill: KILL_REFILL, dashSquares: DASH_SQUARES,
+  arc: 1, invuln: INVULN, enemySpeed: 1, windup: 1, arrowSpeed: ARROW_SPEED, stun: STUN, freeze: false,
+  hitstop: 0, shake: 0, zoom: 1, spring: 1, hitShapes: false, danger: DANGER_MARKS, perf: false };
+const tune = { ...TUNE_DEFAULTS };
+let SANDBOX_ON = false;
+const sandboxClock = { paused: false, step() {} };
+const godMode = () => SANDBOX_ON && tune.god;
+function applyTune() {
+  const t = SANDBOX_ON ? tune : TUNE_DEFAULTS;
+  HOP = BASE.HOP * t.hop; DASH = BASE.DASH * t.dash; SWING = BASE.SWING * t.swing;
+  PARRY_BASE = BASE.PARRY_BASE * t.parry; PARRY_HOLD = BASE.PARRY_HOLD * t.parry; PARRY = PARRY_BASE + PARRY_HOLD;
+  Object.assign(DURATION, { hop: HOP, dash: DASH, swing: SWING, parry: PARRY });
+  BLEND = t.blend; QUEUE_EXPIRY = t.buffer;
+  PLAYER_HP = t.hp; STAMINA = t.stamina; STAMINA_REFILL = t.refill; KILL_REFILL = t.killRefill; DASH_SQUARES = t.dashSquares;
+  ARC = BASE.ARC * t.arc; INVULN = t.invuln;
+  ESPEED = t.enemySpeed;
+  ENEMY_HOP = BASE.ENEMY_HOP / ESPEED; ENEMY_TURN = BASE.ENEMY_TURN / ESPEED; STUCK_TURN = BASE.STUCK_TURN / ESPEED;
+  ENEMY_SWING_REST = BASE.ENEMY_SWING_REST / ESPEED; ARCHER_REST = BASE.ARCHER_REST / ESPEED;
+  ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
+  ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
+  ARROW_SPEED = t.arrowSpeed; STUN = t.stun;
+  CAM_SPRING = BASE.CAM_SPRING * t.spring; DANGER_MARKS = t.danger;
+  state.hp = Math.min(state.hp, PLAYER_HP); state.stamina = Math.min(state.stamina, STAMINA);
+}
+// Feel ("juice", sandbox only, off by default): a hit-stop that holds the game clock, and a camera shake
+let juice = () => {};   // set once the camera is up (start)
+let gameNow = () => 0;   // the game clock (start)
+let onSandbox = () => {};   // shows or hides the sandbox panel's button (HUD)
 const toRender = sq => [(sq[0] - state.origin[0]) * SQ, (sq[1] - state.origin[1]) * SQ];
 
 // Side moves (swing, parry) as named channels, so one can blend into another. `turn` is the body's yaw on top of
@@ -1276,7 +1350,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       if (!ep.slashing) continue;
       const p = pose(tm), pts = ep.weapon.map(t => [t, bladePoint(ep, t)]);
       if ((p.parrying || PASSIVE_BLOCK) && pts.some(([, b]) => touchesShield(p, b, ep.weaponR))) {
-        e.blocked = true; e.blockedAt = tm; flash('Parried');
+        e.blocked = true; e.blockedAt = tm; flash('Parried'); juice('parry');
         if (p.parrying) e.stunUntil = tm + STUN;   // PLACEHOLDER: a block by the resting shield (?passive=1) doesn't stun
         break;
       }
@@ -1284,7 +1358,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       if (!hit) continue;
       e.struck = true;
       if (tm - state.hurtAt < INVULN || dashing(tm)) break;
-      state.hurtAt = tm; state.hp -= e.boss ? BRUTE_DAMAGE : 1;
+      state.hurtAt = tm; state.hp -= godMode() ? 0 : e.boss ? BRUTE_DAMAGE : 1; juice('hurt');
       showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) killPlayer(e, ep, p, hit[0], stage, tm);
       else flash('Hit');
@@ -1315,7 +1389,7 @@ function stepSpikes(now, stage) {
   const g = groundSquare(now);
   const s = g && LV.spikes.find(s => same(s.sq, g));
   if (!s || !spikeState(s.group, now).up || now - state.hurtAt < INVULN || dashing(now)) return;
-  state.hurtAt = now; state.hp -= 1; showHp(); clearQueue(); state.staggerUntil = now + HIT_STAGGER;
+  state.hurtAt = now; state.hp -= godMode() ? 0 : 1; juice('hurt'); showHp(); clearQueue(); state.staggerUntil = now + HIT_STAGGER;
   if (state.hp > 0) { flash('Spikes'); return; }
   const p = pose(now);
   killPlayerBy(null, 0, p, stage, now, arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], now));
@@ -1413,7 +1487,8 @@ function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = n
   e.mode = 'dying'; e.t0 = now; e.dirty = true;
   state.taken++;
   taken.textContent = state.taken;
-  if (state.stamina < STAMINA) gainStamina(now);   // a kill refills one unit
+  for (let k = 0; k < KILL_REFILL && state.stamina < STAMINA; k++) gainStamina(now);   // a kill refills one unit
+  juice('kill');
 }
 
 function killPlayer(e, ep, p, t, stage, now) { killPlayerBy(tm => enemyPose(e, tm), t, p, stage, now); }
@@ -1469,13 +1544,14 @@ function showLevel() {
 }
 function showBanner(kind) {
   bannerTitle.textContent = kind === 'won' ? 'Level cleared' : 'Cut down';
-  nextBtn.hidden = kind !== 'won' || levelIndex >= LEVELS.length - 1;
+  nextBtn.hidden = kind !== 'won' || levelIndex >= LEVELS.length - 1 || LEVELS[levelIndex + 1].sandbox;
   document.getElementById('restart').hidden = kind !== 'won';   // dying restarts the level by itself
   banner.hidden = false;
 }
 // Load level k: its board, then its intro card (if it has one) before the enemies come
 function loadLevel(k) {
   levelIndex = k; LV = LEVELS[k];
+  SANDBOX_ON = !!LV.sandbox; applyTune(); onSandbox(SANDBOX_ON);
   rebuildBoard();
   document.getElementById('intro-title').textContent = LV.name;
   document.getElementById('intro-text').replaceChildren(...(LV.intro ?? []).map(t => Object.assign(document.createElement('p'), { textContent: t })));
@@ -1492,7 +1568,7 @@ document.getElementById('level-list').replaceChildren(...LEVELS.flatMap((L, k) =
   row.append(Object.assign(document.createElement('b'), { textContent: k + 1 }),
     Object.assign(document.createElement('span'), { textContent: L.name }), Object.assign(document.createElement('i'), { textContent: '›' }));
   row.addEventListener('click', () => loadLevel(k));
-  const head = k === 0 ? 'Tutorials' : k === TUTORIALS ? 'Battles' : null;
+  const head = k === 0 ? 'Tutorials' : k === TUTORIALS ? 'Battles' : L.sandbox ? 'Sandbox' : null;
   return head ? [Object.assign(document.createElement('div'), { className: 'group', textContent: head }), row] : [row];
 }));
 document.getElementById('intro-go').addEventListener('click', startPlay);
@@ -1501,12 +1577,24 @@ nextBtn.addEventListener('click', () => loadLevel(Math.min(LEVELS.length - 1, le
 document.getElementById('to-menu').addEventListener('click', openMenu);
 document.getElementById('levels').addEventListener('click', openMenu);
 window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
+// The Sandbox panel (sandbox.js): only while the Sandbox level is loaded; while it's open, game input is ignored
+const sandbox = createSandboxPanel(tune, TUNE_DEFAULTS, {
+  apply() { applyTune(); state.zoomScale = SANDBOX_ON ? tune.zoom : state.zoomScale; showHp(); showStamina(); },
+  spawn: (type, still) => state.phase === 'play' && spawnEnemy(type, still, gameNow()),
+  clear: clearEnemies,
+  pause(on) { sandboxClock.paused = on; },
+  step() { sandboxClock.step(); },
+  open(on) { state.panelOpen = on; if (on) { clearQueue(); held.clear(); } }
+});
+onSandbox = on => { sandbox.available(on); if (on) state.zoomScale = tune.zoom; else state.zoomScale = 1; };
+onSandbox(SANDBOX_ON);
+window.__tune = tune; window.__applyTune = applyTune; window.__spawn = (type, still = false) => spawnEnemy(type, still, gameNow()); // for tests
 
 // ---------- input ----------
 
 // Any control brings the camera back from the zoomed-out view
-const press = (kind, side = 0) => { if (state.introUntil) return; state.zoomOut = false; enqueue({ kind, side }); };
-const pressDir = (sdir, dash, shield) => { if (state.introUntil) return; state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
+const press = (kind, side = 0) => { if (state.introUntil || state.panelOpen) return; state.zoomOut = false; enqueue({ kind, side }); };
+const pressDir = (sdir, dash, shield) => { if (state.introUntil || state.panelOpen) return; state.zoomOut = false; enqueue({ kind: 'dir', sdir, dash, shield }); };
 const zoomOut = () => { state.zoomOut = true; };
 
 // Keyboard: W A S D or the arrows are screen directions. F toggles sword / shield mode, and holding Shift uses the
@@ -1515,7 +1603,7 @@ const zoomOut = () => { state.zoomOut = true; };
 const SDIR = { KeyW: 0, ArrowUp: 0, KeyA: 1, ArrowLeft: 1, KeyS: 2, ArrowDown: 2, KeyD: 3, ArrowRight: 3 };
 let spaceHeld = false, spaceUsed = false;
 addEventListener('keydown', e => {
-  if (state.phase === 'menu') return;
+  if (state.phase === 'menu' || state.panelOpen) return;
   if (state.phase === 'intro') { if (!e.repeat) startPlay(); e.preventDefault(); return; }   // any key starts the level
   if (e.code === 'KeyM' && !e.repeat) { openMenu(); return; }
   if (state.phase === 'won' && e.code === 'Enter' && !nextBtn.hidden) { nextBtn.click(); return; }
@@ -1594,7 +1682,7 @@ window.__stroke = (pts, shield = false) => {
 const touches = new Map();   // pointerId -> { x, y, x0, y0, stroke }
 let pinch = null;            // starting distance between two fingers
 canvas.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'mouse') return;
+  if (e.pointerType === 'mouse' || state.panelOpen) return;
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, stroke: createStroke(e.clientX, e.clientY) });
   if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
@@ -1656,6 +1744,7 @@ function createPerf() {
   document.body.appendChild(el);
   let n = 0, sum = [0, 0, 0, 0], t0 = performance.now(), size = '';
   return {
+    show(on) { el.hidden = !on; },
     add(interval, game, pose, render, w, h) {
       n++; sum[0] += interval; sum[1] += game; sum[2] += pose; sum[3] += render; size = w + '×' + h;
       if (performance.now() - t0 < 1000) return;
@@ -1827,11 +1916,11 @@ function start() {
       }
       // The goal: a slow breath on the tile; the fire flickers until the kill count is met, then shrinks away
       const [gx, gz] = toRender(LV.goal.sq), inMenu = state.phase === 'menu';
-      if (inMenu) rig.set('goal', ...HIDDEN);
+      if (inMenu || LV.sandbox) rig.set('goal', ...HIDDEN);
       else rig.set('goal', uniform(1 + 0.02 * Math.sin(p.now * 2.4)), GOAL_REST, [gx, 0, gz]);
       const lit = goalLit() && !inMenu;
       if (lit) state.fireOut = null; else state.fireOut ??= p.now;
-      const fade = lit ? 1 : Math.max(0, 1 - (p.now - state.fireOut) / 0.5);
+      const fade = LV.sandbox ? 0 : lit ? 1 : Math.max(0, 1 - (p.now - state.fireOut) / 0.5);
       for (let k = 0; k < ART.FIRE.tongues; k++) {
         if (fade <= 0) { rig.set(`fire${k}`, ...HIDDEN); continue; }
         const sy = (0.95 + 0.25 * Math.sin(p.now * (9 + k % 3) + k * 2.1)) * fade, sx = Math.max(0.001, fade);
@@ -2008,14 +2097,92 @@ function start() {
   // A warm desk lamp overhead that follows the camera target (the art thread's contrast pass); ?lamp=0 turns it off
   const lamp = { id: 'lamp', at: [0, 6, 0], normal: [0, -1, 0], shape: 'disk', size: [0.8, 0.8], color: '#ffd9a0', intensity: 6, radius: 9, shadows: false, visible: false };
   world.areaLights = [lamp];
-  const perf = PERF ? createPerf() : null;
+  // Sandbox debug: the contact shapes drawn as outlines over the frame. Blades and the hammer as their contact
+  // segments (red: an enemy's, white: yours; thick while live), the shield's ellipse (cyan, solid while parrying), and
+  // each body as rings round its contact shape (pawns and the brute are turned shapes, so rings show them well).
+  const overlay = Object.assign(document.createElement('canvas'), { className: 'hit-shapes' });
+  overlay.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2';
+  overlay.hidden = true; document.body.appendChild(overlay);
+  const ring = new Map();   // sdf -> [[height, radius]] of its outline
+  const profile = sdf => {
+    if (ring.has(sdf)) return ring.get(sdf);
+    const rows = [];
+    for (let h = 0.02; h < 2.4; h += 0.12) {
+      if (sdf([0, h, 0]) >= 0) continue;
+      let a = 0, b = 1.5;
+      for (let k = 0; k < 20; k++) { const m = (a + b) / 2; if (sdf([m, h, 0]) < 0) a = m; else b = m; }
+      rows.push([h, a]);
+    }
+    ring.set(sdf, rows);
+    return rows;
+  };
+  function drawHitShapes(v) {
+    overlay.hidden = !v;
+    if (!v) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+    if (overlay.width !== W || overlay.height !== H) { overlay.width = W; overlay.height = H; }
+    const g = overlay.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+    const sx = innerWidth / v.art.width, sy = innerHeight / v.art.height;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const scr = w => { const [r, u] = along(w); return [-sx + (v.width / 2 + (r - v.sr) / v.px) * sx, -sy + (v.height / 2 - (u - v.su) / v.px) * sy]; };
+    const line = (pts, color, width, close = false) => {
+      g.beginPath(); pts.forEach((q, i) => { const [x, y] = scr(q); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+      if (close) g.closePath();
+      g.strokeStyle = color; g.lineWidth = width; g.stroke();
+    };
+    const world = (p, q) => add([p.x, p.y, p.z], mv(p.A, q));
+    const body = (p, sdf, color) => {
+      for (const [h, r] of profile(sdf).filter((_, k, a) => k % 3 === 0 || k === a.length - 1))
+        line(Array.from({ length: 20 }, (_, k) => world(p, [r * Math.cos(k * Math.PI / 10), h, r * Math.sin(k * Math.PI / 10)])), color, 1, true);
+    };
+    const blade = (p, [t0, t1], color, live) => line([bladePoint(p, t0), bladePoint(p, t1)], color, live ? 3 : 1);
+    const p = v.p;
+    if (p && !state.dead) {
+      body(p, pawnSDF, '#fff8');
+      blade(p, BLADE, '#fff', p.slashing);
+      const [rx, ry] = SHIELD_R;
+      line(Array.from({ length: 24 }, (_, k) => world(p, add(p.shieldAt, mv(p.shieldA, [rx * Math.cos(k * Math.PI / 12), ry * Math.sin(k * Math.PI / 12), 0])))),
+        '#5ef', p.parrying ? 3 : 1, true);
+    }
+    for (const e of enemies) {
+      if (!LIVE.includes(e.mode)) continue;
+      const ep = enemyPose(e, v.now);
+      body(ep, ep.sdf, '#f668');
+      if (e.type !== 'archer') blade(ep, e.boss ? HAMMER : BLADE, '#f44', ep.slashing);
+    }
+  }
+  let perf = PERF ? createPerf() : null;
   let last = performance.now(), prev = null;
+  // The game clock: real time scaled by the sandbox's master speed, held by its pause and a hit-stop
+  let gameT = 0, holdUntil = 0;
+  // Camera shake: ink-studio's camera impulses, sampled here and added to the camera target before it snaps to the
+  // art grid, so the board picture and the live pieces shake together (the impulses' rotation is not used)
+  const shakes = cameraImpulses.create({ maxImpulses: 64 });
+  const SHAKE = { kill: 0.09, parry: 0.06, hurt: 0.12 };   // world units at strength 1 (an art pixel is about 0.04)
+  juice = kind => {
+    if (!SANDBOX_ON) return;
+    if (tune.hitstop > 0) holdUntil = Math.max(holdUntil, performance.now() + tune.hitstop);
+    if (tune.shake > 0) {
+      const t = performance.now() / 1000, a = Math.random() * 2 * Math.PI, m = SHAKE[kind] * tune.shake;
+      shakes.prune(Math.max(0, t - 1));
+      shakes.impulse({ time: t, profile: 'spring', space: 'camera', duration: 0.35, frequency: 14, damping: 11,
+        translation: [m * Math.cos(a), m * Math.sin(a), 0] });
+    }
+  };
+  sandboxClock.step = () => { gameT += 0.1; };
+  gameNow = () => window.__clock ?? gameT;
   function frame(ms) {
     // A steady 30 fps cap: phones held flat out at 60 fall behind on the GPU after ~15 s and drop under 20 fps
     // (Jordan's iPhone, level 4). The 2 ms slack keeps 60 and 120 Hz displays on every 2nd / 4th refresh.
     if (window.__clock === undefined && ms - last < 1000 / FPS_CAP - 2) { requestAnimationFrame(frame); return; }
     // window.__clock (seconds), when a test sets it, replaces the real clock so frames can be inspected one by one
-    const now = window.__clock ?? ms / 1000 / SLOW, dt = window.__clock !== undefined ? 1 / 60 : Math.min(0.1, (ms - last) / 1000 / SLOW);
+    const real = Math.min(0.1, (ms - last) / 1000 / SLOW);
+    const speed = !SANDBOX_ON ? 1 : sandboxClock.paused ? 0 : tune.speed;
+    const stopped = performance.now() < holdUntil;
+    const before = gameT;
+    if (!stopped) gameT += real * speed;
+    const now = window.__clock ?? gameT, dt = window.__clock !== undefined ? 1 / 60 : Math.max(0, gameT - before);
     const interval = ms - last;
     last = ms;
     const tGame = performance.now();
@@ -2077,7 +2244,9 @@ function start() {
     // The art grid renders one pixel wider on every side than the screen shows; the canvas then slides by the part of
     // a pixel the snapping left out (CSS, below), so the view still glides smoothly. px: one art pixel in world units.
     const v = viewAt(state.camZoom), { art, px, width, height, key } = v;
-    const [tr, tu] = along(state.target), sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
+    const quake = SANDBOX_ON && tune.shake > 0 ? shakes.sample(performance.now() / 1000).translation : [0, 0, 0];
+    const [tr0, tu0] = along(state.target), tr = tr0 + quake[0], tu = tu0 + quake[1];
+    const sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
     const tb = arenaBack();
     const target = [0, 1, 2].map(k => right[k] * sr + up[k] * su + back[k] * tb);
     lamp.at[0] = target[0]; lamp.at[2] = target[2];   // the desk lamp follows the camera
@@ -2098,7 +2267,10 @@ function start() {
     coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
     const zl = state.zoomOut ? 'Zoom in' : 'Zoom out';
     if (zoomBtn.textContent !== zl) zoomBtn.textContent = zl;
-    if (perf) perf.add(interval, tPose - tGame, tRender - tPose, performance.now() - tRender, width, height);
+    const wantPerf = PERF || SANDBOX_ON && tune.perf;
+    if (wantPerf && !perf) perf = createPerf();
+    if (perf) { perf.show(wantPerf); perf.add(interval, tPose - tGame, tRender - tPose, performance.now() - tRender, width, height); }
+    drawHitShapes(SANDBOX_ON && tune.hitShapes ? { p: prev, now, art, px, sr, su, tb, width, height } : null);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

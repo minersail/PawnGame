@@ -15,19 +15,19 @@ run(`this.use = function (name) {
 this.hopFrom = function (sq, dir, kind) { state.sq = sq.slice(); state.phi = phiOf(dir); state.act = null; state.stamina = STAMINA; return startHop(kind, 0); };`);
 
 // ---- the maps ----
-const levels = run(`LEVELS.slice(4).map(L => ({ name: L.name, w: L.w, h: L.h, kills: L.goal.kills, start: L.start.sq,
+const levels = run(`LEVELS.slice(4, 9).map(L => ({ name: L.name, w: L.w, h: L.h, kills: L.goal.kills, start: L.start.sq,
   walls: L.walls.length, boxes: L.boxes.length, pits: L.pits.length, spikes: L.spikes.length,
   enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
 for (const L of levels) console.log('     ', JSON.stringify(L));
-check('five new levels, 9 in all', run('LEVELS.length') === 9);
+check('five new levels and the Sandbox, 10 in all', run('LEVELS.length') === 10 && run('LEVELS[9].sandbox') === true);
 check('every enemy in levels 5–9 fits the pool', run(`LEVELS.every(L => ['pawn', 'archer', 'brute'].every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
 check('kills: 2, 4, 3, 3, 4', levels.map(L => L.kills).join() === '2,4,3,3,4');
 check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS[7]; return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
-check('archers and the brute guard; pawns march', run(`LEVELS.slice(4).every(L => L.enemies.every(e => e.type === 'pawn' ? !e.still : e.still))`));
+check('archers and the brute guard; pawns march', run(`LEVELS.slice(4, 9).every(L => L.enemies.every(e => e.type === 'pawn' ? !e.still : e.still))`));
 
 // every map level can be finished: the goal and enough enemies reachable from the start by hops (boxes break) and
 // dashes over one pit
-const reach = run(`LEVELS.slice(4).map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
+const reach = run(`LEVELS.slice(4, 9).map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
   const floor = k => L.has.has(k) && !L.wallSet.has(k);
   while (q.length) { const [x, z] = q.shift();
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const n of [[x + dx, z + dz], [x + 2 * dx, z + 2 * dz]]) {
@@ -118,6 +118,28 @@ const intro = run(`(() => { state.freshLevel = true; state.phase = 'play'; state
 check('a fresh level opens zoomed out for 1.5 s, then eases in', JSON.stringify(intro) === '[true,true,0,false,false]', JSON.stringify(intro));
 const again = run(`(() => { state.freshLevel = false; startLevel(20); return state.introUntil; })()`);
 check('a restart skips the zoom-out', again === 0);
+
+// ---- the Sandbox ----
+run(`use('Sandbox'); SANDBOX_ON = true; applyTune();`);
+check('Sandbox: 14×14, no enemies, no goal', run(`LV.w === 14 && LV.h === 14 && LV.enemies.length === 0 && !goalLit()`));
+const spawned = run(`(() => { const out = []; for (const [t, s] of [['pawn', false], ['pawn', true], ['archer', true], ['brute', true], ['brute', true]]) out.push(spawnEnemy(t, s, 0));
+  const live = enemies.filter(e => e.mode === 'drop');
+  return { out, far: live.every(e => Math.max(Math.abs(e.sq[0] - state.sq[0]), Math.abs(e.sq[1] - state.sq[1])) >= 3),
+    facing: live.every(e => { const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1]; return e.dir[0] * dx + e.dir[1] * dz > 0; }),
+    third: spawnEnemy('brute', true, 0) }; })()`);
+check('Sandbox: spawns drop in 3+ squares away, facing the player; the pool runs out', spawned.out.every(Boolean) && spawned.far && spawned.facing && spawned.third === false, JSON.stringify(spawned));
+run(`clearEnemies()`);
+check('Sandbox: Clear all', run(`enemies.every(e => e.mode === 'off')`));
+run(`tune.hop = 2; tune.hp = 7; tune.dashSquares = 3; tune.windup = 2; applyTune();`);
+check('Sandbox: levers apply', run(`HOP === 1.2 && PLAYER_HP === 7 && DASH_SQUARES === 3 && ENEMY_WINDUP === 1 && DURATION.hop === 1.2`));
+run(`SANDBOX_ON = false; applyTune();`);
+check('...and only in the Sandbox', run(`HOP === 0.6 && PLAYER_HP === 3 && DASH_SQUARES === 2 && ENEMY_WINDUP === 0.5 && DURATION.hop === 0.6`));
+run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = true; applyTune(); use('Sandbox'); state.phase = 'play'; tune.freeze = true;`);
+const frozen = run(`(() => { spawnEnemy('pawn', false, 0); const e = enemies.find(e => e.mode === 'drop'); const s = e.sq.join(); for (let t = 0; t < 8; t += 1 / 30) stepEnemies(t); return e.sq.join() === s && e.mode === 'idle'; })()`);
+check('Sandbox: Freeze AI holds enemies', frozen);
+const reborn = run(`(() => { tune.freeze = false; state.dead = { t0: 0 }; state.hp = 0; step(3); return !state.dead && state.hp === PLAYER_HP && state.phase === 'play'; })()`);
+check('Sandbox: dying respawns in place', reborn);
+run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune();`);
 
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);

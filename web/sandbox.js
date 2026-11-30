@@ -1,0 +1,191 @@
+// The Sandbox level's tuning panel: groups of sliders, toggles and buttons over the game's levers (game.js `tune`).
+// Docked at the right on desktop, a bottom sheet on phones; opened with its button or the backtick key. Every value is
+// kept per browser (localStorage), and "Copy settings" copies the values that differ from the defaults as JSON.
+
+const STORE = 'pawngame.sandbox.v1';
+
+// The levers. kind: 'range' (min, max, step, fmt) or 'toggle'; key: the field of `tune`.
+export const LEVERS = [
+  { group: 'Time', items: [
+    { key: 'speed', label: 'Master speed', min: 0.25, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { action: 'pause', label: 'Pause' }, { action: 'step', label: 'Step 0.1 s' }] },
+  { group: 'Player animation', note: 'Duration multipliers, on top of the master speed', items: [
+    { key: 'hop', label: 'Hop', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'dash', label: 'Dash', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'swing', label: 'Swing', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'parry', label: 'Parry', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'blend', label: 'Cancel blend', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'buffer', label: 'Input buffer', min: 0.1, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
+  { group: 'Player stats', items: [
+    { key: 'hp', label: 'Hit points', min: 1, max: 10, step: 1, fmt: v => String(v) },
+    { key: 'god', label: 'God mode', kind: 'toggle' },
+    { key: 'stamina', label: 'Stamina units', min: 1, max: 6, step: 1, fmt: v => String(v) },
+    { key: 'refill', label: 'Refill per unit', min: 1, max: 16, step: 0.5, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'killRefill', label: 'Units per kill', min: 0, max: 3, step: 1, fmt: v => String(v) },
+    { key: 'dashSquares', label: 'Dash length', min: 2, max: 3, step: 1, fmt: v => v + ' squares' },
+    { key: 'arc', label: 'Swing arc', min: 0.6, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'invuln', label: 'I-frames after a hit', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
+  { group: 'Enemies', items: [
+    { spawn: true },
+    { key: 'enemySpeed', label: 'Move speed', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'windup', label: 'Wind-up', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'arrowSpeed', label: 'Arrow speed', min: 1, max: 6, step: 0.25, fmt: v => v.toFixed(2) + ' sq/s' },
+    { key: 'stun', label: 'Parry stun', min: 0, max: 3, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'freeze', label: 'Freeze AI', kind: 'toggle' }] },
+  { group: 'Feel', note: 'New: both off by default', items: [
+    { key: 'hitstop', label: 'Hit-stop', min: 0, max: 120, step: 5, fmt: v => v + ' ms' },
+    { key: 'shake', label: 'Screen shake', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
+  { group: 'Camera', items: [
+    { key: 'zoom', label: 'Zoom', min: 0.6, max: 1.6, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'spring', label: 'Follow stiffness', min: 0.3, max: 3, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
+  { group: 'Debug', items: [
+    { key: 'hitShapes', label: 'Show hit shapes', kind: 'toggle' },
+    { key: 'danger', label: 'Show danger squares', kind: 'toggle' },
+    { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
+];
+const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute']];
+
+const CSS = `
+.sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));
+  font: 400 12px/1 var(--font-display); letter-spacing: .06em; color: var(--ink); background: color-mix(in srgb, var(--bg) 80%, transparent);
+  border: 1px solid var(--slate-hi); border-radius: 4px; padding: 8px 10px; cursor: pointer; }
+.sb-toggle[hidden], .sb[hidden] { display: none; }
+.sb { position: fixed; z-index: 7; top: 0; right: 0; bottom: 0; width: min(340px, 100vw); overflow-y: auto; overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--bg) 94%, transparent); border-left: 1px solid var(--slate); padding: 12px 16px 24px;
+  touch-action: pan-y; -webkit-user-select: none; user-select: none; box-sizing: border-box; }
+.sb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; position: sticky; top: -12px; padding: 12px 0 8px; margin-top: -12px;
+  background: color-mix(in srgb, var(--bg) 96%, transparent); }
+.sb-head h2 { flex: 1; margin: 0; font: 400 15px/1 var(--font-display); letter-spacing: .06em; }
+.sb button { font: 500 12px var(--font-mono); color: var(--ink); background: var(--slate); border: 1px solid var(--slate-hi); border-radius: 3px;
+  padding: 6px 8px; cursor: pointer; min-height: 30px; }
+.sb button:active { background: var(--slate-hi); }
+.sb button[aria-pressed="true"] { background: var(--slate-hi); }
+.sb section { border-top: 1px solid var(--slate); padding: 10px 0 6px; }
+.sb h3 { margin: 0 0 6px; font: 400 12px/1 var(--font-display); letter-spacing: .08em; color: var(--ink); }
+.sb .note { color: var(--ink-dim); font-size: 11px; margin: -2px 0 6px; }
+.sb .row { display: grid; grid-template-columns: 1fr auto 26px; align-items: center; gap: 4px 8px; margin: 6px 0; }
+.sb .row label { color: var(--ink); font-size: 12px; }
+.sb .row output { color: var(--ink-dim); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.sb .row input[type=range] { grid-column: 1 / 3; width: 100%; margin: 0; accent-color: var(--ink); }
+.sb .row .reset { grid-row: 1 / 3; grid-column: 3; padding: 0; min-height: 26px; width: 26px; color: var(--ink-dim); }
+.sb .row .reset:disabled { opacity: .3; cursor: default; }
+.sb .row.changed label { color: #ffd36a; }
+.sb .tog { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; font-size: 12px; }
+.sb .tog input { width: 18px; height: 18px; accent-color: var(--ink); }
+.sb .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.sb .count { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 6px 0; }
+.sb .count output { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.sb .msg { color: var(--ink-dim); font-size: 11px; min-height: 14px; }
+.sb textarea { width: 100%; box-sizing: border-box; height: 90px; font: 11px var(--font-mono); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--slate-hi); -webkit-user-select: text; user-select: text; }
+@media (max-width: 640px) {
+  .sb { top: auto; left: 0; width: 100%; max-height: 52vh; border-left: 0; border-top: 1px solid var(--slate-hi); border-radius: 10px 10px 0 0;
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); }
+}`;
+
+// tune: the live values (changed in place); defaults: their defaults; hooks: { apply(), spawn(type, still) -> bool,
+// clear(), pause(on), step(), open(on) }
+export function createSandboxPanel(tune, defaults, hooks) {
+  const style = document.createElement('style'); style.textContent = CSS; document.head.appendChild(style);
+  try { const saved = JSON.parse(localStorage.getItem(STORE) || '{}'); for (const k in saved) if (k in defaults && typeof saved[k] === typeof defaults[k]) tune[k] = saved[k]; } catch {}
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(diff())); } catch {} };
+  const diff = () => Object.fromEntries(Object.keys(defaults).filter(k => tune[k] !== defaults[k]).map(k => [k, tune[k]]));
+
+  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+  const toggleBtn = el('button', { type: 'button', className: 'sb-toggle', textContent: 'Sandbox ⚙', hidden: true, title: 'Sandbox panel (`)' });
+  const panel = el('div', { className: 'sb', hidden: true });
+  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Sandbox panel');
+  const msg = el('div', { className: 'msg' });
+  const say = t => { msg.textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { msg.textContent = ''; }, 2500); };
+  const refresh = [];
+  const changed = () => { hooks.apply(); save(); for (const f of refresh) f(); };
+
+  const head = el('div', { className: 'sb-head' }, el('h2', { textContent: 'Sandbox' }));
+  const copyBtn = el('button', { type: 'button', textContent: 'Copy settings' });
+  const resetAll = el('button', { type: 'button', textContent: 'Reset all' });
+  const closeBtn = el('button', { type: 'button', textContent: '✕', title: 'Close (`)' });
+  head.append(copyBtn, resetAll, closeBtn);
+  panel.append(head, msg);
+  const out = el('textarea', { readOnly: true, hidden: true });
+  panel.append(out);
+
+  for (const g of LEVERS) {
+    const sec = el('section', {}, el('h3', { textContent: g.group }));
+    if (g.note) sec.append(el('div', { className: 'note', textContent: g.note }));
+    for (const it of g.items) {
+      if (it.action) {
+        let row = sec.querySelector('.btns.time');
+        if (!row) { row = el('div', { className: 'btns time' }); sec.append(row); }
+        const b = el('button', { type: 'button', textContent: it.label });
+        if (it.action === 'pause') {
+          b.setAttribute('aria-pressed', 'false');
+          b.addEventListener('click', () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Resume' : 'Pause'; hooks.pause(on); });
+        } else b.addEventListener('click', () => hooks.step());
+        row.append(b);
+      } else if (it.spawn) {
+        let n = 1;
+        const num = el('output', { textContent: '×1' });
+        const minus = el('button', { type: 'button', textContent: '−' }), plus = el('button', { type: 'button', textContent: '+' });
+        minus.addEventListener('click', () => { n = Math.max(1, n - 1); num.textContent = '×' + n; });
+        plus.addEventListener('click', () => { n = Math.min(10, n + 1); num.textContent = '×' + n; });
+        sec.append(el('div', { className: 'count' }, el('span', { textContent: 'Spawn' }), minus, num, plus));
+        const row = el('div', { className: 'btns' });
+        for (const [type, still, label] of SPAWNS) {
+          const b = el('button', { type: 'button', textContent: label });
+          b.addEventListener('click', () => {
+            let k = 0; while (k < n && hooks.spawn(type, still)) k++;
+            if (k < n) say(k ? `Spawned ${k}: no more ${type}s free or no room` : `No ${type} free (all are out) or no room`);
+          });
+          row.append(b);
+        }
+        const clear = el('button', { type: 'button', textContent: 'Clear all' });
+        clear.addEventListener('click', () => hooks.clear());
+        row.append(clear);
+        sec.append(row);
+      } else if (it.kind === 'toggle') {
+        const box = el('input', { type: 'checkbox', checked: !!tune[it.key] });
+        box.addEventListener('change', () => { tune[it.key] = box.checked; changed(); });
+        refresh.push(() => { box.checked = !!tune[it.key]; });
+        sec.append(el('label', { className: 'tog' }, el('span', { textContent: it.label }), box));
+      } else {
+        const id = 'sb-' + it.key;
+        const input = el('input', { type: 'range', id, min: it.min, max: it.max, step: it.step, value: tune[it.key] });
+        const val = el('output', { htmlFor: id });
+        const reset = el('button', { type: 'button', className: 'reset', textContent: '↺', title: 'Reset to ' + it.fmt(defaults[it.key]) });
+        const row = el('div', { className: 'row' }, el('label', { htmlFor: id, textContent: it.label }), val, reset, input);
+        const show = () => { val.textContent = it.fmt(tune[it.key]); input.value = tune[it.key]; reset.disabled = tune[it.key] === defaults[it.key]; row.classList.toggle('changed', !reset.disabled); };
+        input.addEventListener('input', () => { tune[it.key] = Number(input.value); changed(); });
+        reset.addEventListener('click', () => { tune[it.key] = defaults[it.key]; changed(); });
+        refresh.push(show); show();
+        sec.append(row);
+      }
+    }
+    panel.append(sec);
+  }
+
+  copyBtn.addEventListener('click', async () => {
+    const text = JSON.stringify(diff(), null, 1);
+    try { await navigator.clipboard.writeText(text); say('Copied the changed values'); out.hidden = true; }
+    catch { out.value = text; out.hidden = false; out.select(); say('Copy blocked: select the text below'); }
+  });
+  resetAll.addEventListener('click', () => { Object.assign(tune, defaults); changed(); say('All values back to the defaults'); });
+
+  let open = false;
+  const setOpen = on => { open = on; panel.hidden = !on; toggleBtn.hidden = on || !available; hooks.open(on); };
+  let available = false;
+  toggleBtn.addEventListener('click', () => setOpen(true));
+  closeBtn.addEventListener('click', () => setOpen(false));
+  addEventListener('keydown', e => {
+    if (e.code !== 'Backquote' || !available || e.repeat) return;
+    e.preventDefault(); e.stopImmediatePropagation(); setOpen(!open);
+  }, true);
+  // keep the game's keys and swipes from reacting to the panel's own controls
+  for (const t of ['keydown', 'keyup']) panel.addEventListener(t, e => e.stopPropagation());
+  document.body.append(toggleBtn, panel);
+  hooks.apply();
+  return {
+    // the Sandbox level is loaded (or left): show the panel's button, or hide everything
+    available(on) { available = on; if (!on) setOpen(false); else toggleBtn.hidden = open; },
+    get open() { return open; }
+  };
+}
