@@ -147,6 +147,7 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
       else if ('UDLRA'.includes(c)) L.enemies.push({ type: 'archer', sq: [x, z], dir: FACING[c === 'A' ? 'd' : c.toLowerCase()], still: true });
       else if (c === 'B') L.enemies.push({ type: 'brute', sq: [x, z], dir: DOWN, still: true });
       else if (c === 'K') L.enemies.push({ type: 'armored', sq: [x, z], dir: DOWN, still: true });   // armored pawn, guarding, facing down
+      else if (c === 'N') L.enemies.push({ type: 'knight', sq: [x, z], dir: DOWN, still: true });    // the knight boss, facing down
     });
     L.grid.push(g);
   });
@@ -167,8 +168,13 @@ LEVELS.push(
 );
 // The Sandbox: an open 14×14 board with no goal and no kill count, for tuning with the sandbox panel. Enemies come
 // from its spawn buttons (pool: the most of each type it can field at once: 9 of each, 3 brutes, Jordan 2026-11-30); dying respawns the player in place.
+// The first chess-piece boss (design thread, 2026-11-30; design/knight-boss.md): an open 10×10 board, the knight on the
+// far edge; 2 kills, the knight and its unseated rider
+const KNIGHT_ON = false;   // held back while the rider gets its spear (Jordan, 2026-11-30): the level and the spawn button
+if (KNIGHT_ON) LEVELS.push(fromMap("The Knight's Ride", Array.from({ length: 10 }, (_, z) => z === 0 ? '....GN....' : z === 9 ? '.....@....' : '..........'), 2,
+  { intro: ['The knight leaps in an L, over anything. Its 8 squares light up before it goes; stay off its path.', 'Two hits knock its rider off. Four bring it down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9 } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0 } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -206,9 +212,9 @@ let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored'];
-const POOL = TYPES.flatMap(type =>
-  Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type).length))).fill(type));
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight'];
+const POOL = TYPES.flatMap(type =>   // (a knight's rider becomes a pawn once it is knocked off, so each knight brings a pawn)
+  Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type || type === 'pawn' && e.type === 'knight').length))).fill(type));
 const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
 const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
@@ -236,6 +242,18 @@ const INTRO_ZOOM = 1.5;
 const introActive = now => now < state.introUntil;
 let ENEMY_TURN = 0.4;          // seconds for a pawn to turn round at the edge
 let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
+// The knight boss (design thread, 2026-11-30, design/knight-boss.md; (P) = placeholder). A tell (its 8 chess-move squares
+// light up), then a leap along an L to the free one nearest the player: 2 squares straight, curving into the 1-square
+// side step, over anything in the way. The player on its path takes 1, is knocked aside and stunned. Mounted, the rider
+// then swings at the squares on the knight's right (it can't reach past the horse's head: Jordan, 2026-11-30). The 2nd
+// hit knocks the rider off (it becomes a marching pawn, its own kill); unseated, the knight tells and rests faster.
+let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 1.2, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75%
+const KNIGHT_HP = 4, KNIGHT_UNSEAT = 2, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 1;   // (P) hits that unseat the rider; the path's stun
+const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1, 2], [-1, 2]];
+const RIDER_SQUARES = [[1, -1], [1, 0], [1, 1]];   // (P) the rider swing's squares, in the knight's frame (x right, -z ahead)
+const RIDER_PIVOT = [0, 1.02, 0.6];   // the rider's seat (boss-art KNIGHT.saddle), about which it turns to swing
+const KNIGHT_TOP = 2.1, RIDER_FALL = 0.35;
+const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : 1, maxHp = e => maxHpOf(e.type);
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
 // straight behind.
 const BRUTE_K = 1.35;                            // size against a pawn
@@ -405,7 +423,8 @@ const PK = 0.5;
 // and a neighbour's geometry would darken the baked lighting. The rig moves them from here.
 const EREST = i => [30 + 3 * i, 0, 40];
 // Squares an enemy threatens, in its own frame (x right, -z ahead): a pawn's front three, the brute's seven
-const threatOffsets = type => type === 'brute'
+const threatOffsets = type => type === 'knight' ? KNIGHT_MOVES
+  : type === 'brute'
   ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
   : type === 'archer' ? Array.from({ length: ARCHER_RANGE }, (_, k) => [0, -1 - k])   // its lane
   : type === 'spear' ? Array.from({ length: SPEAR_RANGE }, (_, k) => [0, -1 - k])    // its lane, as far as it charges
@@ -430,9 +449,12 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 6, CHIP_BLINK = 4;   // (P)
-const CHIPS_MAX = 32, CHIP_REST = k => [-60 - 1.2 * (k % 16), 0, 80 + 1.2 * Math.floor(k / 16)], CHIP_IN = 0.35, CHIP_PULL = 0.2;
+// Chip colours and worth (Jordan, 2026-11-30), lowest first, and the pool slots baked for each (a chip is ~700 splats)
+const CHIP_KINDS = [['white', 1, 16], ['red', 5, 8], ['blue', 10, 4], ['green', 20, 4], ['black', 50, 2]];
+const CHIP_SLOT = CHIP_KINDS.flatMap(([color, value, n]) => Array.from({ length: n }, () => ({ color, value })));   // slot k's colour and worth
+const CHIPS_MAX = CHIP_SLOT.length, CHIP_REST = k => [-60 - 1.2 * (k % 16), 0, 80 + 1.2 * Math.floor(k / 16)], CHIP_IN = 0.35, CHIP_PULL = 0.2;
 const CHIP_KEY = 'pawngame.chips', CHIP_FLASH_REST = [-60, 0, 90], CHIP_FLASH = 0.12;
 // Juice (art thread's prototypes, Jordan's OK 2026-11-30; art/juice/README.md): pooled parts baked far off and placed
 // by the rig. Swing arc while the blade sweeps, then a 0.12 s shrink; dust at a dash's take-off and landing (0.35 s);
@@ -456,7 +478,7 @@ function sculptPawn(S, ramp, tag, fine, [x, y, z] = [0, 0, 0], k = 1) {
   S.ball([x, y + 2.55 * PK * k, z], 0.55 * PK * k, ramp, { res: r[1] * k, tag });
 }
 
-const HANDOF = e => e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
+const HANDOF = e => e?.type === 'knight' ? RIDER_PIVOT : e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
 const hasWeapon = type => type !== 'checker';   // a checker has no weapon part
 
 // A sword with its grip at [hx, hy, hz], blade straight up
@@ -531,12 +553,13 @@ function bakeWorld() {
   // Blob shadows first (thin dark discs just above the board), so nothing bakes a shadow onto them
   S.lathe([0, 0.005, 0], 0.01, 0.42, { r: [6, 6] }, { res: 0.05, tag: 'shadow' });
   S.bake();
-  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
+  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : POOL[i] === 'knight' ? 1.5 : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
   // Danger marks: a small red pip on each square an enemy threatens (baked facing -z, turned by the rig): a pawn's
   // front three; the brute's seven (all but straight behind)
   for (let i = 0; i < ENEMIES; i++) {
     for (const [dx, dz] of threatOffsets(POOL[i])) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dz` });
     S.bake();
+    if (POOL[i] === 'knight') { for (const [dx, dz] of RIDER_SQUARES) S.lathe(add(EREST(i), [dx * SQ, 0.007, dz * SQ]), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `e${i}dzr` }); S.bake(); }
   }
 
   sculptPawn(S, ivory, 'pawn', true);
@@ -555,6 +578,11 @@ function bakeWorld() {
   // Enemy pool: identical dark pawns, all baked at the origin and placed by the rig
   for (let i = 0; i < ENEMIES; i++) {
     const boss = POOL[i] === 'brute';
+    if (POOL[i] === 'knight') {   // the art thread's knight; the rider (with its sword) is the weapon part, so it can turn and fall off
+      BOSS.sculptKnight(S, ebony, EREST(i), [0, 0, -1], `e${i}`); S.bake();
+      BOSS.sculptRider(S, BOSS.riderRamp(ebony), EREST(i), [0, 0, -1], `e${i}sword`); S.bake();
+      continue;
+    }
     if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i));
     else if (POOL[i] === 'checker') MOB.sculptChecker(S, EREST(i), `e${i}`, ebony);
     else sculptPawn(S, ebony, `e${i}`, false, EREST(i));
@@ -571,7 +599,7 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
@@ -580,8 +608,8 @@ function bakeWorld() {
   S.bake();
   // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
   MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
-  // Poker chips (art thread): the white chip, the lowest (which colours are worth what is still a design call)
-  for (let k = 0; k < CHIPS_MAX; k++) { BOSS.sculptChip(S, CHIP_REST(k), `chip${k}`, { color: 'white' }); S.bake(); }
+  // Poker chips (art thread): each pool slot in its colour (CHIP_KINDS)
+  for (let k = 0; k < CHIPS_MAX; k++) { BOSS.sculptChip(S, CHIP_REST(k), `chip${k}`, { color: CHIP_SLOT[k].color }); S.bake(); }
   BOSS.sculptChipFlash(S, CHIP_FLASH_REST, 'chipFlash'); S.bake();
   // Juice parts (see FX_REST)
   // sized to the blade's hit shape (Jordan: the arc looked smaller than the sword's reach): over the live sweep the
@@ -597,7 +625,7 @@ function bakeWorld() {
     S.bake();
   }
   // Heart meters: a full and an empty heart for each hit point of each multi-hit mob slot
-  for (let i = 0; i < ENEMIES; i++) if (POOL[i] === 'brute') for (let k = 0; k < BRUTE_HP; k++) for (const lost of [false, true]) {
+  for (let i = 0; i < ENEMIES; i++) for (let k = 0; k < maxHpOf(POOL[i]); k++) if (maxHpOf(POOL[i]) > 1) for (const lost of [false, true]) {
     MOB.sculptHeart(S, HEART_REST(i, k, lost), `e${i}heart${k}${lost ? 'x' : ''}`, { lost }); S.bake();
   }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
@@ -869,6 +897,7 @@ function enemyClaims(e) {
   if (e.mode === 'hop') out.push(sqKey(e.sq[0] + mv[0], e.sq[1] + mv[1]));
   if (e.mode === 'charge') for (let k = 1; k <= e.chargeN; k++) out.push(sqKey(e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]));
   if (e.mode === 'jump') out.push(sqKey(e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]));
+  if (e.mode === 'leap') out.push(sqKey(...e.land));
   return out;
 }
 
@@ -920,7 +949,7 @@ function startLevel(now) {
       const e = enemies.find(e => e.type === d.type && !used.has(e));
       if (!e) continue;
       used.add(e); e.def = d;
-      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
+      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
     }
   }
   taken.textContent = 0; showHp(); showStamina(); showChips(); showLevel();
@@ -939,8 +968,8 @@ function spawnEnemy(type, still, now) {
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  e.def = { type, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' ? true : still };
-  Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
+  e.def = { type, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' ? true : still };
+  Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
   return true;
 }
 function clearEnemies() {
@@ -957,7 +986,7 @@ function dropIn(e, now) {
   for (let r = 0; r < Math.max(LV.w, LV.h) && (busy.has(sqKey(...sq)) || !walkable(...sq)); r++)
     sq = [...Array((2 * r + 1) ** 2).keys()].map(k => [want[0] + (k % (2 * r + 1)) - r, want[1] + Math.floor(k / (2 * r + 1)) - r])
       .find(q => walkable(...q) && !busy.has(sqKey(...q))) ?? sq;
-  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 }, hp: e.boss ? BRUTE_HP : 1, hitBy: null });
+  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 }, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
   if (e.boss) flash('The brute');
 }
 
@@ -1013,8 +1042,71 @@ function selfDestruct(e, land, now) {
   e.cut = arrowCut([x, 0, z], ep.phi, [e.mv[0], 0, e.mv[1]], now); e.mode = 'dying'; e.t0 = now; e.dirty = true; e.sq = land;
 }
 const swingLength = e => e.boss ? BRUTE_SWING : ENEMY_SWING;
+// ---- the knight ----
+const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
+const knightPace = e => e.mounted ? 1 : KNIGHT_FAST;
+// Where it may land: a chess move onto a walkable square with no piece on it (the player counts), nearest the player first
+function knightDests(e) {
+  const busy = enemySquares(e), you = new Set(playerSquares()), d2 = q => (q[0] - state.sq[0]) ** 2 + (q[1] - state.sq[1]) ** 2;
+  return KNIGHT_MOVES.map(([a, b]) => [e.sq[0] + a, e.sq[1] + b])
+    .filter(q => walkable(...q) && !busy.has(sqKey(...q)) && !you.has(sqKey(...q))).sort((p, q) => d2(p) - d2(q));
+}
+// The L's two legs: 2 squares along `major`, then 1 along `minor`
+function knightLegs(from, to) {
+  const dx = to[0] - from[0], dz = to[1] - from[1];
+  return Math.abs(dx) === 2 ? { major: [Math.sign(dx), 0], minor: [0, Math.sign(dz)] } : { major: [0, Math.sign(dz)], minor: [Math.sign(dx), 0] };
+}
+// Where along its L the knight is, k from 0 to 1 (squares, fractional): the straight run eases into the side step
+function knightPath(e, k) {
+  const a = 2 * ease(Math.min(1, k / 0.7)), b = ease(Math.max(0, Math.min(1, (k - 0.45) / 0.55)));
+  return [e.from[0] + a * e.major[0] + b * e.minor[0], e.from[1] + a * e.major[1] + b * e.minor[1]];
+}
+// The second hit knocks the rider off: it falls onto a free square beside the knight (straight sides first) and gets
+// up as a marching pawn facing away (PLACEHOLDER), once its fall is over
+function unseat(e, now) {
+  e.mounted = false;
+  const busy = occupied(), ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+  const off = ring.find(([a, b]) => walkable(e.sq[0] + a, e.sq[1] + b) && !busy.has(sqKey(e.sq[0] + a, e.sq[1] + b)));
+  e.riderFall = { t0: now, sq: off ? [e.sq[0] + off[0], e.sq[1] + off[1]] : null, done: false };
+  if (e.mode === 'swing') Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * KNIGHT_FAST });
+}
+function riderGetsUp(e, now) {
+  const f = e.riderFall; f.done = true;
+  if (!f.sq) return;   // nowhere to land: it is lost (PLACEHOLDER)
+  const r = enemies.find(x => x.type === 'pawn' && x.mode === 'off' && !x.cut && !x.def?.after);
+  if (!r) return;
+  const dx = f.sq[0] - e.sq[0], dz = f.sq[1] - e.sq[1];
+  const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
+  r.def = { type: 'pawn', sq: f.sq.slice(), dir, still: false, rider: true };
+  Object.assign(r, { mode: 'drop', sq: f.sq.slice(), dir, t0: now - 0.4, wait: ewait(0.4, 1), stunUntil: 0, rested: now + 0.6, stuckSince: null, dirty: true, hp: 1, hitBy: null });
+}
+function stepKnight(e, now) {
+  if (e.mode === 'off' || e.mode === 'dying') return false;
+  if (e.riderFall && !e.riderFall.done && now - e.riderFall.t0 >= RIDER_FALL) riderGetsUp(e, now);
+  const pace = knightPace(e);
+  if (e.mode === 'drop' && now - e.t0 >= 0.75) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
+  if (e.mode === 'leap' && now - e.t0 >= KNIGHT_LEAP) {
+    Object.assign(e, { sq: e.land.slice(), dir: e.minor.slice(), t0: now });
+    if (same(state.sq, e.sq) && !state.dead) knockAside(e.minor, now);   // the player stepped onto its landing
+    if (e.mounted) Object.assign(e, { mode: 'swing', side: 1, struck: false, blocked: false });
+    else Object.assign(e, { mode: 'idle', rested: now + KNIGHT_REST * pace });
+  }
+  if (e.mode === 'swing' && now - e.t0 >= ENEMY_SWING) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
+  if (e.mode === 'idle') {
+    if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze) { e.rested = Math.max(e.rested ?? 0, now + 0.3); return true; }
+    if (!state.dead && state.phase !== 'won' && now >= (e.rested ?? 0)) Object.assign(e, { mode: 'ktell', t0: now });
+  }
+  if (e.mode === 'ktell' && now - e.t0 >= KNIGHT_TELL * pace) {
+    const to = knightDests(e)[0];
+    if (!to) Object.assign(e, { mode: 'idle', t0: now, rested: now + 0.3 });   // boxed in: it waits
+    else Object.assign(e, { mode: 'leap', t0: now, from: e.sq.slice(), land: to, ...knightLegs(e.sq, to), turnFrom: phiOf(e.dir), struck: false, blocked: false });
+  }
+  return true;
+}
 function stepEnemies(now) {
   for (const e of enemies) {
+    if (e.type === 'knight' && stepKnight(e, now)) continue;
+
     if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
     if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW) {   // the arrow leaves the string
       fireArrow(e, now);
@@ -1098,7 +1190,7 @@ function arrowBlade(a, now) {
   return { x, y: ARROW_Y, z, A: I3, grip: [0, 0, 0], swordA: K.M.rot([a.dir[1], 0, -a.dir[0]], Math.PI / 2), now };
 }
 const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), -ART.ARROW.tip);
-const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump'];
+const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap'];
 // Fly each arrow from prevNow to now in sub-steps: off the board it is gone; an archer's arrow meets the player's
 // shield (a parry sends it back the way the player faces after the parry, twice as fast) or the player (1 damage);
 // a parried arrow cuts down the first enemy it meets.
@@ -1375,7 +1467,7 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun;
-  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute });
+  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade; CHIP_BLINK = Math.max(0, t.chipFade - 2);
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
   CHECKER_TELL = t.checkerTell * t.windup; CHECKER_JUMP = t.checkerJump; CHECKER_STUN = t.checkerStun; ARMOR_ARC = t.armorArc; BRUTE_STUN = t.bruteStun;
@@ -1511,8 +1603,64 @@ function bladePoint(p, t) {
   return add([p.x, p.y, p.z], mv(p.A, add(p.grip, mv(p.swordA, [0, t, 0]))));
 }
 
+// The rider's swing, t in seconds: the pawn's wind-up (the sword drawn forward, trembling), then a sweep round the
+// knight's right side from front to back, and back to rest. `sweep` turns the rider about its seat (0: the sword held
+// out to the right, as baked; + turns it forward).
+function riderSwing(t) {
+  if (t >= ENEMY_SWING) return { sweep: 0, slashing: false };
+  if (t < ENEMY_WINDUP) { const w = ease(t / ENEMY_WINDUP); return { sweep: 0.75 * w + 0.05 * Math.sin(t * 45) * w, slashing: false }; }
+  const a = (t - ENEMY_WINDUP) / ENEMY_SLASH;
+  if (a < 0.4) return { sweep: 0.75 - 2.15 * ease(a / 0.4), slashing: true };   // from 43° ahead of square right to 80° behind it
+  return { sweep: -1.4 * (1 - ease((a - 0.4) / 0.6)), slashing: false };
+}
+const KNIGHT_TS = []; for (let t = 0.3; t <= 2.4 + 1e-6; t += 0.15) KNIGHT_TS.push(t);   // contact along the rider's reach
+function knightPose(e, now) {
+  let [x, z] = toRender(e.sq), y = 0, phi = phiOf(e.dir), pitch = 0, roll = 0, sweep = 0, slashing = false;
+  const u = now - e.t0, pace = knightPace(e);
+  if (e.mode === 'drop') { if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); } }
+  else if (e.mode === 'ktell') {   // rears back, trembling more and more
+    const w = Math.min(1, u / (KNIGHT_TELL * pace));
+    pitch = -0.18 * ease(w) + 0.04 * Math.sin(u * 50) * w;
+  } else if (e.mode === 'leap') {
+    const k = Math.min(1, u / KNIGHT_LEAP), [sx, sz] = toRender(knightPath(e, k));
+    x = sx; z = sz; y = 0.3 * Math.sin(Math.PI * k);
+    const a0 = phiOf(e.major), a1 = phiOf(e.minor);
+    phi = e.turnFrom + wrapAngle(a0 - e.turnFrom) * ease(Math.min(1, k / 0.2));
+    if (k > 0.45) phi = a0 + wrapAngle(a1 - a0) * ease(Math.min(1, (k - 0.45) / 0.4));
+    pitch = 0.22 * Math.sin(Math.PI * k);   // leaning into the run
+  } else if (e.mode === 'swing') ({ sweep, slashing } = riderSwing(u));
+  else if (e.mode === 'idle') {   // calm while mounted; unseated it tosses its head and stamps
+    if (e.mounted) pitch = 0.025 * Math.sin(now * 2 * Math.PI);
+    else { pitch = 0.07 * Math.sin(now * 6 * Math.PI); const st = (now % 0.8) / 0.8; y = st < 0.15 ? 0.04 * Math.sin(Math.PI * st / 0.15) : 0; }
+  }
+  if (e.blocked && e.mode === 'swing') { const k = Math.min(1, (now - e.blockedAt) / 0.45); roll = -0.25 * Math.sin(Math.PI * k); sweep *= 1 - Math.sin(Math.PI * k); }
+  const [fx, fz] = facingVec(phi), f = [fx, 0, fz], right = [-fz, 0, fx];
+  const A = K.M.mul(K.M.rot(f, roll), K.M.mul(K.M.rot(right, pitch), rotY(phi)));
+  const pivot = RIDER_PIVOT, swordA = rotY(sweep), dir0 = norm([1, 0, -0.3]);
+  // contact: the rider's reach at the player's sword height, turned with the swing (longer than the drawn sword, so
+  // it covers the three squares on the knight's right)
+  const bladeAt = t => add([x, y, z], mv(A, add([pivot[0], 0.75, pivot[2]], scale(mv(swordA, dir0), t))));
+  return { x, y, z, A, grip: pivot, swordA, slashing: slashing && !e.blocked, phi, now, sdf: knightSDF, weapon: KNIGHT_TS, weaponR: 0.12, bladeAt };
+}
+// The unseated rider (the knight's weapon part): it tips over sideways and drops from the saddle onto its square over
+// RIDER_FALL s (the art thread's knock-off), then is gone; a pawn takes its place there
+function riderOff(e, now) {
+  const f = e.riderFall, u = f ? (now - f.t0) / RIDER_FALL : 1, part = `e${e.i}sword`;
+  if (!f || u >= 1 || !f.sq) { rig.set(part, ...HIDDEN); return; }
+  const k = Math.max(0, u), seat = add(EREST(e.i), RIDER_PIVOT), phi = phiOf(e.dir), [fx, fz] = facingVec(phi);
+  const from = add(toRender3(e.sq), mv(rotY(phi), RIDER_PIVOT)), to = toRender3(f.sq);
+  const at = [from[0] + (to[0] - from[0]) * k, from[1] * (1 - k * k) + 0.25 * Math.sin(Math.PI * k), from[2] + (to[2] - from[2]) * k];
+  rig.set(part, K.M.mul(K.M.rot([fx, 0, fz], -0.9 * ease(k)), rotY(phi)), seat, at);
+}
+const toRender3 = sq => { const [x, z] = toRender(sq); return [x, 0, z]; };
+// The knight's contact shape: a column round its body
+function knightSDF([x, y, z]) {
+  return Math.max(Math.hypot(x, z) - 0.5, Math.abs(y - KNIGHT_TOP / 2) - KNIGHT_TOP / 2);
+}
 // Enemy pose: position, matrix (about its bake spot) and its sword
 function enemyPose(e, now) {
+  if (e.type === 'knight') return knightPose(e, now);
+
   let [x, z] = toRender(e.sq), y = 0;
   let phi0 = phiOf(e.dir);
   const u = now - e.t0;
@@ -1629,13 +1777,14 @@ function checkEnemyHits(prevNow, now, stage, rig) {
   if (state.dead || state.phase === 'won') return;
   for (const e of enemies) {
     if ((e.mode === 'charge' || e.mode === 'jump') && !e.struck && !e.blocked) { rushHits(e, prevNow, now, stage); continue; }
+    if (e.mode === 'leap' && !e.struck) { leapHits(e, prevNow, now, stage); continue; }
     if (e.mode !== 'swing' || e.struck || e.blocked) continue;
     const STEPS = stepsFor(now - prevNow);
     for (let s = 1; s <= STEPS; s++) {
       const tm = prevNow + (now - prevNow) * s / STEPS;
       const ep = enemyPose(e, tm);
       if (!ep.slashing) continue;
-      const p = pose(tm), pts = ep.weapon.map(t => [t, bladePoint(ep, t)]);
+      const p = pose(tm), pts = ep.weapon.map(t => [t, ep.bladeAt ? ep.bladeAt(t) : bladePoint(ep, t)]);
       if ((p.parrying || PASSIVE_BLOCK) && pts.some(([, b]) => touchesShield(p, b, ep.weaponR))) {
         e.blocked = true; e.blockedAt = tm; flash('Parried'); juice(p.parrying ? 'parry' : 'clang');
         if (p.parrying) { e.stunUntil = tm + STUN; parryBurst(p); }   // PLACEHOLDER: a block by the resting shield (?passive=1) doesn't stun
@@ -1692,6 +1841,25 @@ function rushHits(e, prevNow, now, stage) {
     flash('Hit');
     if (spear) knockAside(e.dir, tm);
     stunPlayer(tm, spear ? SPEAR_STUN : CHECKER_STUN);
+    return;
+  }
+}
+// The knight's leap against the player: anyone on its path (not dashing, not in i-frames) takes a hit, is knocked a
+// square aside of the way it is going, and is stunned. A parry doesn't stop it.
+function leapHits(e, prevNow, now, stage) {
+  const STEPS = stepsFor(now - prevNow);
+  for (let s = 1; s <= STEPS; s++) {
+    const tm = prevNow + (now - prevNow) * s / STEPS, ep = enemyPose(e, tm), p = pose(tm);
+    if (Math.hypot(ep.x - p.x, ep.z - p.z) > 0.8 || dashing(tm) || tm - state.hurtAt < INVULN) continue;
+    e.struck = true;
+    const k = Math.min(1, (tm - e.t0) / KNIGHT_LEAP), way = k < 0.6 ? e.major : e.minor, dir = [way[0], 0, way[1]];
+    state.hurtAt = tm; state.hp -= godMode() ? 0 : KNIGHT_DAMAGE; juice('hurt'); showHp(); clearQueue();
+    if (state.hp <= 0) {
+      knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: [ep.x, 0.6, ep.z], dir, r: CHUNK.playerR, now: tm });
+      killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
+      return;
+    }
+    flash('Hit'); knockAside(way, tm); stunPlayer(tm, KNIGHT_STUN);
     return;
   }
 }
@@ -1837,13 +2005,13 @@ const arrowCut = (pos, phi, dir, now) => ({ g: pos, n: [0, 1, 0], h: 0.6, slide:
 
 // A hit on an enemy: one per swing or arrow (`by`). True when it is the last hit point; the brute has BRUTE_HP.
 // A mob with more than one shows its heart meter losing a heart (heartsAt: stamped by the frame, see hearts below).
-const maxHp = e => e.boss ? BRUTE_HP : 1;
 // A brute that takes a hit and stands turns to face the player along the board's axes (Jordan, 2026-11-30), dropping
 // whatever it was doing; already facing the player, it holds still.
 function wound(e, by, now) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
+  if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.hp > 0 && e.boss && now !== undefined) {
     const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1];
     const to = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || e.dir[0], 0] : [0, Math.sign(dz)];
@@ -1857,17 +2025,19 @@ function wound(e, by, now) {
 // Chips: a kill's drop scatters onto the kill's square and the free ones round it, at most 2 a square
 let chipTotal = (() => { try { return Number(localStorage.getItem(CHIP_KEY)) || 0; } catch { return 0; } })();
 function dropChips(e, now) {
-  let n = e.type === 'checker' ? (state.checkerKills = (state.checkerKills ?? 0) + 1) % CHECKER_CHIP_EVERY === 1 % CHECKER_CHIP_EVERY ? 1 : 0 : CHIP_DROP[e.type] ?? 1;
+  let v = e.type === 'checker' ? (state.checkerKills = (state.checkerKills ?? 0) + 1) % CHECKER_CHIP_EVERY === 1 % CHECKER_CHIP_EVERY ? 1 : 0 : CHIP_DROP[e.type] ?? 1;
   const sqs = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([dx, dz]) => [e.sq[0] + dx, e.sq[1] + dz])
     .filter(q => inBoard(...q) && !solid(...q) && !LV.pitSet?.has(sqKey(...q)));
   for (let i = sqs.length - 1; i > 1; i--) { const j = 1 + Math.floor(Math.random() * i); [sqs[i], sqs[j]] = [sqs[j], sqs[i]]; }   // the kill's own square first, the rest shuffled
+  // the drop's worth in the fewest chips, biggest first (Jordan, 2026-11-30); a colour whose slots are all out
+  // pays in smaller ones
   const used = new Set(state.chips.map(c => c.k));
-  for (let k = 0, i = 0; n > 0 && sqs.length && k < CHIPS_MAX; k++) {
-    if (used.has(k)) continue;
-    const q = sqs[i % sqs.length], j = Math.floor(i / sqs.length);
-    if (j > 1) break;   // every square has 2
-    state.chips.push({ k, sq: q.slice(), from: e.sq.slice(), t0: now, off: [(j ? 0.18 : -0.12) + 0.06 * Math.random(), (j ? -0.14 : 0.1)], pull: null });
-    n--; i++;
+  for (let i = 0; v > 0 && sqs.length && i < 2 * sqs.length; i++) {
+    const k = [...CHIP_SLOT.keys()].filter(k => !used.has(k) && CHIP_SLOT[k].value <= v).sort((a, b) => CHIP_SLOT[b].value - CHIP_SLOT[a].value)[0];
+    if (k === undefined) break;
+    const q = sqs[i % sqs.length], j = Math.floor(i / sqs.length);   // every square takes 2 at most
+    state.chips.push({ k, value: CHIP_SLOT[k].value, sq: q.slice(), from: e.sq.slice(), t0: now, off: [(j ? 0.18 : -0.12) + 0.06 * Math.random(), (j ? -0.14 : 0.1)], pull: null });
+    used.add(k); v -= CHIP_SLOT[k].value;
   }
 }
 // Chips land, get pulled in when you stand on or next to their square, and fade if left
@@ -1875,7 +2045,7 @@ function stepChips(now) {
   if (state.phase !== 'play') return;
   const g = groundSquare(now) ?? state.sq;
   state.chips = state.chips.filter(c => {
-    if (c.pull) { if (now - c.pull >= CHIP_PULL - 1e-9) { state.chipCount++; state.chipFlash = { t0: now }; hudFx('chip'); return false; } return true; }
+    if (c.pull) { if (now - c.pull >= CHIP_PULL - 1e-9) { state.chipCount += c.value; state.chipFlash = { t0: now }; hudFx('chip'); return false; } return true; }
     if (now - c.t0 >= CHIP_FADE) return false;
     if (!state.dead && now - c.t0 >= CHIP_IN && Math.max(Math.abs(c.sq[0] - g[0]), Math.abs(c.sq[1] - g[1])) <= 1) c.pull = now;
     return true;
@@ -2042,7 +2212,7 @@ window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 // The Sandbox panel (sandbox.js): only while the Sandbox level is loaded; while it's open, game input is ignored
 const sandbox = createSandboxPanel(tune, TUNE_DEFAULTS, {
   apply() { applyTune(); state.zoomScale = SANDBOX_ON ? tune.zoom : state.zoomScale; showHp(); showStamina(); },
-  spawn: (type, still) => state.phase === 'play' && spawnEnemy(type, still, gameNow()),
+  spawn: (type, still) => state.phase === 'play' && spawnEnemy(type, still, gameNow()), types: TYPES.filter(t => POOL.includes(t)),
   clear: clearEnemies,
   pause(on) { sandboxClock.paused = on; },
   step() { sandboxClock.step(); },
@@ -2366,7 +2536,7 @@ function start() {
         if (n < 2) continue;
         if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
         const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
-        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : 1.85, ep.z]; }
+        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : 1.85, ep.z]; }
         for (let k = 0; k < n; k++) {
           const full = `e${e.i}heart${k}`, empty = full + 'x';
           if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
@@ -2387,7 +2557,11 @@ function start() {
         const body = `e${e.i}`, cut = `e${e.i}cut`, shadow = `e${e.i}sh`, sword = `e${e.i}sword`, marks = `e${e.i}dz`, orbs = `e${e.i}stun`;
         const stunned = p.now < (e.stunUntil ?? 0) && e.mode !== 'off' && e.mode !== 'dying';
         // Danger marks follow the enemy across the board, once it has landed and until it dies
-        if (DANGER_MARKS && !stunned && ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode)) {
+        if (e.type === 'knight') {   // its 8 squares light up in the tell; the rider's in its swing
+          const show = DANGER_MARKS && !stunned, [mx, mz] = toRender(e.sq);
+          rig.set(marks, ...(show && e.mode === 'ktell' ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
+          rig.set(marks + 'r', ...(show && e.mode === 'swing' && !e.blocked && e.mounted ? [rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]] : HIDDEN));
+        } else if (DANGER_MARKS && !stunned && ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode)) {
           let [mx, mz] = toRender(e.sq);
           if (e.mode === 'hop') { const k = hopPose(Math.min(1, (p.now - e.t0) / hopLength(e))).along * SQ, mv = e.mv ?? e.dir; mx += mv[0] * k; mz += mv[1] * k; }
           rig.set(marks, rotY(phiOf(e.dir)), EREST(e.i), [mx, 0, mz]);
@@ -2410,21 +2584,23 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), marks, ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [marks + 'r'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
           const d = dyingPoses(e.cut, p.now - e.t0, EREST(e.i), false);
           rig.set(body, d.baseA, d.rest, d.basePos);
           rig.set(cut, d.topA, d.hinge, d.topP);
-          if (armed) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }
+          if (e.type === 'knight') { if (!e.mounted) riderOff(e, p.now); else rig.child(sword, body, I3, swordAt, swordAt); }
+          else if (armed) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }
           rig.set(shadow, uniform(Math.max(0.001, 0.9 * d.shrink)), d.rest, d.basePos);
           continue;
         }
         const ep = enemyPose(e, p.now);
         facingLight.face(e, ep.A);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
-        if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
+        if (e.type === 'knight' && !e.mounted) riderOff(e, p.now);
+        else if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else if (armed) rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);
         const s = e.type === 'checker' ? 0.85 * (1 - 0.6 * Math.min(1, (ep.y - CHECKER_FLOAT + CHECKER_BOB[0]) / 1.2))   // a floating checker's shadow: smaller, tighter as it rises

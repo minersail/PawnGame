@@ -19,7 +19,8 @@ const levels = run(`LEVELS.slice(5, 10).map(L => ({ name: L.name, w: L.w, h: L.h
   walls: L.walls.length, boxes: L.boxes.length, pits: L.pits.length, spikes: L.spikes.length,
   enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
 for (const L of levels) console.log('     ', JSON.stringify(L));
-check('Combinations, five new levels and the Sandbox, 11 in all', run('LEVELS.length') === 11 && run('LEVELS[10].sandbox') === true && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
+const KN = run('KNIGHT_ON');
+check("Combinations, five new levels, The Knight's Ride (once on) and the Sandbox", run('LEVELS.length') === (KN ? 12 : 11) && run('LEVELS[LEVELS.length - 1].sandbox') === true && (!KN || run('LEVELS[10].name') === "The Knight's Ride") && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
 check('every enemy in every level fits its pool', run(`LEVELS.every(L => TYPES.every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
 check('kills (with the new mobs): 2, 5, 4, 5, 6', levels.map(L => L.kills).join() === '2,5,4,5,6');
 check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS.find(L => L.name === 'Spike Courtyard'); return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
@@ -27,14 +28,14 @@ check('archers and the brute guard; the rest march', run(`LEVELS.slice(5, 10).ev
 
 // every map level can be finished: the goal and enough enemies reachable from the start by hops (boxes break) and
 // dashes over one pit
-const reach = run(`[LEVELS[3], ...LEVELS.slice(5, 10)].map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
+const reach = run(`[LEVELS[3], ...LEVELS.slice(5).filter(L => !L.sandbox)].map(L => { const seen = new Set([L.start.sq.join()]), q = [L.start.sq];
   const floor = k => L.has.has(k) && !L.wallSet.has(k);
   while (q.length) { const [x, z] = q.shift();
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const n of [[x + dx, z + dz], [x + 2 * dx, z + 2 * dz]]) {
       const k = n.join(), mid = (x + dx) + ',' + (z + dz);
       if (seen.has(k) || !floor(k) || (n[0] !== x + dx || n[1] !== z + dz) && !L.pitSet.has(mid)) continue;
       seen.add(k); q.push(n); } }
-  return { name: L.name, goal: seen.has(L.goal.sq.join()), enemies: L.enemies.filter(e => seen.has(e.sq.join())).length, kills: L.goal.kills }; })`);
+  return { name: L.name, goal: seen.has(L.goal.sq.join()), enemies: L.enemies.filter(e => seen.has(e.sq.join())).reduce((n, e) => n + (e.type === 'knight' ? 2 : 1), 0), kills: L.goal.kills }; })`);
 for (const r of reach) check(`${r.name} can be finished`, r.goal && r.enemies >= r.kills, JSON.stringify(r));
 check('every enemy stands alone on a floor square (no wall, box, pit or spike)', run(`LEVELS.slice(5, 10).every(L => {
   const keys = L.enemies.map(e => e.sq.join()), boxes = new Set((L.boxes ?? []).map(b => (b.sq ?? b).join())), spikes = new Set((L.spikes ?? []).map(q => (q.sq ?? q).join()));
@@ -224,25 +225,54 @@ const chain = inputs => run(`(() => { const L0 = LV; LV = { has: new Set(Array.f
   LV = L0; return most; })()`);
 const cc = { hopHop: chain([[0, 0], [0.05, 0]]), hopSwing: chain([[0, 0], [0.05, 3]]), hopSwingSwing: chain([[0, 0], [0.05, 3], [0.1, 1]]) };
 check('combo: hop into hop is no chain; hop into swing is 1; and a swing back is 2', cc.hopHop === 0 && cc.hopSwing === 1 && cc.hopSwingSwing === 2, JSON.stringify(cc));
+// ---- the knight (design/knight-boss.md) ----
+if (KN) {
+run(`this.placeKnight = function (sq, dir) { const e = place('knight', sq, dir, true); Object.assign(e, { hp: KNIGHT_HP, mounted: true, riderFall: null }); return e; };`);
+const leap = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [6, 5]; state.phi = phiOf([0, -1]);
+  const modes = []; runFor(e, 0, 0.8 + 0.45 + 0.3, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); });
+  return { modes: modes.join('>'), hp: state.hp, you: state.sq.join(), knight: e.sq.join(), stunned: state.pStunUntil > 0, tell: KNIGHT_TELL }; })()`);
+check('knight: tell, then a leap along the L to the free square nearest you; on its path you take 1, are knocked aside and stunned',
+  /ktell>leap>swing/.test(leap.modes) && leap.hp === 4 && leap.you !== '6,5' && leap.you.endsWith(',5') && ['5,5', '7,5'].includes(leap.knight) && leap.knight !== leap.you && leap.stunned, JSON.stringify(leap));
+const leapDash = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [6, 5]; state.phi = phiOf([0, -1]);
+  runFor(e, 0, 0.8 + 0.45 + 0.1, t => { if (e.mode === 'leap' && !state.act) { state.act = { kind: 'dash', dir: [0, -1], t0: t - 0.05 }; } if (state.act?.kind === 'dash') state.act.t0 = t - 0.05; });
+  return { hp: state.hp }; })()`);
+check('knight: a dash through its path is safe', leapDash.hp === 5, JSON.stringify(leapDash));
+const riderAt = (you, parry = false) => run(`(() => { const e = placeKnight([6, 5], [0, -1]); Object.assign(e, { mode: 'swing', t0: 0, side: 1, struck: false, blocked: false });
+  state.sq = ${JSON.stringify(you)}; state.phi = phiOf([-1, 0]); if (${parry}) state.act = { kind: 'parry', side: 1, q: 1, t0: ENEMY_WINDUP - 0.1 };
+  runFor(e, 0, ENEMY_SWING); return { hp: state.hp, blocked: !!e.blocked, stunned: e.stunUntil > 0 }; })()`);
+const rider = { right: riderAt([7, 5]), frontRight: riderAt([7, 4]), backRight: riderAt([7, 6]), front: riderAt([6, 4]), left: riderAt([5, 5]) };
+check("knight: the rider's swing hits the three squares on its right, not its front or left",
+  rider.right.hp === 4 && rider.frontRight.hp === 4 && rider.backRight.hp === 4 && rider.front.hp === 5 && rider.left.hp === 5, JSON.stringify(rider));
+const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = [6, 9]; state.taken = 0;
+  const w1 = wound(e, 'a', 1), m1 = e.mounted, w2 = wound(e, 'b', 1), m2 = e.mounted;
+  runFor(e, 1, 1 + RIDER_FALL + 0.1); const r = enemies.find(x => x.def?.rider);
+  const out = { w1, m1, w2, m2, rider: r ? { mode: r.mode, sq: r.sq.join(), still: r.def.still, dir: r.dir.join() } : null };
+  e.mode = 'idle'; e.rested = 0; e.t0 = 2; runFor(e, 2, 2.05); out.tellPace = KNIGHT_TELL * knightPace(e);
+  out.w3 = wound(e, 'c', 3); out.w4 = wound(e, 'd', 3); return out; })()`);
+check('knight: the 2nd hit knocks the rider off; it gets up beside the knight as a marching pawn; unseated it tells at 75%; the 4th hit kills',
+  !unseat.w1 && unseat.m1 && !unseat.w2 && !unseat.m2 && unseat.rider && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w3 && unseat.w4, JSON.stringify(unseat));
+}
 // ---- poker chips (design/combinations-and-chips.md) ----
 const chips = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); clearEnemies(); state.phase = 'play'; state.dead = null; state.act = null;
   const out = {}, kill = (type, sq, now) => { dropChips({ type, sq }, now); };
   state.sq = [9, 9]; kill('brute', [4, 4], 0);
   const per = {}; for (const c of state.chips) per[c.sq.join()] = (per[c.sq.join()] ?? 0) + 1;
-  out.brute = state.chips.length; out.near = state.chips.every(c => Math.max(Math.abs(c.sq[0] - 4), Math.abs(c.sq[1] - 4)) <= 1 && walkable(...c.sq));
+  out.brute = state.chips.length; out.red = state.chips.every(c => c.value === 5); out.near = state.chips.every(c => Math.max(Math.abs(c.sq[0] - 4), Math.abs(c.sq[1] - 4)) <= 1 && walkable(...c.sq));
   out.max2 = Object.values(per).every(n => n <= 2);
   stepChips(1); out.leftAlone = state.chips.length;
   state.sq = [4, 4]; stepChips(1.1); stepChips(1.11 + CHIP_PULL); out.picked = state.chipCount; out.left = state.chips.length;
   state.sq = [9, 9]; kill('pawn', [2, 2], 2); kill('armored', [2, 2], 2); out.pawnArmored = state.chips.length;
   stepChips(2 + CHIP_FADE - 0.1); out.beforeFade = state.chips.length; stepChips(2 + CHIP_FADE + 0.01); out.faded = state.chips.length;
   kill('checker', [2, 2], 9); kill('checker', [2, 2], 9); kill('checker', [2, 2], 9); out.checkers = state.chips.length;
+  state.chips.length = 0; CHIP_DROP.armored = 7; kill('armored', [5, 5], 10); out.seven = state.chips.map(c => c.value).sort((a, b) => b - a).join(); CHIP_DROP.armored = 2; state.chips.length = 0;
   const before = chipTotal; bankChips(); out.banked = chipTotal - before; out.countAfterBank = state.chipCount;
   state.chipCount = 3; startLevel(10); out.restartLoses = state.chipCount === 0 && state.chips.length === 0 && chipTotal === before + 5;
   return out; })()`);
-check('chips: a brute drops 5 round its square, 2 a square at most; they stay till you come near, then all are pulled in',
-  chips.brute === 5 && chips.near && chips.max2 && chips.leftAlone === 5 && chips.picked === 5 && chips.left === 0, JSON.stringify(chips));
+check('chips: a brute drops 5 (one red chip); it stays till you come near, then is pulled in',
+  chips.brute === 1 && chips.picked === 5 && chips.near && chips.max2 && chips.red && chips.leftAlone === 1 && chips.left === 0, JSON.stringify(chips));
 check('chips: pawn 1 + armored 2; left alone they go at the fade time', chips.pawnArmored === 3 && chips.beforeFade === 3 && chips.faded === 0);
 check('chips: every other checker drops one', chips.checkers === 2);
+check('chips: a drop is paid in the fewest chips (7 = red + 2 white)', chips.seven === '5,1,1', chips.seven);
 check('chips: a win banks them; a restart loses the unbanked ones', chips.banked === 5 && chips.countAfterBank === 0 && chips.restartLoses);
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);

@@ -52,7 +52,7 @@ export const LEVERS = [
   { group: 'Chips', note: 'Placeholders from the design thread: drops per kill, and how long a dropped chip lasts', items: [
     { key: 'chipPawn', label: 'Pawn, spear, archer', min: 0, max: 5, step: 1, fmt: v => v + '' },
     { key: 'chipArmored', label: 'Armored pawn', min: 0, max: 8, step: 1, fmt: v => v + '' },
-    { key: 'chipBrute', label: 'Brute', min: 0, max: 12, step: 1, fmt: v => v + '' },
+    { key: 'chipBrute', label: 'Brute, knight', min: 0, max: 12, step: 1, fmt: v => v + '' },
     { key: 'chipChecker', label: 'Checker: 1 chip every', min: 1, max: 4, step: 1, fmt: v => v === 1 ? 'kill' : v + ' kills' },
     { key: 'chipFade', label: 'Chip lasts', min: 2, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' }] },
   { group: 'Feel', note: 'In every level: screen shake 0.8×, a 100 ms hit-stop and a big shake on a successful parry', items: [
@@ -67,7 +67,7 @@ export const LEVERS = [
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
 const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
-  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)']];
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));
@@ -170,7 +170,7 @@ export function createSandboxPanel(tune, defaults, hooks) {
         plus.addEventListener('click', () => { n = Math.min(10, n + 1); num.textContent = '×' + n; });
         sec.append(el('div', { className: 'count' }, el('span', { textContent: 'Spawn' }), minus, num, plus));
         const row = el('div', { className: 'btns' });
-        for (const [type, still, label] of SPAWNS) {
+        for (const [type, still, label] of SPAWNS.filter(([t]) => !hooks.types || hooks.types.includes(t))) {
           const b = el('button', { type: 'button', textContent: label });
           b.addEventListener('click', () => {
             let k = 0; while (k < n && hooks.spawn(type, still)) k++;
