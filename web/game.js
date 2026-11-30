@@ -252,9 +252,9 @@ let SPEAR_STUN = 0.5;        // the player's stun after a spear hit (Jordan)
 const SPEAR_DAMAGE = 1;      // PLACEHOLDER
 const SPEAR_HAND = [0.32, 0.55, 0.05];   // the spear's grip in the right hand (the pawn faces -z)
 const SPEAR_TS = []; for (let t = 0.8; t <= MOB.SPEAR.len - MOB.SPEAR.grip + 1e-6; t += 0.1) SPEAR_TS.push(t);   // contact runs along the front of the shaft
-let CHECKER_STEP = 0.8;      // PLACEHOLDER: seconds between diagonal steps
-const CHECKER_HOP = 0.45;    // a step's hop
-let CHECKER_TELL = 0.3;      // PLACEHOLDER: before the jump
+let CHECKER_STEP = 1.1;      // PLACEHOLDER: seconds between diagonal steps (was 0.8; slower, Jordan 2026-11-30)
+const CHECKER_HOP = 0.55;    // a step's hop (was 0.45)
+let CHECKER_TELL = 0.45;     // PLACEHOLDER: before the jump (was 0.3; more warning, Jordan 2026-11-30)
 let CHECKER_JUMP = 0.45;     // PLACEHOLDER: the jump over the player
 let CHECKER_STUN = 0.25;     // the player's stun after a checker hit (Jordan)
 const CHECKER_DAMAGE = 1;    // PLACEHOLDER
@@ -282,8 +282,8 @@ const LIVE_LIGHT = true;
 let CAM_SPRING = 4.7 / HOP;
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
-// the art thread to tune.)
-const CHUNK = { r: 0.64, playerR: 0.51, min: 60, pieces: 4, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
+// the art thread to tune.) Shrunk 25% twice (Jordan): r 0.8 → 0.64 → 0.48, playerR 0.64 → 0.51 → 0.38, min 60 → 45.
+const CHUNK = { r: 0.48, playerR: 0.38, min: 45, pieces: 4, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
 const FPS_CAP = 30;
 const ZOOM_STEPS = 4, ZOOM_STEP_DT = 0.075;   // the zoom-out toggle steps through 3 in-between pictures, 0.3 s in all   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
