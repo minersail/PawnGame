@@ -195,12 +195,12 @@ const front = swingAt([6, 6], [0, -1]), back = swingAt([6, 4], [0, 1]);
 run(`killEnemy = realKill;`);
 check('armored: a hit on its front clangs off; from behind it dies', front !== 'dying' && back === 'dying', JSON.stringify({ front, back }));
 // a floating checker sits at sword height: a plain swing into its square hits it, at the top and bottom of its bob
-const checkerSwing = t0 => run(`(() => { const e = place('checker', [6, 5], [0, 1]); e.wait = 99; e.t0 = ${t0};
+const checkerSwing = (t0, sq = [6, 5]) => run(`(() => { const e = place('checker', ${JSON.stringify(sq)}, [0, 1]); e.wait = 99; e.t0 = ${t0};
   state.sq = [7, 5]; state.phi = phiOf([0, -1]); state.act = { kind: 'swing', side: 1, q: 1, t0: ${t0} };   // the sweep crosses the square to its left
   let prev = null; for (let t = ${t0}; t <= ${t0} + SWING; t += 1 / 60) { const p = pose(t); checkHits(prev, p, null, null); prev = p; }
   return e.mode + ' y ' + enemyPose(e, ${t0}).y.toFixed(3); })()`);
 run(`killEnemy = e => { e.mode = 'dying'; };`);
-const ck = [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4].map(checkerSwing);   // a whole bob
+const ck = [[6, 5], [6, 4], [7, 4]].flatMap(sq => [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4].map(t0 => checkerSwing(t0, sq)));   // a whole bob, on the side square, the front diagonal and ahead
 run(`killEnemy = realKill;`);
 check('checker: floats at sword height; a plain swing hits it (through a whole bob)', ck.every(r => r.startsWith('dying')), JSON.stringify(ck));
 const brute = run(`(() => { const e = place('brute', [6, 5], [0, 1], true); state.sq = [6, 6]; state.phi = phiOf([0, -1]);

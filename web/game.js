@@ -258,9 +258,10 @@ let CHECKER_TELL = 0.45;     // PLACEHOLDER: before the jump (was 0.3; more warn
 let CHECKER_JUMP = 0.45;     // PLACEHOLDER: the jump over the player
 let CHECKER_STUN = 0.25;     // the player's stun after a checker hit (Jordan)
 const CHECKER_DAMAGE = 1;    // PLACEHOLDER
-// Checkers float at sword height (Jordan, 2026-11-30; art spec: base at y 0.47, so the 0.17 disc centres on the slash
-// height of ~0.55), so the plain sweep hits them; idle they bob and wobble like a settling coin, each in its own phase
-const CHECKER_FLOAT = 0.47, CHECKER_BOB = [0.035, 1.6], CHECKER_WOBBLE = [0.07, 2.4], CHECKER_ARC = 0.25;
+// Checkers float at sword height (Jordan, 2026-11-30; art spec base 0.47, raised to 0.6 so the sweep can't pass over
+// one on the front diagonal or ahead, where the blade runs at ~0.77-0.94; sim-levels checks all three squares), so the plain sweep hits them; idle they bob and wobble like a settling coin, each in its own phase
+const CHECKER_LEAP = 0.58;   // the jump's arc over its float height: at the top it meets the player's head (~1.3) (Jordan: lower; was 1.1)
+const CHECKER_FLOAT = 0.6, CHECKER_BOB = [0.035, 1.6], CHECKER_WOBBLE = [0.07, 2.4], CHECKER_ARC = 0.25;
 let ARMOR_ARC = 75;          // PLACEHOLDER (Jordan's pick from the Sandbox, 2026-11-30; was 60): degrees either side of the armored pawn's facing that its shield covers
 let BRUTE_STUN = 0.5;        // the player's stun after a hammer hit (Jordan)
 let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
@@ -1468,7 +1469,7 @@ function enemyPose(e, now) {
     y = 0.08 * w; A = K.M.mul(rotY(0.06 * Math.sin(u * 50) * w), A);
   } else if (e.mode === 'jump') {   // two squares along the diagonal, in an arc over the player
     const k = Math.min(1, u / CHECKER_JUMP);
-    x += e.mv[0] * SQ * 2 * k; z += e.mv[1] * SQ * 2 * k; y = 1.1 * 4 * k * (1 - k);
+    x += e.mv[0] * SQ * 2 * k; z += e.mv[1] * SQ * 2 * k; y = CHECKER_LEAP * 4 * k * (1 - k);
     A = K.M.mul(K.M.rot([e.mv[1], 0, -e.mv[0]], -2 * Math.PI * ease(k)), A);   // a flip on the way over
   } else if (e.mode === 'draw') {   // the tell: it sinks a little into its stance and trembles as the string comes back
     const w = ease(Math.min(1, u / ARCHER_DRAW));
