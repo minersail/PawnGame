@@ -206,6 +206,10 @@ check('checker: floats at sword height; a plain swing hits it (through a whole b
 const brute = run(`(() => { const e = place('brute', [6, 5], [0, 1], true); state.sq = [6, 6]; state.phi = phiOf([0, -1]);
   runFor(e, 0, 2.4); return { hp: state.hp, stunned: state.pStunUntil > 0 }; })()`);
 check('brute: a hammer hit stuns the player', brute.hp < 5 && brute.stunned, JSON.stringify(brute));
+const turned = run(`(() => { const e = place('brute', [6, 5], [0, 1], true); e.hp = BRUTE_HP; const d0 = e.dir.join();
+  const killed = wound(e, {}, 1); return { killed, mode: e.mode, from: d0, to: e.dir.join(), hp: e.hp }; })()`);
+check('brute: a hit it survives turns it round', !turned.killed && turned.mode === 'turn' && turned.to === '0,-1', JSON.stringify(turned));
+check('parry stun is 1.5 s', run('STUN') === 1.5);
 run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune();`);
 
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');

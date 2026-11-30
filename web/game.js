@@ -41,7 +41,7 @@ const ACTIVE = { swing: [0.25, 0.55], parry: [0.15 * PARRY_BASE / PARRY, (0.6 * 
 let BLEND = 0.15;           // seconds of cross-fade into a cancelling move
 // PLACEHOLDER: a cancelled move's quarter turn still counts, so swing left into parry right ends facing the same way,
 // and left into left turns 180°.
-let STUN = 1.0;              // seconds an enemy is stunned after its blade meets an active parry
+let STUN = 1.5;              // (Jordan, 2026-11-30; was 1.0) seconds an enemy is stunned after its blade meets an active parry
 const PASSIVE_BLOCK = false;   // PLACEHOLDER: the resting shield does not block; only a parry does
 const SHIELD_REST = { sweep: 0, y: 0.62, r: 0.44 };     // at rest: directly in front of the pawn, over the sword
 const SHIELD_GUARD = { y: 0.74, r: 0.52 };               // raised and pushed out during a parry
@@ -1083,7 +1083,7 @@ function stepArrows(prevNow, now, stage, rig) {
           arrows.splice(arrows.indexOf(a), 1);
           const ep = enemyPose(e, tm), dir = [a.dir[0], 0, a.dir[1]];
           if (e.type === 'armored' && onArmor(ep, tip)) { clang(tm, tip, false); break; }   // the shield stops a parried arrow too
-          if (!wound(e, a)) break;   // the brute takes it and stands
+          if (!wound(e, a, tm)) break;   // the brute takes it and stands
           knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: tip, dir, r: CHUNK.r, now: tm });
           killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, e.type === 'checker' ? ep.y : 0, ep.z], ep.phi, dir, tm));
           break;
@@ -1548,7 +1548,7 @@ function checkHits(prev, cur, stage, rig) {
       const p = s === STEPS || !prev ? cur : pose(tm), ep = enemyPose(e, tm);
       const t = BLADE_TS.find(t => touchesPawn(ep, bladePoint(p, t)));
       if (t !== undefined && state.act !== e.hitBy && e.type === 'armored' && onArmor(ep, bladePoint(p, t))) { e.hitBy = state.act; clang(tm, bladePoint(p, t)); break; }   // front: the shield takes it (no stun, PLACEHOLDER)
-      if (t !== undefined && state.act !== e.hitBy) { if (wound(e, state.act)) killEnemy(e, ep, p, t, stage, rig, tm); else break; }
+      if (t !== undefined && state.act !== e.hitBy) { if (wound(e, state.act, tm)) killEnemy(e, ep, p, t, stage, rig, tm); else break; }
     }
   }
 }
@@ -1767,10 +1767,13 @@ const arrowCut = (pos, phi, dir, now) => ({ g: pos, n: [0, 1, 0], h: 0.6, slide:
 // A hit on an enemy: one per swing or arrow (`by`). True when it is the last hit point; the brute has BRUTE_HP.
 // A mob with more than one shows its heart meter losing a heart (heartsAt: stamped by the frame, see hearts below).
 const maxHp = e => e.boss ? BRUTE_HP : 1;
-function wound(e, by) {
+// A brute that takes a hit and stands turns round (Jordan, 2026-11-30), dropping whatever it was doing.
+function wound(e, by, now) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
+  if (e.hp > 0 && e.boss && now !== undefined)
+    Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]], blocked: false });
   return e.hp <= 0;
 }
 function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
