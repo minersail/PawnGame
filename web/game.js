@@ -249,7 +249,9 @@ let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 // then swings at the squares on the knight's right (it can't reach past the horse's head: Jordan, 2026-11-30). The 2nd
 // hit knocks the rider off (it becomes a marching pawn, its own kill); unseated, the knight tells and rests faster.
 let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 1.2, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75%
-const KNIGHT_HP = 4, KNIGHT_UNSEAT = 2, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 1;   // (P) hits that unseat the rider; the path's stun
+const KNIGHT_HP = 4, KNIGHT_UNSEAT = 2, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 2;   // (Jordan, 2026-11-30: the ram does 2)
+const RIDER_WIND = 0.85;   // the rider's wind-up against a pawn's (Jordan, 2026-11-30: 15% off)
+const riderWindup = () => RIDER_WIND * ENEMY_WINDUP, riderSwingLength = () => riderWindup() + ENEMY_SLASH;   // (P) hits that unseat the rider; the path's stun
 const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1, 2], [-1, 2]];
 // The rider's spear (Jordan, 2026-11-30: the sword couldn't reach) sweeps one side, the side the player is on (straight
 // ahead or behind: either). Its geometry decides what it hits (Jordan); these are the squares a pawn standing on them gets
@@ -1123,7 +1125,7 @@ function stepKnight(e, now) {
     }
     else Object.assign(e, { mode: 'idle', rested: now + KNIGHT_REST * pace });
   }
-  if (e.mode === 'swing' && now - e.t0 >= ENEMY_SWING) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
+  if (e.mode === 'swing' && now - e.t0 >= riderSwingLength()) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
   if (e.mode === 'idle') {
     if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze) { e.rested = Math.max(e.rested ?? 0, now + 0.3); return true; }
     if (!state.dead && state.phase !== 'won' && now >= (e.rested ?? 0)) Object.assign(e, { mode: 'ktell', t0: now });
@@ -1640,9 +1642,9 @@ function bladePoint(p, t) {
 // vertical through the grip (0: straight out to the side; + toward the front).
 function riderSwing(t) {
   const { rest, front, back } = SPEAR_AIM;
-  if (t >= ENEMY_SWING) return { aim: rest, slashing: false };
-  if (t < ENEMY_WINDUP) { const w = ease(t / ENEMY_WINDUP); return { aim: rest + (front - rest) * w + 0.04 * Math.sin(t * 45) * w, slashing: false }; }
-  const a = (t - ENEMY_WINDUP) / ENEMY_SLASH;
+  if (t >= riderSwingLength()) return { aim: rest, slashing: false };
+  if (t < riderWindup()) { const w = ease(t / riderWindup()); return { aim: rest + (front - rest) * w + 0.04 * Math.sin(t * 45) * w, slashing: false }; }
+  const a = (t - riderWindup()) / ENEMY_SLASH;
   if (a < 0.4) return { aim: front + (back - front) * ease(a / 0.4), slashing: true };
   return { aim: back + (rest - back) * ease((a - 0.4) / 0.6), slashing: false };
 }

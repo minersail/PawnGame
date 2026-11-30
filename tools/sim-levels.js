@@ -232,16 +232,16 @@ const leap = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [6,
   const modes = []; runFor(e, 0, 0.8 + 0.45 + 0.3, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); });
   return { modes: modes.join('>'), hp: state.hp, you: state.sq.join(), knight: e.sq.join(), stunned: state.pStunUntil > 0, tell: KNIGHT_TELL }; })()`);
 check('knight: tell, then a leap along the L to the free square nearest you; on its path you take 1, are knocked aside and stunned',
-  /ktell>leap>swing/.test(leap.modes) && leap.hp === 4 && leap.you !== '6,5' && leap.you.endsWith(',5') && ['5,5', '7,5'].includes(leap.knight) && leap.knight !== leap.you && leap.stunned, JSON.stringify(leap));
+  /ktell>leap>swing/.test(leap.modes) && leap.hp === 3 && leap.you !== '6,5' && leap.you.endsWith(',5') && ['5,5', '7,5'].includes(leap.knight) && leap.knight !== leap.you && leap.stunned, JSON.stringify(leap));
 const onYou = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [7, 5]; state.phi = phiOf([0, -1]);
   runFor(e, 0, 0.8 + 0.45 + 0.05); return { hp: state.hp, you: state.sq.join(), knight: e.sq.join() }; })()`);
-check("knight: it lands on the player's square when it can, and shoves the player off it", onYou.knight === '7,5' && onYou.you !== '7,5' && onYou.hp === 4, JSON.stringify(onYou));
+check("knight: it lands on the player's square when it can, and shoves the player off it", onYou.knight === '7,5' && onYou.you !== '7,5' && onYou.hp === 3, JSON.stringify(onYou));
 const leapDash = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [6, 5]; state.phi = phiOf([0, -1]);
   runFor(e, 0, 0.8 + 0.45 + 0.1, t => { if (e.mode === 'leap' && !state.act) { state.act = { kind: 'dash', dir: [0, -1], t0: t - 0.05 }; } if (state.act?.kind === 'dash') state.act.t0 = t - 0.05; });
   return { hp: state.hp }; })()`);
 check('knight: a dash through its path is safe', leapDash.hp === 5, JSON.stringify(leapDash));
 const riderAt = (you, side = 1, parry = false) => run(`(() => { const e = placeKnight([6, 5], [0, -1]); Object.assign(e, { mode: 'swing', t0: 0, side: ${side}, struck: false, blocked: false });
-  state.sq = ${JSON.stringify(you)}; state.phi = phiOf([-1, 0]); if (${parry}) state.act = { kind: 'parry', side: 1, q: 1, t0: ENEMY_WINDUP - 0.1 };
+  state.sq = ${JSON.stringify(you)}; state.phi = phiOf([-1, 0]); if (${parry}) state.act = { kind: 'parry', side: 1, q: 1, t0: riderWindup() - 0.1 };
   runFor(e, 0, ENEMY_SWING); return { hp: state.hp, blocked: !!e.blocked, stunned: e.stunUntil > 0 }; })()`);
 const rider = { right: riderAt([7, 5]), frontRight: riderAt([7, 4]), backRight: riderAt([7, 6]), front: riderAt([6, 4]), left: riderAt([5, 5]), twoOut: riderAt([8, 5]),
   L: riderAt([5, 5], -1), frontL: riderAt([5, 4], -1), backL: riderAt([5, 6], -1), rightWhenL: riderAt([7, 5], -1), parried: riderAt([7, 5], 1, true) };
