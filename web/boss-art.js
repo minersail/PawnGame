@@ -1,0 +1,95 @@
+// Knight boss and poker chip (art thread, 2026-11-30). Knight: monotone (one ramp, tones within it), built in its own
+// frame: base centre `at`, facing F ([fx, 0, fz]; the game bakes enemies facing -z), right R. The rider is a separate
+// part (tag + 'Rider') so the rig can knock it off cleanly; its sword is part of the rider.
+import { pawnProfile, tone } from './mob-art.js';
+const frame = (at, F) => {
+  const R = [-F[2], 0, F[0]];
+  const p = (r, u, d) => [at[0] + R[0] * r + F[0] * d, at[1] + u, at[2] + R[2] * r + F[2] * d];
+  return { R, F, p };
+};
+// The knight's side silhouette, (forward, up) from the base centre: a Staunton horse head on a neck, with a saddle
+// ledge behind for the rider.
+export const KNIGHT = { base: 0.62, baseH: 0.36, thick: 0.44, saddle: [-0.66, 1.0], riderScale: 0.72 };
+const HEAD = [[-0.32, 0.34], [-0.4, 0.62], [-0.44, 0.98], [-0.4, 1.3], [-0.3, 1.62], [-0.2, 1.86], [-0.12, 2.08], [-0.05, 1.96],
+  [0.06, 2.02], [0.04, 1.86], [0.2, 1.8], [0.38, 1.6], [0.56, 1.42], [0.6, 1.3], [0.52, 1.2], [0.34, 1.18], [0.18, 1.2],
+  [0.12, 1.08], [0.24, 0.86], [0.34, 0.6], [0.36, 0.34]];
+const MANE = [[-0.44, 0.7], [-0.52, 0.98], [-0.48, 1.32], [-0.36, 1.64], [-0.22, 1.9], [-0.26, 1.66], [-0.36, 1.34], [-0.4, 1.0], [-0.38, 0.72]];
+export function sculptKnight(S, ramp, at, F, tag) {
+  const f = frame(at, F), K = KNIGHT, ax = [F, [0, 1, 0], f.R];
+  const prof = t => K.base * (t < 0.3 ? 1 : t < 0.55 ? 1 - (t - 0.3) * 1.2 : 0.7 - (t - 0.55) * 0.3);
+  S.lathe(at, K.baseH, prof, tone(ramp, 0, 0.75), { res: 0.05, tag });                                 // base
+  S.lathe(f.p(0, K.baseH - 0.02, 0), 0.08, [0.5, 0.46], tone(ramp, 0.25, 1), { res: 0.04, tag });         // collar
+  S.extrude([HEAD], f.p(0, 0, 0), K.thick, ramp, { res: 0.04, rd: 0.07, ax, tag });                      // head and neck
+  S.extrude([MANE], f.p(0, 0, 0), K.thick * 0.55, tone(ramp, 0, 0.5), { res: 0.03, rd: 0.03, ax, tag });   // mane ridge
+  for (const s of [-1, 1]) S.ball(f.p(s * (K.thick / 2 - 0.02), 1.62, 0.2), 0.045, tone(ramp, 0, 0.25), { res: 0.015, tag });   // eyes
+  S.ball(f.p(0, 1.32, 0.56), [0.2, 0.06, 0.04], tone(ramp, 0, 0.25), { res: 0.015, tag });   // nostril line
+  // saddle ledge behind the neck, a little wider than the neck, with a lighter rim
+  S.box(f.p(0, K.saddle[1] - 0.16, K.saddle[0] + 0.16), [K.thick / 2 + 0.02, 0.16, 0.34], tone(ramp, 0.25, 0.75), { res: 0.03, rd: 0.04, tag });
+  S.box(f.p(0, K.saddle[1] + 0.005, K.saddle[0] + 0.1), [K.thick / 2 + 0.06, 0.02, 0.26], tone(ramp, 0.75, 1), { res: 0.02, tag });
+}
+// The rider: a small pawn seated on the saddle, sword held out to its right. Pass `tilt` (radians, about the forward
+// axis) and `off` to pose it falling off.
+export function sculptRider(S, ramp, at, F, tag, { tilt = 0, off = [0, 0, 0] } = {}) {
+  const f = frame(at, F), k = KNIGHT.riderScale, PK = 0.5;
+  const base = f.p(off[0], KNIGHT.saddle[1] + 0.02 + off[1], KNIGHT.saddle[0] + 0.06 + off[2]);
+  const up = [f.R[0] * Math.sin(tilt), Math.cos(tilt), f.R[2] * Math.sin(tilt)];
+  const side = [f.R[0] * Math.cos(tilt), -Math.sin(tilt), f.R[2] * Math.cos(tilt)];
+  const at2 = (u, r = 0) => [base[0] + up[0] * u + side[0] * r, base[1] + up[1] * u + side[1] * r, base[2] + up[2] * u + side[2] * r];
+  const lax = [side, up, F];
+  S.lathe(base, 1.9 * PK * k, t => pawnProfile(t) * k, ramp, { res: 0.03, ax: lax, tag });
+  S.lathe(at2(1.85 * PK * k), 0.16 * PK * k, [0.52 * PK * k, 0.5 * PK * k], ramp, { res: 0.028, ax: lax, tag });
+  S.ball(at2(2.55 * PK * k), 0.55 * PK * k, ramp, { res: 0.028, tag });
+  // sword: grip at the rider's right hip, blade held out to the SIDE (a rider can't reach past the horse's head), slightly
+  // raised and angled a little forward; the swing sweeps it around the rider's vertical axis across the side squares.
+  const g = at2(0.42, 0.24), bl = 0.9, e = 0.25, rz = 0.3;
+  const dir0 = [side[0] + F[0] * rz + up[0] * e, side[1] + F[1] * rz + up[1] * e, side[2] + F[2] * rz + up[2] * e], dn = Math.hypot(...dir0);
+  const dir = dir0.map(v => v / dn);
+  const flat = [dir[1] * up[2] - dir[2] * up[1], dir[2] * up[0] - dir[0] * up[2], dir[0] * up[1] - dir[1] * up[0]], fn = Math.hypot(...flat);
+  const fl = flat.map(v => v / fn), nx = [fl, dir, [fl[1] * dir[2] - fl[2] * dir[1], fl[2] * dir[0] - fl[0] * dir[2], fl[0] * dir[1] - fl[1] * dir[0]]];
+  const along = d => [g[0] + dir[0] * d, g[1] + dir[1] * d, g[2] + dir[2] * d];
+  S.box(along(0.14 + bl / 2), [0.04, bl / 2, 0.014], tone(ramp, 0.5, 1), { res: 0.02, ax: nx, tag });
+  S.box(along(0.1), [0.13, 0.022, 0.03], tone(ramp, 0, 0.5), { res: 0.02, ax: nx, tag });
+  S.box(along(0), [0.022, 0.09, 0.022], tone(ramp, 0, 0.25), { res: 0.02, ax: nx, tag });
+}
+
+// Poker chip: a flat disc with the classic edge spots and a ring on the face. Its own colours (it's a pickup, not a mob):
+// `body` ramp plus ivory spots. Lying flat at `at` (centre of its bottom face), or tilted by `tilt` about R for a bounce.
+export const CHIP = { r: 0.2, h: 0.05, spots: 6 };
+// Chip colours, lowest first (the usual casino order). White is the default. Values per colour are a design call.
+export const CHIP_COLORS = {
+  white: { body: [3, 4, 5], spot: [34, 35] },
+  red:   { body: [28, 29, 30], spot: [4, 5] },
+  blue:  { body: [34, 35, 36], spot: [4, 5] },
+  green: { body: [31, 32, 33], spot: [4, 5] },
+  black: { body: [12, 13, 14], spot: [4, 5] },
+};
+export function sculptChip(S, at, tag, { color = 'white', body = CHIP_COLORS[color].body, spot = CHIP_COLORS[color].spot, tilt = 0, yaw = 0 } = {}) {
+  const { r, h, spots } = CHIP, c = [at[0], at[1] + h / 2, at[2]];
+  const ca = Math.cos(tilt), sa = Math.sin(tilt), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const X = [cy, 0, -sy], Z0 = [sy, 0, cy], Y = [-Z0[0] * sa, ca, -Z0[2] * sa], Z = [Z0[0] * ca, sa, Z0[2] * ca];
+  const mat = { r: body.slice(1), rf: (x, y, z) => {
+    const d = [x - c[0], y - c[1], z - c[2]], lx = d[0] * X[0] + d[1] * X[1] + d[2] * X[2], ly = d[0] * Y[0] + d[1] * Y[1] + d[2] * Y[2], lz = d[0] * Z[0] + d[1] * Z[1] + d[2] * Z[2];
+    const rr = Math.hypot(lx, lz), a = (Math.atan2(lz, lx) / (2 * Math.PI) + 1) % 1, seg = Math.floor(a * spots * 2) % 2 === 0;
+    const face = Math.abs(ly) > h / 2 - 0.012;
+    if (!face) return seg ? spot : null;                         // edge: alternating spots
+    if (rr > r - 0.045) return seg ? spot : null;                 // face rim: the spots continue inward
+    if (Math.abs(rr - (r - 0.075)) < 0.012) return [spot[0]];      // inlay ring
+    return [body[2]];                                              // centre, a touch lighter
+  } };
+  S.lathe([c[0] - Y[0] * h / 2, c[1] - Y[1] * h / 2, c[2] - Y[2] * h / 2], h, [r, r], mat, { res: 0.022, ax: [X, Y, Z], tag });
+}
+// Pickup flash: a small emissive 4-point glint in ivory and gold, camera-facing (rig flashes it 0.12 s, scaling 0.6 -> 1.3)
+const YAW = 20 * Math.PI / 180, PITCH = 35 * Math.PI / 180;
+const TO_CAM = [Math.sin(YAW) * Math.cos(PITCH), Math.sin(PITCH), Math.cos(YAW) * Math.cos(PITCH)];
+const RIGHT = [Math.cos(YAW), 0, -Math.sin(YAW)];
+const UP = [TO_CAM[1] * RIGHT[2] - TO_CAM[2] * RIGHT[1], TO_CAM[2] * RIGHT[0] - TO_CAM[0] * RIGHT[2], TO_CAM[0] * RIGHT[1] - TO_CAM[1] * RIGHT[0]];
+export function sculptChipFlash(S, c, tag, s = 1) {
+  S.ball(c, 0.05 * s, { r: [5], em: true }, { res: 0.014, tag });
+  for (const [v, len, col] of [[UP, 0.2, 20], [RIGHT, 0.2, 20], [[-UP[0], -UP[1], -UP[2]], 0.2, 20], [[-RIGHT[0], -RIGHT[1], -RIGHT[2]], 0.2, 20]]) {
+    const side = [v[1] * TO_CAM[2] - v[2] * TO_CAM[1], v[2] * TO_CAM[0] - v[0] * TO_CAM[2], v[0] * TO_CAM[1] - v[1] * TO_CAM[0]];
+    const m = [c[0] + v[0] * (0.05 + len / 2) * s, c[1] + v[1] * (0.05 + len / 2) * s, c[2] + v[2] * (0.05 + len / 2) * s];
+    S.box(m, [0.018 * s, len / 2 * s, 0.006], { r: [col], em: true }, { res: 0.012, ax: [side, v, TO_CAM], tag });
+  }
+}
+// The rider takes the upper half of the knight's ramp, so it separates from the darker horse (still one tone family).
+export const riderRamp = ramp => tone(ramp, 0.4, 1);

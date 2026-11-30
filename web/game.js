@@ -7,8 +7,9 @@ import { createSandboxPanel } from './sandbox.js';
 import { graphOwner } from './ink/src/webgl/render-graph.mjs';   // the renderer's per-pixel ownership hook (for the halo)
 import { createSplatInstances } from './ink/src/webgl/instances.mjs';
 import * as ART from './level-art.js';   // level art from the art thread: frames, table, props, enemies, goal
-import * as FX from './fx-art.js';
-import { markSVG } from './combo-mark.js';   // the combo annotation mark (art thread, Wedge)   // juice effects (art thread): swing arc, dash dust, parry burst
+import * as FX from './fx-art.js';   // juice effects (art thread): swing arc, dash dust, parry burst
+import { markSVG } from './combo-mark.js';   // the combo annotation mark (art thread, Wedge)
+import * as BOSS from './boss-art.js';   // the knight boss and the poker chip (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
 
@@ -432,7 +433,7 @@ const SPARK_LIFE = 0.14;
 let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 6, CHIP_BLINK = 4;   // (P)
 const CHIPS_MAX = 32, CHIP_REST = k => [-60 - 1.2 * (k % 16), 0, 80 + 1.2 * Math.floor(k / 16)], CHIP_IN = 0.35, CHIP_PULL = 0.2;
-const CHIP_KEY = 'pawngame.chips';
+const CHIP_KEY = 'pawngame.chips', CHIP_FLASH_REST = [-60, 0, 90], CHIP_FLASH = 0.12;
 // Juice (art thread's prototypes, Jordan's OK 2026-11-30; art/juice/README.md): pooled parts baked far off and placed
 // by the rig. Swing arc while the blade sweeps, then a 0.12 s shrink; dust at a dash's take-off and landing (0.35 s);
 // a parry burst (star 0.1 s, ring 0.4 -> 1.6 over 0.25 s); a flat ivory shell over the player for 0.05 s on a hit.
@@ -579,13 +580,9 @@ function bakeWorld() {
   S.bake();
   // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
   MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
-  // Poker chips (placeholder look until the art thread's): a red disc with an ivory rim, lying flat
-  for (let k = 0; k < CHIPS_MAX; k++) {
-    const c = CHIP_REST(k);
-    S.lathe(c, 0.05, 0.15, { r: [5], em: true }, { res: 0.03, tag: `chip${k}` });
-    S.lathe(add(c, [0, 0.03, 0]), 0.03, 0.105, { r: [29], em: true }, { res: 0.03, tag: `chip${k}` });
-    S.bake();
-  }
+  // Poker chips (art thread): the white chip, the lowest (which colours are worth what is still a design call)
+  for (let k = 0; k < CHIPS_MAX; k++) { BOSS.sculptChip(S, CHIP_REST(k), `chip${k}`, { color: 'white' }); S.bake(); }
+  BOSS.sculptChipFlash(S, CHIP_FLASH_REST, 'chipFlash'); S.bake();
   // Juice parts (see FX_REST)
   // sized to the blade's hit shape (Jordan: the arc looked smaller than the sword's reach): over the live sweep the
   // contact points run from ~0.6 to ~1.79 from the pawn's centre, at ~0.6 high, plus the blade's 0.05 contact radius
@@ -1878,7 +1875,7 @@ function stepChips(now) {
   if (state.phase !== 'play') return;
   const g = groundSquare(now) ?? state.sq;
   state.chips = state.chips.filter(c => {
-    if (c.pull) { if (now - c.pull >= CHIP_PULL) { state.chipCount++; hudFx('chip'); return false; } return true; }
+    if (c.pull) { if (now - c.pull >= CHIP_PULL - 1e-9) { state.chipCount++; state.chipFlash = { t0: now }; hudFx('chip'); return false; } return true; }
     if (now - c.t0 >= CHIP_FADE) return false;
     if (!state.dead && now - c.t0 >= CHIP_IN && Math.max(Math.abs(c.sq[0] - g[0]), Math.abs(c.sq[1] - g[1])) <= 1) c.pull = now;
     return true;
@@ -1943,7 +1940,11 @@ function showHp() {
 const edgeEl = Object.assign(document.createElement('div'), { className: 'edge-fx' });
 document.body.append(edgeEl);
 const chipsEl = document.getElementById('chips');
-function showChips() { chipsEl.textContent = `${state.chipCount} · ${chipTotal}`; }
+// the HUD's chip icon (art thread, art/chips/chiphud.html): the white chip, 9x9 art pixels
+const CHIP_ICON = (() => { const B = ['..ooooo..', '.owrrrwo.', 'orrdddrro', 'owdllldwo', 'ordlllrdo', 'owdllldwo', 'orrdddrro', '.owrrrwo.', '..ooooo..'];
+  const C = { o: '#0b0d14', r: '#e2cfae', d: '#b89c7c', w: '#34508c', l: '#fff4dc' };
+  return `<svg class="chip-icon" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">${B.map((row, y) => [...row].map((c, x) => C[c] ? `<rect x="${x}" y="${y}" width="1" height="1" fill="${C[c]}"/>` : '').join('')).join('')}</svg>`; })();
+function showChips() { chipsEl.innerHTML = `${CHIP_ICON}<span class="n">${state.chipCount}</span><span class="total">${chipTotal}</span>`; }
 hudFx = kind => {
   if (kind === 'chip' || kind === 'bank') { showChips(); replay(chipsEl, kind === 'chip' ? 'chip-pop' : 'glint'); }
   if (kind === 'hurt') replay(edgeEl, 'hurt-edge');
@@ -2345,17 +2346,20 @@ function start() {
           let pos = at, sc = 1;
           if (u < CHIP_IN) {
             const f = Math.max(0, u / CHIP_IN), [fx, fz] = toRender(c.from);
-            pos = [fx + (at[0] - fx) * f, 0.02 + 0.7 * 4 * f * (1 - f), fz + (at[2] - fz) * f];
-            sc = 0.6 + 0.4 * f;
-          } else if (u < CHIP_IN + 0.12) pos = [at[0], 0.02 + 0.12 * Math.sin(Math.PI * (u - CHIP_IN) / 0.12), at[2]];   // a little second bounce
+            const g = Math.min(1, f / 0.75);   // two hops: out to its square (0.35 high), then a little one (0.1)
+            pos = [fx + (at[0] - fx) * g, f < 0.75 ? 0.35 * 4 * g * (1 - g) : 0.1 * Math.sin(Math.PI * (f - 0.75) / 0.25), fz + (at[2] - fz) * g];
+          }
           if (c.pull) {
             const f = ease(Math.min(1, (p.now - c.pull) / CHIP_PULL));
             pos = [at[0] + (p.x - at[0]) * f, at[1] + (p.y + 0.5 - at[1]) * f, at[2] + (p.z - at[2]) * f];
-            sc = 1 - 0.6 * f;
+            sc = 1 - 0.4 * f;
           } else if (u >= CHIP_BLINK && Math.floor((u - CHIP_BLINK) / 0.12) % 2) { rig.set(`chip${k}`, ...HIDDEN); continue; }
           const A = rotY(p.now * 2 + k), s3 = sc;
           rig.set(`chip${k}`, A.map(v => v * s3), CHIP_REST(k), pos);
         }
+        const fu = p.now - (state.chipFlash?.t0 ?? -9);   // the pickup glint, at the pawn's chest
+        if (fu >= 0 && fu < CHIP_FLASH) rig.set('chipFlash', uniform(0.6 + 0.7 * fu / CHIP_FLASH), CHIP_FLASH_REST, [p.x, p.y + 0.6, p.z]);
+        else rig.set('chipFlash', ...HIDDEN);
       }
       for (const e of enemies) {   // heart meters
         const n = maxHp(e);
