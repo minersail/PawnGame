@@ -199,6 +199,7 @@ recast('The Gauntlet', { swap: [[2, 4, 'spear', 'd']] });
 recast('Crate Rooms', { swap: [[5, 5, 'armored', 'u']], extra: [[8, 8, 'checker', 'l'], [10, 8, 'checker', 'l'], [10, 10, 'checker', 'l']], kills: 5 });
 recast('Islands', { extra: [[4, 0, 'checker', 'd'], [6, 5, 'checker', 'u'], [8, 5, 'checker', 'u'], [11, 2, 'checker', 'l']], kills: 4 });
 recast('Spike Courtyard', { extra: [[0, 2, 'spear', 'r'], [8, 6, 'spear', 'l'], [0, 0, 'checker', 'd'], [2, 0, 'checker', 'd'], [6, 0, 'checker', 'd'], [8, 0, 'checker', 'd']], kills: 5 });
+if (KNIGHT_ON) recast("The Knight's Ride", { extra: [[0, 2, 'spear', 'r'], [9, 3, 'spear', 'l'], [0, 5, 'spear', 'r'], [9, 6, 'spear', 'l'], [2, 0, 'spear', 'd'], [7, 0, 'spear', 'd']] });   // a bunch of spear pawns (Jordan, 2026-11-30); the goal still only needs the knight
 recast('The Keep', { swap: [[5, 9, 'spear', 'r']], extra: [[4, 6, 'armored', 'd'], [8, 6, 'armored', 'd']], kills: 6 });
 const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
@@ -258,9 +259,9 @@ let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 // side step, over anything in the way. The player on its path takes 1, is knocked aside and stunned. Mounted, the rider
 // then swings at the squares on the knight's right (it can't reach past the horse's head: Jordan, 2026-11-30). The 2nd
 // hit knocks the rider off (it becomes a marching pawn, its own kill); unseated, the knight tells and rests faster.
-let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 1.2, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75%
+let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 0.84, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75% (Jordan, 2026-11-30: the rest between leaps 30% shorter, was 1.2)
 const KNIGHT_HP = 4, KNIGHT_UNSEAT = 2, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 2;   // (Jordan, 2026-11-30: the ram does 2)
-const RIDER_WIND = 0.85;   // the rider's wind-up against a pawn's (Jordan, 2026-11-30: 15% off)
+const RIDER_WIND = 0.68;   // the rider's wind-up against a pawn's (Jordan, 2026-11-30: 15% off, then 20% off that)
 const riderWindup = () => RIDER_WIND * ENEMY_WINDUP, riderSwingLength = () => riderWindup() + ENEMY_SLASH;   // (P) hits that unseat the rider; the path's stun
 const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1, 2], [-1, 2]];
 // The rider's spear (Jordan, 2026-11-30: the sword couldn't reach) sweeps one side, the side the player is on (straight
