@@ -206,9 +206,12 @@ check('checker: floats at sword height; a plain swing hits it (through a whole b
 const brute = run(`(() => { const e = place('brute', [6, 5], [0, 1], true); state.sq = [6, 6]; state.phi = phiOf([0, -1]);
   runFor(e, 0, 2.4); return { hp: state.hp, stunned: state.pStunUntil > 0 }; })()`);
 check('brute: a hammer hit stuns the player', brute.hp < 5 && brute.stunned, JSON.stringify(brute));
-const turned = run(`(() => { const e = place('brute', [6, 5], [0, 1], true); e.hp = BRUTE_HP; const d0 = e.dir.join();
-  const killed = wound(e, {}, 1); return { killed, mode: e.mode, from: d0, to: e.dir.join(), hp: e.hp }; })()`);
-check('brute: a hit it survives turns it round', !turned.killed && turned.mode === 'turn' && turned.to === '0,-1', JSON.stringify(turned));
+const turnTo = (you, face) => run(`(() => { const e = place('brute', [6, 5], ${JSON.stringify(face)}, true); e.hp = BRUTE_HP; state.sq = ${JSON.stringify(you)};
+  const killed = wound(e, {}, 1); return { killed, mode: e.mode, to: e.dir.join(), by: +(e.turnBy ?? 0).toFixed(2), phi: +enemyPose(e, 1 + ENEMY_TURN).phi.toFixed(2), want: +phiOf(e.dir).toFixed(2) }; })()`);
+const tb = [turnTo([6, 3], [0, 1]), turnTo([8, 5], [0, 1]), turnTo([5, 6], [0, -1]), turnTo([6, 6], [0, 1])];
+check('brute: a hit it survives turns it to face you along the axes (a half or quarter turn; none if it already does)',
+  tb[0].to === '0,-1' && tb[0].mode === 'turn' && tb[1].to === '1,0' && Math.abs(tb[1].by) < 2 && tb[2].to === '-1,0' && tb[3].mode !== 'turn'
+  && tb.every(r => !r.killed) && tb.slice(0, 3).every(r => Math.abs(Math.sin(r.phi - r.want)) < 1e-6 && Math.cos(r.phi - r.want) > 0), JSON.stringify(tb));
 check('parry stun is 1.5 s', run('STUN') === 1.5);
 run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune();`);
 

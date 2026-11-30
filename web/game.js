@@ -286,8 +286,8 @@ let CAM_SPRING = CAM_FOLLOW * 4.7 / HOP;
 const SHAKE_DEFAULT = 0.8, HITSTOP_DEFAULT = 0;   // feel in every level (Jordan's Sandbox pick, 2026-11-30: shake 0.8×)
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
-// the art thread to tune.) Shrunk 25% twice (Jordan): r 0.8 → 0.64 → 0.48, playerR 0.64 → 0.51 → 0.38, min 60 → 45.
-const CHUNK = { r: 0.48, playerR: 0.38, min: 45, pieces: 4, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
+// the art thread to tune.) Shrunk 25% twice (Jordan): r 0.8 → 0.64 → 0.48 → 0.38 (the player's, Jordan), playerR 0.64 → 0.51 → 0.38, min 60 → 45.
+const CHUNK = { r: 0.38, playerR: 0.38, min: 45, pieces: 4, speed: 1.8, up: 1.0, gravity: -5, drag: 1.5, life: 0.7, shrink: 0 };
 const FPS_CAP = 30;
 const ZOOM_STEPS = 4, ZOOM_STEP_DT = 0.075;   // the zoom-out toggle steps through 3 in-between pictures, 0.3 s in all   // frames drawn per second at most (see frame())
 // Camera: fixed to the world and orthographic. It follows the pawn but never turns with it. Jordan's picks: yaw 20°
@@ -941,7 +941,7 @@ function checkerStep(e, now) {
     .sort((a, b) => Math.hypot(a.sq[0] - state.sq[0], a.sq[1] - state.sq[1]) - Math.hypot(b.sq[0] - state.sq[0], b.sq[1] - state.sq[1]));
   const go = diags.find(c => walkable(...c.sq) && !busy.has(sqKey(...c.sq)));
   if (go) Object.assign(e, { mode: 'hop', t0: now, mv: go.d });
-  else if (diags.every(c => !inBoard(...c.sq) || solid(...c.sq))) Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]] });
+  else if (diags.every(c => !inBoard(...c.sq) || solid(...c.sq))) Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), turnBy: Math.PI, dir: [-e.dir[0], -e.dir[1]] });
   else { e.t0 = now; e.wait = CHECKER_STEP / ESPEED / 2; }   // blocked by a piece for now: try again soon
 }
 // The front diagonal the player is on (a checker's jump goes along it)
@@ -1017,7 +1017,7 @@ function stepEnemies(now) {
       e.stuckSince = byEnemy ? e.stuckSince ?? now : null;
       // at the edge, or stuck behind another piece too long: turn round and walk back
       if (!walkable(nx, nz) || (byEnemy && now - e.stuckSince >= STUCK_TURN)) {
-        Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]], stuckSince: null });
+        Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), turnBy: Math.PI, dir: [-e.dir[0], -e.dir[1]], stuckSince: null });
       } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; e.mv = e.dir.slice(); }
       else { e.t0 = now; e.wait = ewait(0.3, 1.2); }
     }
@@ -1446,7 +1446,7 @@ function enemyPose(e, now) {
   let [x, z] = toRender(e.sq), y = 0;
   let phi0 = phiOf(e.dir);
   const u = now - e.t0;
-  if (e.mode === 'turn') phi0 = e.turnFrom + Math.PI * ease(Math.min(1, u / ENEMY_TURN));   // turning round
+  if (e.mode === 'turn') phi0 = e.turnFrom + (e.turnBy ?? Math.PI) * ease(Math.min(1, u / ENEMY_TURN));   // turning round (or a quarter turn)
   let A = rotY(phi0), sweep = 0, lean = 0, reach = 0, slashing = false;
   if (e.mode === 'drop') {           // falls in from above, lands with the hop's squash
     if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); }
@@ -1768,13 +1768,20 @@ const arrowCut = (pos, phi, dir, now) => ({ g: pos, n: [0, 1, 0], h: 0.6, slide:
 // A hit on an enemy: one per swing or arrow (`by`). True when it is the last hit point; the brute has BRUTE_HP.
 // A mob with more than one shows its heart meter losing a heart (heartsAt: stamped by the frame, see hearts below).
 const maxHp = e => e.boss ? BRUTE_HP : 1;
-// A brute that takes a hit and stands turns round (Jordan, 2026-11-30), dropping whatever it was doing.
+// A brute that takes a hit and stands turns to face the player along the board's axes (Jordan, 2026-11-30), dropping
+// whatever it was doing; already facing the player, it holds still.
 function wound(e, by, now) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
-  if (e.hp > 0 && e.boss && now !== undefined)
-    Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), dir: [-e.dir[0], -e.dir[1]], blocked: false });
+  if (e.hp > 0 && e.boss && now !== undefined) {
+    const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1];
+    const to = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || e.dir[0], 0] : [0, Math.sign(dz)];
+    if (to[0] !== e.dir[0] || to[1] !== e.dir[1]) {
+      const by = Math.atan2(Math.sin(phiOf(to) - phiOf(e.dir)), Math.cos(phiOf(to) - phiOf(e.dir)));   // the short way round
+      Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), turnBy: Math.abs(Math.abs(by) - Math.PI) < 1e-6 ? Math.PI : by, dir: to, blocked: false });
+    }
+  }
   return e.hp <= 0;
 }
 function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
