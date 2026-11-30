@@ -162,9 +162,9 @@ LEVELS.push(
   fromMap('The Keep', ['.............', '.ooooooooooo.', '.o#########o.', '.o#...G...#o.', '.o#.A.D.A.#o.', '.o#...B...#o.', '.o#.......#o.', '.o####x####o.', '.ooooo^ooooo.', '.....r.......', '.d.........l.', '.............', '......@......'], 4)
 );
 // The Sandbox: an open 14×14 board with no goal and no kill count, for tuning with the sandbox panel. Enemies come
-// from its spawn buttons (pool: the most of each type it can field at once); dying respawns the player in place.
+// from its spawn buttons (pool: the most of each type it can field at once: 9 of each, 3 brutes, Jordan 2026-11-30); dying respawns the player in place.
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 7, archer: 3, brute: 2, spear: 3, checker: 6, armored: 3 } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9 } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {

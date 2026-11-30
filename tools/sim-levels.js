@@ -129,7 +129,7 @@ const spawned = run(`(() => { const out = []; for (const [t, s] of [['pawn', fal
   const live = enemies.filter(e => e.mode === 'drop');
   return { out, far: live.every(e => Math.max(Math.abs(e.sq[0] - state.sq[0]), Math.abs(e.sq[1] - state.sq[1])) >= 3),
     facing: live.every(e => { const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1]; return e.dir[0] * dx + e.dir[1] * dz > 0; }),
-    third: spawnEnemy('brute', true, 0) }; })()`);
+    third: (spawnEnemy('brute', true, 0), spawnEnemy('brute', true, 0)) }; })()`);   // the 3rd brute fits the pool, a 4th does not
 check('Sandbox: spawns drop in 3+ squares away, facing the player; the pool runs out', spawned.out.every(Boolean) && spawned.far && spawned.facing && spawned.third === false, JSON.stringify(spawned));
 run(`clearEnemies()`);
 check('Sandbox: Clear all', run(`enemies.every(e => e.mode === 'off')`));
