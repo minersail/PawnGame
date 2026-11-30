@@ -20,10 +20,10 @@ const levels = run(`LEVELS.slice(4, 9).map(L => ({ name: L.name, w: L.w, h: L.h,
   enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
 for (const L of levels) console.log('     ', JSON.stringify(L));
 check('five new levels and the Sandbox, 10 in all', run('LEVELS.length') === 10 && run('LEVELS[9].sandbox') === true);
-check('every enemy in levels 5–9 fits the pool', run(`LEVELS.every(L => ['pawn', 'archer', 'brute'].every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
-check('kills: 2, 4, 3, 3, 4', levels.map(L => L.kills).join() === '2,4,3,3,4');
+check('every enemy in every level fits its pool', run(`LEVELS.every(L => TYPES.every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
+check('kills (with the new mobs): 2, 5, 4, 5, 6', levels.map(L => L.kills).join() === '2,5,4,5,6');
 check('Spike Courtyard: 48 spikes, the brute on a plain square', run(`(() => { const L = LEVELS[7]; return L.spikes.length === 48 && !L.spikes.some(s => s.sq[0] === 4 && s.sq[1] === 4); })()`));
-check('archers and the brute guard; pawns march', run(`LEVELS.slice(4, 9).every(L => L.enemies.every(e => e.type === 'pawn' ? !e.still : e.still))`));
+check('archers and the brute guard; the rest march', run(`LEVELS.slice(4, 9).every(L => L.enemies.every(e => e.type === 'archer' || e.type === 'brute' ? e.still : !e.still))`));
 
 // every map level can be finished: the goal and enough enemies reachable from the start by hops (boxes break) and
 // dashes over one pit
@@ -36,6 +36,9 @@ const reach = run(`LEVELS.slice(4, 9).map(L => { const seen = new Set([L.start.s
       seen.add(k); q.push(n); } }
   return { name: L.name, goal: seen.has(L.goal.sq.join()), enemies: L.enemies.filter(e => seen.has(e.sq.join())).length, kills: L.goal.kills }; })`);
 for (const r of reach) check(`${r.name} can be finished`, r.goal && r.enemies >= r.kills, JSON.stringify(r));
+check('every enemy stands alone on a floor square (no wall, box, pit or spike)', run(`LEVELS.slice(4, 9).every(L => {
+  const keys = L.enemies.map(e => e.sq.join()), boxes = new Set((L.boxes ?? []).map(b => (b.sq ?? b).join())), spikes = new Set((L.spikes ?? []).map(q => (q.sq ?? q).join()));
+  return new Set(keys).size === keys.length && keys.every(k => L.has.has(k) && !L.wallSet.has(k) && !L.pitSet.has(k) && !boxes.has(k) && !spikes.has(k) && k !== L.start.sq.join()); })`));
 
 // ---- movement ----
 run(`use('The Keep')`);

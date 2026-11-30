@@ -89,7 +89,7 @@ const LEVELS = [
   { name: 'Double Step', frame: 'cells',
     grid: Array(9).fill('#####'),
     start: { sq: [2, 8], dir: UP },
-    enemies: [0, 1, 2, 3, 4].map(x => ({ type: 'pawn', sq: [x, 4], dir: DOWN, still: true })),   // a wall, shoulder to shoulder
+    enemies: [0, 1, 2, 3, 4].map(x => ({ type: x === 1 || x === 3 ? 'armored' : 'pawn', sq: [x, 4], dir: DOWN, still: true })),   // a wall, shoulder to shoulder (two armored, 2026-11-30)
     goal: { sq: [2, 0], kills: 3 },
     intro: ['Long swipe toward your facing to dash two squares, even through enemies.',
       'Dashing costs stamina, and kills refill it.'] },
@@ -110,14 +110,18 @@ const LEVELS = [
     enemies: [
       { type: 'pawn', sq: [1, 2], dir: RIGHT },
       { type: 'pawn', sq: [10, 3], dir: LEFT },
-      { type: 'pawn', sq: [3, 5], dir: DOWN },
-      { type: 'pawn', sq: [8, 1], dir: DOWN },
+      { type: 'armored', sq: [3, 5], dir: DOWN },
+      { type: 'armored', sq: [8, 1], dir: DOWN },
       { type: 'pawn', sq: [6, 7], dir: UP },
       { type: 'pawn', sq: [10, 8], dir: UP },
       { type: 'pawn', sq: [1, 9], dir: RIGHT },
-      { type: 'brute', sq: [5, 2], dir: DOWN, after: 7 }        // the pawn brute drops in once every pawn is down
+      { type: 'spear', sq: [0, 6], dir: RIGHT },
+      ...[[1, 0], [3, 0], [8, 0], [10, 0]].map(sq => ({ type: 'checker', sq, dir: DOWN })),
+      { type: 'checker', sq: [11, 5], dir: LEFT },
+      { type: 'checker', sq: [0, 7], dir: RIGHT },
+      { type: 'brute', sq: [5, 2], dir: DOWN, after: 10 }       // the pawn brute drops in once the rest are down
     ],
-    goal: { sq: [6, 0], kills: 8 } }
+    goal: { sq: [6, 0], kills: 11 } }
 ];
 // Levels 5–9 come from the design thread's map sketches (design/level-elements-and-layouts.md), one character a square:
 // . floor, # wall, x cardboard box, o pit, ^ / v spikes on the A (red) / B (blue) beat, G goal, @ the player (facing up),
@@ -161,6 +165,19 @@ LEVELS.push(
 // from its spawn buttons (pool: the most of each type it can field at once); dying respawns the player in place.
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
   { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 7, archer: 3, brute: 2, spear: 3, checker: 6, armored: 3 } }));
+// The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
+// mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
+function recast(name, { swap = [], extra = [], kills }) {
+  const L = LEVELS.find(L => L.name === name);
+  for (const [x, z, type, f] of swap) { const e = L.enemies.find(e => e.sq[0] === x && e.sq[1] === z); Object.assign(e, { type, ...(f ? { dir: FACING[f] } : {}) }); }
+  for (const [x, z, type, f] of extra) L.enemies.push({ type, sq: [x, z], dir: FACING[f], still: false });
+  if (kills) L.goal.kills = kills;
+}
+recast('The Gauntlet', { swap: [[2, 4, 'spear', 'd']] });
+recast('Crate Rooms', { swap: [[5, 5, 'armored', 'u']], extra: [[8, 8, 'checker', 'l'], [10, 8, 'checker', 'l'], [10, 10, 'checker', 'l']], kills: 5 });
+recast('Islands', { extra: [[4, 0, 'checker', 'd'], [6, 5, 'checker', 'u'], [8, 5, 'checker', 'u'], [11, 2, 'checker', 'l']], kills: 4 });
+recast('Spike Courtyard', { extra: [[0, 2, 'spear', 'r'], [8, 6, 'spear', 'l'], [0, 0, 'checker', 'd'], [2, 0, 'checker', 'd'], [6, 0, 'checker', 'd'], [8, 0, 'checker', 'd']], kills: 5 });
+recast('The Keep', { swap: [[5, 9, 'spear', 'r']], extra: [[4, 6, 'armored', 'd'], [8, 6, 'armored', 'd']], kills: 6 });
 const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
   L.walls ??= []; L.boxes ??= []; L.spikes ??= []; L.pits ??= [];
