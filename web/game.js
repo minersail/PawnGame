@@ -1855,6 +1855,9 @@ function reloadInto(k) {
   requestAnimationFrame(() => requestAnimationFrame(() => location.reload()));   // let the screen paint first
 }
 function openMenu() { state.hold = 'menu'; state.restartPending = true; }
+// The level select's ✕ (or Esc): back to the level this page is on, as if it had just been picked (its intro card, if any)
+function closeMenu() { if (state.phase !== 'menu') return; state.hold = LV.intro ? 'intro' : null; state.restartPending = true; }
+document.getElementById('menu-close').addEventListener('click', closeMenu);
 function startPlay() { if (state.phase !== 'intro') return; state.hold = null; state.restartPending = true; }
 // Level select: one row per level, the tutorials grouped apart from the battles (TUTORIALS: how many open the list)
 const TUTORIALS = 3;
@@ -1898,6 +1901,7 @@ const zoomOut = () => { state.zoomOut = true; };
 const SDIR = { KeyW: 0, ArrowUp: 0, KeyA: 1, ArrowLeft: 1, KeyS: 2, ArrowDown: 2, KeyD: 3, ArrowRight: 3 };
 let spaceHeld = false, spaceUsed = false;
 addEventListener('keydown', e => {
+  if (state.phase === 'menu' && e.code === 'Escape') { closeMenu(); return; }
   if (state.phase === 'menu' || state.panelOpen) return;
   if (state.phase === 'intro') { if (!e.repeat) startPlay(); e.preventDefault(); return; }   // any key starts the level
   if (e.code === 'KeyM' && !e.repeat) { openMenu(); return; }
