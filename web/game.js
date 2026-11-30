@@ -469,7 +469,7 @@ const SPARK_LIFE = 0.14;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
 let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
-let CHIP_FADE = 6, CHIP_BLINK = 4;   // (P)
+let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
 let CHIP_MAGNET = 0.375; const CHIP_SCATTER = 2;
@@ -2106,6 +2106,11 @@ function bankChips() {
   hudFx('bank');
 }
 function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
+  if (e.type === 'checker') {   // a checker bursts apart, as when it jumps off the board (Jordan, 2026-11-30), away from the pawn
+    const [px, pz] = toRender(state.sq), d = norm([ep.x - px, 0, ep.z - pz]);
+    knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: [ep.x, ep.y + 0.1, ep.z], dir: d, r: 99, now, burst: BOX_BURST });
+    cut = arrowCut([ep.x, ep.y, ep.z], ep.phi, d, now);
+  }
   e.cut = cut ?? cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, e.type === 'checker' ? ep.y : 0, ep.z],
     cutPart: `e${e.i}cut`, stage, rig, phi: ep.phi });
   e.mode = 'dying'; e.t0 = now; e.dirty = true;
