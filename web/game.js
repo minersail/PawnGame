@@ -284,7 +284,7 @@ const LIVE_LIGHT = true;
 // CAM_FOLLOW 0.5 of that (Jordan's Sandbox pick, 2026-11-30) lets the camera trail a little, in about two hops.
 const CAM_FOLLOW = 0.5;
 let CAM_SPRING = CAM_FOLLOW * 4.7 / HOP;
-const SHAKE_DEFAULT = 0.8, HITSTOP_DEFAULT = 0;   // feel in every level (Jordan's Sandbox pick, 2026-11-30: shake 0.8×)
+const SHAKE_DEFAULT = 0.8, HITSTOP_DEFAULT = 60;   // feel in every level (Jordan, 2026-11-30: shake 0.8×; a 60 ms hit-stop on a successful parry only)
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.) Shrunk 25% twice (Jordan): r 0.8 → 0.64 → 0.48 → 0.38 (the player's, Jordan), playerR 0.64 → 0.51 → 0.38, min 60 → 45.
@@ -1095,7 +1095,7 @@ function stepArrows(prevNow, now, stage, rig) {
         if (p.parrying && touchesShield(p, tip, ART.ARROW.r)) {
           const act = state.act;
           a.dir = facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
-          a.speed *= 2; a.reflected = true; flash('Parried'); juice('parry'); parryBurst(p, tm);
+          a.speed *= 2; a.reflected = true; flash('Parried'); juice('parry'); parryBurst(p);
           continue;
         }
         if (touchesPawn(p, tip, ART.ARROW.r) && !dashing(tm)) {
@@ -1352,9 +1352,12 @@ function applyTune() {
 }
 // Feel ("juice"): a hit-stop that holds the game clock, and a camera shake; the Sandbox's levers, else the defaults
 let juice = () => {};   // set once the camera is up (start)
-let hudFx = () => {};   // HUD juice (the HUD sets it): 'hurt', 'empty'
+let hudFx = () => {};
+// The juice effects run on real time, so they keep moving through a hit-stop (the game clock holds; a test's __clock
+// stands in for both)
+const fxClock = () => globalThis.__clock ?? (typeof performance === 'undefined' ? 0 : performance.now() / 1000);   // HUD juice (the HUD sets it): 'hurt', 'empty'
 // A successful parry: the burst at the shield's centre
-function parryBurst(p, now) { state.fxBurst = { at: add([p.x, p.y, p.z], mv(p.A, p.shieldAt)), t0: now }; }
+function parryBurst(p) { state.fxBurst = { at: add([p.x, p.y, p.z], mv(p.A, p.shieldAt)), t0: fxClock() }; }
 let gameNow = () => 0;   // the game clock (start)
 let onSandbox = () => {};   // shows or hides the sandbox panel's button (HUD)
 const toRender = sq => [(sq[0] - state.origin[0]) * SQ, (sq[1] - state.origin[1]) * SQ];
@@ -1602,8 +1605,8 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       if (!ep.slashing) continue;
       const p = pose(tm), pts = ep.weapon.map(t => [t, bladePoint(ep, t)]);
       if ((p.parrying || PASSIVE_BLOCK) && pts.some(([, b]) => touchesShield(p, b, ep.weaponR))) {
-        e.blocked = true; e.blockedAt = tm; flash('Parried'); juice('parry');
-        if (p.parrying) { e.stunUntil = tm + STUN; parryBurst(p, tm); }   // PLACEHOLDER: a block by the resting shield (?passive=1) doesn't stun
+        e.blocked = true; e.blockedAt = tm; flash('Parried'); juice(p.parrying ? 'parry' : 'clang');
+        if (p.parrying) { e.stunUntil = tm + STUN; parryBurst(p); }   // PLACEHOLDER: a block by the resting shield (?passive=1) doesn't stun
         break;
       }
       const hit = pts.find(([, b]) => touchesPawn(p, b, ep.weaponR));
@@ -1631,7 +1634,7 @@ function rushHits(e, prevNow, now, stage) {
     const pts = spear ? [...ep.weapon.map(t => [t, bladePoint(ep, t)]), [0, [ep.x, 0.6, ep.z]]] : [[0, [ep.x, ep.y + 0.12, ep.z]]];
     const r = spear ? 0.3 : 0.3;
     if (p.parrying && pts.some(([, b]) => touchesShield(p, b, r))) {
-      e.blocked = true; e.blockedAt = tm; flash('Parried'); juice('parry'); parryBurst(p, tm);
+      e.blocked = true; e.blockedAt = tm; flash('Parried'); juice('parry'); parryBurst(p);
       if (spear) {   // it stops on the last square it fully reached
         const k = Math.min(e.chargeN, Math.floor((tm - e.t0) / SPEAR_SQ));
         Object.assign(e, { sq: [e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]], mode: 'recover', t0: tm });
@@ -1687,7 +1690,7 @@ function onArmor(ep, q) {
 }
 // A blade (or a parried arrow) meeting the shield: no harm done, a spark where they meet, and a swing knocked back a little
 function clang(now, at, swing = true) {
-  juice('parry');
+  juice('clang');
   state.spark = { at: at.slice(), t0: now };
   const a = state.act;
   if (swing && a && a.kind === 'swing') a.clangAt = now;
@@ -2234,33 +2237,34 @@ function start() {
       if (su >= 0 && su < 1) rig.set('spark', uniform(su < 0.3 ? 0.6 + su / 0.3 * 0.6 : 1.2 * (1 - (su - 0.3) / 0.7) + 0.05), SPARK_REST, sp.at);
       else rig.set('spark', ...HIDDEN);
       // Juice: the swing arc (turned with the blade, mirrored to trail it), dash dust, the parry burst, the hit flash
+      const rt = fxClock();   // real time (see fxClock)
       if (p.slashing && !state.dead) {
         const tip = bladePoint(p, BLADE[1]), base = bladePoint(p, BLADE[0]), phi = Math.atan2(-(tip[0] - p.x), -(tip[2] - p.z));
         const f = state.fxArc, d = f?.live ? Math.atan2(Math.sin(phi - f.phi), Math.cos(phi - f.phi)) : 0;
         const flip = Math.abs(d) > 1e-4 ? d < 0 : (f?.flip ?? false);
-        state.fxArc = { live: true, phi, flip, end: p.now, A: K.M.mul(rotY(phi), flip ? [-1, 0, 0, 0, 1, 0, 0, 0, 1] : I3), at: [p.x, (tip[1] + base[1]) / 2, p.z] };
-      } else if (state.fxArc?.live) { state.fxArc.live = false; state.fxArc.end = p.now; }
-      const fa = state.fxArc, ak = !fa ? 0 : fa.live ? 1 : 1 - (p.now - fa.end) / FX_T.arcOut;
+        state.fxArc = { live: true, phi, flip, end: rt, A: K.M.mul(rotY(phi), flip ? [-1, 0, 0, 0, 1, 0, 0, 0, 1] : I3), at: [p.x, (tip[1] + base[1]) / 2, p.z] };
+      } else if (state.fxArc?.live) { state.fxArc.live = false; state.fxArc.end = rt; }
+      const fa = state.fxArc, ak = !fa ? 0 : fa.live ? 1 : 1 - (rt - fa.end) / FX_T.arcOut;
       if (ak > 0 && ak <= 1 && !state.dead) rig.set('fxArc', K.M.mul(fa.A, uniform(Math.max(0.001, ak))), FX_REST.arc, fa.at);
       else rig.set('fxArc', ...HIDDEN);
       const da = state.act;
       if (da?.kind === 'dash' && state.fxDashAct !== da) {
         state.fxDashAct = da; const [x, z] = toRender(state.sq);
-        state.fxDust = [{ at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: da.t0 }, state.fxDust?.[1]];
+        state.fxDust = [{ at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: rt }, state.fxDust?.[1]];
       }
       if (da?.kind === 'dash' && !da.fxLanded && actU(da, p.now) >= LAND.dash) {
         da.fxLanded = true; const [x, z] = toRender([state.sq[0] + DASH_SQUARES * da.dir[0], state.sq[1] + DASH_SQUARES * da.dir[1]]);
-        state.fxDust = [state.fxDust?.[0], { at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: p.now }];
+        state.fxDust = [state.fxDust?.[0], { at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: rt }];
       }
       for (let k = 0; k < 2; k++) {
-        const dd = state.fxDust?.[k], u = dd ? (p.now - dd.t0) / FX_T.dust : 1;
+        const dd = state.fxDust?.[k], u = dd ? (rt - dd.t0) / FX_T.dust : 1;
         if (u >= 0 && u < 1) rig.set(`fxDust${k}`, uniform((0.4 + 0.8 * u) * (u > 2 / 3 ? 3 * (1 - u) : 1)), FX_REST.dust(k), add(dd.at, scale(dd.dir, -0.3 * u)));
         else rig.set(`fxDust${k}`, ...HIDDEN);
       }
-      const fb = state.fxBurst, bu = fb ? p.now - fb.t0 : 9;
+      const fb = state.fxBurst, bu = fb ? rt - fb.t0 : 9;
       if (bu >= 0 && bu < FX_T.star) rig.set('fxBurst', I3, FX_REST.burst, fb.at); else rig.set('fxBurst', ...HIDDEN);
       if (bu >= 0 && bu < FX_T.ring) rig.set('fxBurstRing', uniform(0.4 + 1.2 * bu / FX_T.ring), FX_REST.burst, fb.at); else rig.set('fxBurstRing', ...HIDDEN);
-      const su2 = p.now - (state.fxShell ?? -9);
+      const su2 = rt - (state.fxShell ?? -9);
       if (su2 >= 0 && su2 < FX_T.shell && !state.dead) rig.set('fxShell', p.A, FX_REST.shell, [p.x, p.y, p.z]); else rig.set('fxShell', ...HIDDEN);
       for (const e of enemies) {   // heart meters
         const n = maxHp(e);
@@ -2603,12 +2607,12 @@ function start() {
   // Camera shake: ink-studio's camera impulses, sampled here and added to the camera target before it snaps to the
   // art grid, so the board picture and the live pieces shake together (the impulses' rotation is not used)
   const shakes = cameraImpulses.create({ maxImpulses: 64 });
-  const SHAKE = { kill: 0.09, parry: 0.06, hurt: 0.12 };   // world units at strength 1 (an art pixel is about 0.04)
+  const SHAKE = { kill: 0.09, parry: 0.06, clang: 0.06, hurt: 0.12 };   // world units at strength 1 (an art pixel is about 0.04)
   const feel = () => SANDBOX_ON ? tune : { hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT };
   juice = kind => {
-    if (kind === 'hurt') { state.fxShell = gameNow(); hudFx('hurt'); }
+    if (kind === 'hurt') { state.fxShell = fxClock(); hudFx('hurt'); }
     const f = feel();
-    if (f.hitstop > 0) holdUntil = Math.max(holdUntil, performance.now() + f.hitstop);
+    if (f.hitstop > 0 && kind === 'parry') holdUntil = Math.max(holdUntil, performance.now() + f.hitstop);   // parries only (Jordan)
     if (f.shake > 0) {
       const t = performance.now() / 1000, a = Math.random() * 2 * Math.PI, m = SHAKE[kind] * f.shake;
       shakes.prune(Math.max(0, t - 1));
