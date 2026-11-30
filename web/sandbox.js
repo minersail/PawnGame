@@ -17,8 +17,8 @@ export const LEVERS = [
     { key: 'blend', label: 'Cancel blend', min: 0, max: 0.4, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
     { key: 'buffer', label: 'Input buffer', min: 0.1, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
   { group: 'Blends', note: 'Where one move may turn into the next (fractions of the move)', items: [
-    { key: 'hopAttack', label: 'Hop → attack from', min: 0.3, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
-    { key: 'dashAttack', label: 'Dash → attack from', min: 0.3, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
+    { key: 'hopAttack', label: 'Hop → attack from', min: 0.1, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
+    { key: 'dashAttack', label: 'Dash → attack from', min: 0.1, max: 0.8, step: 0.01, fmt: v => v.toFixed(2) },
     { key: 'swingMove', label: 'Swing → move from', min: 'default', max: 1, step: 0.01, fmt: v => v.toFixed(2) },
     { key: 'parryMove', label: 'Parry → move from', min: 'default', max: 1, step: 0.01, fmt: v => v.toFixed(2) },
     { key: 'swingWind', label: 'Swing wind-up', min: 0.2, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },

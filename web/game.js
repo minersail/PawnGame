@@ -1069,10 +1069,12 @@ function checkGoal() {
 // shield is up, or the pawn is in the air) and recovery (cancellable). TRANSITIONS says which queued moves may start
 // from each action and phase; any other move waits in the queue. The animation follows from the same clock
 // (sideChannels cross-fades a cancel), so gameplay drives the look and contact can sample any instant.
-const PHASES = { hop: [0.22, 0.7], dash: [0.15, 0.72], swing: ACTIVE.swing.slice(), parry: ACTIVE.parry.slice() };
+// a hop or dash turns into a swing or parry from 0.3 of the way (Jordan, 2026-11-30, from Sandbox testing; was 0.7 / 0.72,
+// its landing); a hop still only follows a landing (LAND)
+const PHASES = { hop: [0.22, 0.3], dash: [0.15, 0.3], swing: ACTIVE.swing.slice(), parry: ACTIVE.parry.slice() };
 // Where a hop or dash has landed (whatever the sandbox sets its recovery to: a hop never chains into another before),
 // and where a swing or parry may turn into a hop or dash (the sandbox can push this later than its recovery's start)
-const LAND = { hop: PHASES.hop[1], dash: PHASES.dash[1] };
+const LAND = { hop: 0.7, dash: 0.72 };
 const MOVE_AFTER = { swing: PHASES.swing[1], parry: PHASES.parry[1] };
 let SWING_WIND = 1;   // the swing's wind-up length against its default (sandbox)
 const ANY = ['swing', 'parry', 'hop', 'dash'];
@@ -1627,7 +1629,7 @@ function groundSquare(now) {
   const a = state.act;
   if (!a || (a.kind !== 'hop' && a.kind !== 'dash')) return state.sq;
   const u = actU(a, now), [lo, hi] = PHASES[a.kind], n = a.kind === 'dash' ? DASH_SQUARES : 1;
-  return u < lo ? state.sq : u > hi ? [state.sq[0] + n * a.dir[0], state.sq[1] + n * a.dir[1]] : null;
+  return u < lo ? state.sq : u > LAND[a.kind] ? [state.sq[0] + n * a.dir[0], state.sq[1] + n * a.dir[1]] : null;
 }
 // Up spikes under the player: 1 damage, with the i-frames (a dash's included)
 function stepSpikes(now, stage) {
