@@ -261,7 +261,7 @@ const CHECKER_DAMAGE = 1;    // PLACEHOLDER
 // Checkers float at sword height (Jordan, 2026-11-30; art spec: base at y 0.47, so the 0.17 disc centres on the slash
 // height of ~0.55), so the plain sweep hits them; idle they bob and wobble like a settling coin, each in its own phase
 const CHECKER_FLOAT = 0.47, CHECKER_BOB = [0.035, 1.6], CHECKER_WOBBLE = [0.07, 2.4], CHECKER_ARC = 0.25;
-let ARMOR_ARC = 60;          // PLACEHOLDER: degrees either side of the armored pawn's facing that its shield covers
+let ARMOR_ARC = 75;          // PLACEHOLDER (Jordan's pick from the Sandbox, 2026-11-30; was 60): degrees either side of the armored pawn's facing that its shield covers
 let BRUTE_STUN = 0.5;        // the player's stun after a hammer hit (Jordan)
 let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
 const ARROW_Y = 0.62;                            // flight height: the bow's grip
@@ -278,8 +278,11 @@ const HALO = params.get('halo') !== '0';
 globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
 const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
-// The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time.
-let CAM_SPRING = 4.7 / HOP;
+// The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time;
+// CAM_FOLLOW 0.5 of that (Jordan's Sandbox pick, 2026-11-30) lets the camera trail a little, in about two hops.
+const CAM_FOLLOW = 0.5;
+let CAM_SPRING = CAM_FOLLOW * 4.7 / HOP;
+const SHAKE_DEFAULT = 0.8, HITSTOP_DEFAULT = 0;   // feel in every level (Jordan's Sandbox pick, 2026-11-30: shake 0.8×)
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.) Shrunk 25% twice (Jordan): r 0.8 → 0.64 → 0.48, playerR 0.64 → 0.51 → 0.38, min 60 → 45.
@@ -1276,12 +1279,12 @@ const DURATION = { hop: HOP, dash: DASH, swing: SWING, parry: PARRY };
 // (SANDBOX_ON); every other level plays the defaults below. Durations are multipliers on the defaults, other values
 // absolute. "Copy settings" in the panel exports the values that differ from these defaults.
 const BASE = { HOP, DASH, SWING, PARRY_BASE, PARRY_HOLD, ENEMY_WINDUP, BRUTE_WINDUP, ARCHER_DRAW, ENEMY_HOP, ENEMY_TURN, STUCK_TURN,
-  ENEMY_SWING_REST, ARCHER_REST, ARC, CAM_SPRING };
+  ENEMY_SWING_REST, ARCHER_REST, ARC, CAM_SPRING: CAM_SPRING / CAM_FOLLOW };   // the spring lever stays a multiple of the old rate
 let KILL_REFILL = 1;   // stamina units a kill refills
 const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BLEND, buffer: QUEUE_EXPIRY,
   hp: PLAYER_HP, god: false, stamina: STAMINA, refill: STAMINA_REFILL, killRefill: KILL_REFILL, dashSquares: DASH_SQUARES,
   arc: 1, invuln: INVULN, enemySpeed: 1, windup: 1, arrowSpeed: ARROW_SPEED, stun: STUN, freeze: false,
-  hitstop: 0, shake: 0, zoom: 1, spring: 1, hitShapes: false, danger: DANGER_MARKS, perf: false,
+  hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT, zoom: 1, spring: CAM_FOLLOW, hitShapes: false, danger: DANGER_MARKS, perf: false,
   hopAttack: PHASES.hop[1], dashAttack: PHASES.dash[1], swingMove: PHASES.swing[1], parryMove: PHASES.parry[1], swingWind: 1, hopCancel: false,
   spearWindup: SPEAR_WINDUP, spearSq: SPEAR_SQ, spearStun: SPEAR_STUN, checkerStep: CHECKER_STEP, checkerTell: CHECKER_TELL,
   checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN };
@@ -1314,7 +1317,7 @@ function applyTune() {
   CAM_SPRING = BASE.CAM_SPRING * t.spring; DANGER_MARKS = t.danger;
   state.hp = Math.min(state.hp, PLAYER_HP); state.stamina = Math.min(state.stamina, STAMINA);
 }
-// Feel ("juice", sandbox only, off by default): a hit-stop that holds the game clock, and a camera shake
+// Feel ("juice"): a hit-stop that holds the game clock, and a camera shake; the Sandbox's levers, else the defaults
 let juice = () => {};   // set once the camera is up (start)
 let gameNow = () => 0;   // the game clock (start)
 let onSandbox = () => {};   // shows or hides the sandbox panel's button (HUD)
@@ -2504,11 +2507,12 @@ function start() {
   // art grid, so the board picture and the live pieces shake together (the impulses' rotation is not used)
   const shakes = cameraImpulses.create({ maxImpulses: 64 });
   const SHAKE = { kill: 0.09, parry: 0.06, hurt: 0.12 };   // world units at strength 1 (an art pixel is about 0.04)
+  const feel = () => SANDBOX_ON ? tune : { hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT };
   juice = kind => {
-    if (!SANDBOX_ON) return;
-    if (tune.hitstop > 0) holdUntil = Math.max(holdUntil, performance.now() + tune.hitstop);
-    if (tune.shake > 0) {
-      const t = performance.now() / 1000, a = Math.random() * 2 * Math.PI, m = SHAKE[kind] * tune.shake;
+    const f = feel();
+    if (f.hitstop > 0) holdUntil = Math.max(holdUntil, performance.now() + f.hitstop);
+    if (f.shake > 0) {
+      const t = performance.now() / 1000, a = Math.random() * 2 * Math.PI, m = SHAKE[kind] * f.shake;
       shakes.prune(Math.max(0, t - 1));
       shakes.impulse({ time: t, profile: 'spring', space: 'camera', duration: 0.35, frequency: 14, damping: 11,
         translation: [m * Math.cos(a), m * Math.sin(a), 0] });
@@ -2588,7 +2592,7 @@ function start() {
     // The art grid renders one pixel wider on every side than the screen shows; the canvas then slides by the part of
     // a pixel the snapping left out (CSS, below), so the view still glides smoothly. px: one art pixel in world units.
     const v = viewAt(state.camZoom), { art, px, width, height, key } = v;
-    const quake = SANDBOX_ON && tune.shake > 0 ? shakes.sample(performance.now() / 1000).translation : [0, 0, 0];
+    const quake = feel().shake > 0 ? shakes.sample(performance.now() / 1000).translation : [0, 0, 0];
     const [tr0, tu0] = along(state.target), tr = tr0 + quake[0], tu = tu0 + quake[1];
     const sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
     const tb = arenaBack();

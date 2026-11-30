@@ -49,7 +49,7 @@ export const LEVERS = [
     { key: 'checkerStun', label: 'Checker stun on you', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
     { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
-  { group: 'Feel', note: 'New: both off by default', items: [
+  { group: 'Feel', note: 'Screen shake 0.8× in every level; hit-stop off', items: [
     { key: 'hitstop', label: 'Hit-stop', min: 0, max: 120, step: 5, fmt: v => v + ' ms' },
     { key: 'shake', label: 'Screen shake', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
   { group: 'Camera', items: [
