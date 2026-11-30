@@ -181,29 +181,46 @@
   .ledger .row.done i::before { content: "\2714  "; color: #f2dc6b; opacity: 1; }
   .ledger .row:hover, .ledger .row:focus-visible { background: #4a2d1b; outline: none; }
   .ledger .row:focus-visible b { outline: 2px solid #f2dc6b; outline-offset: 1px; }
-  /* Pause menu and upgrade shop (placeholder look, in the level select's walnut, until the art thread's design) */
-  .ledger .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-  .ledger .act { height: 46px; border: 2px solid #22140e; background: #56463a; color: #fff4dc; cursor: pointer;
-    font: 400 14px var(--font-display); letter-spacing: 0.12em; text-transform: uppercase; }
-  .ledger .act.main { background: #f2dc6b; color: #0b0d14; box-shadow: 0 3px 0 #c9a227; }
-  .ledger .act:hover, .ledger .act:focus-visible { outline: 2px solid #f2dc6b; outline-offset: 1px; }
-  .ledger .act[hidden], .ledger .tier[hidden] { display: none; }
-  .ledger .tier { display: flex; align-items: center; gap: 8px; margin-top: 12px; font: 400 10px var(--font-display);
-    letter-spacing: 0.2em; text-transform: uppercase; color: #a88660; }
-  .ledger .tier span { flex: 1; }
-  .ledger .tier button { height: 32px; padding: 0 10px; border: 1px solid #a88660; background: none; color: #d8b77a; cursor: pointer;
-    font: 400 11px var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; }
-  .ledger .tier button[aria-pressed="true"] { background: #d8b77a; color: #0b0d14; }
-  .ledger .purse { margin: 2px 0 8px; text-align: center; font: 400 14px var(--font-display); color: #f2dc6b; }
-  .ledger .up { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 9px 2px;
-    border-bottom: 1px solid #2c1a10; }
-  .ledger .up:last-child { border-bottom: 0; }
-  .ledger .up .nm { font: 400 12px var(--font-display); letter-spacing: 0.06em; color: #fff4dc; }
-  .ledger .up .pp { color: #f2dc6b; letter-spacing: 2px; font-size: 11px; }
-  .ledger .up .st { grid-column: 1; font: 400 12px var(--font-mono); color: #d8b77a; }
-  .ledger .up button { grid-column: 2; grid-row: 1 / span 2; min-width: 72px; height: 40px; border: 2px solid #22140e;
-    background: #f2dc6b; color: #0b0d14; font: 400 13px var(--font-display); cursor: pointer; }
-  .ledger .up button:disabled { background: #56463a; color: #a88660; cursor: default; }
+  /* Pause menu (walnut) and upgrade shop (poker felt): the art thread's design, art/shop/shop.html (Jordan, 2026-11-30) */
+  .ledger .eyebrow { font: 400 10px var(--font-display); letter-spacing: .2em; text-transform: uppercase; color: #a88660; }
+  .ledger h1.big { margin: 4px 0 0; font: 400 22px var(--font-display); letter-spacing: .12em; text-transform: uppercase; color: #d8b77a; text-align: left; }
+  .ledger h1.big.dead { color: #c8503f; }
+  .ledger .inlay { height: 4px; margin: 12px -16px 0; background: repeating-linear-gradient(90deg, #d8b77a 0 6px, transparent 6px 10px); opacity: .5; }
+  .ledger .bank { display: flex; align-items: center; gap: 6px; font: 400 16px var(--font-display); color: #fff4dc; background: #22140e; padding: 6px 8px; }
+  .ledger .bank svg { width: 18px; height: 18px; }
+  .ledger .acts { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .ledger .btn { display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 14px; cursor: pointer;
+    font: 400 14px var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: #fff4dc; background: #56463a;
+    border: 3px solid #22140e; box-shadow: 0 4px 0 #22140e; }
+  .ledger .btn.go { background: #f2dc6b; color: #0b0d14; box-shadow: 0 4px 0 #c9a227; justify-content: center; }
+  .ledger .btn small { font: 400 11px var(--font-mono); letter-spacing: 0; text-transform: none; color: #d8b77a; }
+  .ledger .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #22140e; }
+  .ledger .btn:focus-visible, .ledger .buy:focus-visible, .ledger .seg button:focus-visible { outline: 2px solid #fff4dc; outline-offset: 2px; }
+  .ledger .btn[hidden], .ledger .tier[hidden] { display: none; }
+  .ledger .label { margin: 14px 0 4px; font: 400 10px var(--font-display); letter-spacing: .2em; text-transform: uppercase; color: #a88660; }
+  .ledger .seg { display: grid; grid-template-columns: 1fr 1fr; border: 3px solid #22140e; margin-top: 4px; }
+  .ledger .seg button { height: 40px; border: 0; cursor: pointer; font: 400 12px var(--font-display); letter-spacing: .12em; text-transform: uppercase; background: #2c1a10; color: #a88660; }
+  .ledger .seg button[aria-pressed="true"] { background: #d8b77a; color: #0b0d14; }
+  .ledger.felt .panel { background: #1f4a2a; border: 6px solid #3d2516; box-shadow: 0 0 0 3px #22140e, inset 0 0 0 2px #2f7040, 0 8px 0 3px #22140e;
+    background-image: radial-gradient(#2f704033 1px, transparent 1px); background-size: 4px 4px; }
+  .ledger.felt .eyebrow, .ledger.felt .group { color: #9fd0a2; }
+  .ledger.felt h1.big { color: #f2dc6b; }
+  .ledger.felt .inlay { background: repeating-linear-gradient(90deg, #f2dc6b 0 6px, transparent 6px 10px); opacity: .35; }
+  .ledger.felt .bank { background: #14301c; }
+  .ledger .up { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 2px; border-top: 1px solid #14301c; }
+  .ledger .up .n { font: 400 13px var(--font-display); letter-spacing: .06em; color: #fff4dc; }
+  .ledger .up .v { font: 400 12px var(--font-mono); color: #cfe8c8; }
+  .ledger .up .v b { color: #f2dc6b; font-weight: 500; }
+  .ledger .pips { display: flex; gap: 3px; margin-top: 5px; }
+  .ledger .pips i { width: 12px; height: 8px; background: #14301c; border: 1px solid #2f7040; }
+  .ledger .pips i.on { background: #f2dc6b; border-color: #c9a227; }
+  .ledger .buy { grid-row: 1 / 3; grid-column: 2; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 10px; cursor: pointer;
+    font: 400 14px var(--font-display); color: #0b0d14; background: #f2dc6b; border: 3px solid #22140e; box-shadow: 0 3px 0 #c9a227; }
+  .ledger .buy svg { width: 18px; height: 18px; }
+  .ledger .buy:disabled { cursor: default; }
+  .ledger .buy.no { background: #14301c; color: #6fa070; box-shadow: 0 3px 0 #22140e; }
+  .ledger .buy.max { background: transparent; border-color: transparent; box-shadow: none; color: #a88660; font-size: 11px; letter-spacing: .15em; }
+  .ledger.felt .btn.go { margin-top: 14px; }
   /* Loading screen between levels (art thread, 2026-11-29, Jordan picked "hopping pawn"): the level number and name,
      and a pixel pawn hopping along four board squares. CSS only (transform and opacity), so it keeps moving while the
      level bakes on the main thread. */
@@ -275,20 +292,23 @@
   <div id="level-list"></div>
 </div></div>
 
-<div id="pause" class="ledger" hidden><div class="panel" role="dialog" aria-labelledby="pause-title">
-  <div class="menu-head"><h1 id="pause-title">Paused</h1><button type="button" class="x" id="pause-close" aria-label="Resume" title="Resume (Esc)">✕</button></div>
-  <div class="tier" id="pause-tier"><span>Difficulty</span><button type="button" data-tier="normal">Normal</button><button type="button" data-tier="hard">Hard</button></div>
-  <div class="actions">
-    <button type="button" class="act main" id="p-resume">Resume</button>
-    <button type="button" class="act" id="p-restart">Restart level</button>
-    <button type="button" class="act" id="p-shop">Shop</button>
-    <button type="button" class="act" id="p-levels">Levels</button>
+<div id="pause" class="ledger walnut" hidden><div class="panel" role="dialog" aria-labelledby="pause-title">
+  <div class="menu-head"><div><div class="eyebrow" id="pause-level"></div><h1 class="big" id="pause-title">Paused</h1></div><div class="bank" id="pause-bank"></div></div>
+  <div class="inlay"></div>
+  <div class="acts">
+    <button type="button" class="btn go" id="p-resume">Resume</button>
+    <button type="button" class="btn" id="p-restart">Restart level</button>
+    <button type="button" class="btn" id="p-shop">Shop <small id="p-afford"></small></button>
+    <button type="button" class="btn" id="p-levels">Levels</button>
   </div>
+  <div class="tier" id="pause-tier"><div class="label">Difficulty</div>
+    <div class="seg"><button type="button" data-tier="normal">Normal</button><button type="button" data-tier="hard">Hard</button></div></div>
 </div></div>
-<div id="shop" class="ledger" hidden><div class="panel" role="dialog" aria-labelledby="shop-title">
-  <div class="menu-head"><h1 id="shop-title">Shop</h1><button type="button" class="x" id="shop-close" aria-label="Back" title="Back (Esc)">✕</button></div>
-  <div class="purse" id="shop-purse"></div>
+<div id="shop" class="ledger felt" hidden><div class="panel" role="dialog" aria-labelledby="shop-title">
+  <div class="menu-head"><div><div class="eyebrow">Upgrades</div><h1 class="big" id="shop-title">Shop</h1></div><div class="bank" id="shop-bank"></div></div>
+  <div class="inlay"></div>
   <div id="shop-list"></div>
+  <button type="button" class="btn go" id="shop-close" style="width:100%">Back</button>
 </div></div>
 <div id="intro" class="lid" hidden><div class="card">
   <div class="eyebrow" id="intro-eyebrow"></div>

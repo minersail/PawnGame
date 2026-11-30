@@ -22,9 +22,8 @@ const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
   0x120d0e, 0x241a1a, 0x3b2c29, 0x5a4540, 0x7e655b,
   0x6e2622, 0xa8443a,     // 17–18: danger-square marks
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
-  ...ART.LEVEL_PALETTE,   // 21–47: level art (walnut, maple, oak, prop reds / greens / blues, iron)
-  0x15181d, 0x272c34, 0x434b56, 0x6b7582, 0x9aa4b0];   // 48–52: the steel pawn's ramp (P, until the art thread picks one)
-const STEEL_AT = 21 + ART.LEVEL_PALETTE.length;   // where the steel ramp starts
+  ...ART.LEVEL_PALETTE];  // 21–47: level art (walnut, maple, oak, prop reds / greens / blues, iron)
+const STEEL_RAMP = [34, 37, 38, 39, 42];   // the steel pawn's ramp: the art thread's placeholder (level-art iron and greys) until it picks one
 const SQ = 1.3;          // square size, as in hop.js
 let HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
 let ENEMY_HOP = 1.0; // seconds per enemy hop (unchanged)
@@ -585,7 +584,7 @@ function bakeWorld() {
   const S = K.sculpt(makeSculpt(B));
   const rig = K.rig(B, S);
   const capture = K.light.capture(B, S);   // remember each splat's ramp and normal, for live lighting
-  const ivory = { r: [1, 2, 3, 4, 5] }, ebony = { r: [12, 13, 14, 15, 16] }, steel = { r: [0, 1, 2, 3, 4].map(k => STEEL_AT + k) };
+  const ivory = { r: [1, 2, 3, 4, 5] }, ebony = { r: [12, 13, 14, 15, 16] }, steel = { r: STEEL_RAMP };
 
   // Blob shadows first (thin dark discs just above the board), so nothing bakes a shadow onto them
   S.lathe([0, 0.005, 0], 0.01, 0.42, { r: [6, 6] }, { res: 0.05, tag: 'shadow' });
@@ -629,8 +628,8 @@ function bakeWorld() {
     if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: ebony });   // upright; the rig lowers it about the grip
     else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`);
     else if (POOL[i] === 'archer') ART.sculptBow(S, add(EREST(i), BOW_GRIP), `e${i}sword`);   // limbs; the string is e{i}swordStrTop / StrBot
-    else { const b = POOL[i] === 'steel' ? STEEL_AT : 12;   // monotone: the sword in its own pawn's ramp
-      sculptSword(S, add(EREST(i), HAND), { blade: { r: [b + 1, b + 2, b + 3] }, guard: { r: [b, b + 1, b + 2] }, grip: { r: [b, b, b + 1] }, pommel: { r: [b + 1, b + 2, b + 3] } }, `e${i}sword`, 0.022); }
+    else { const r = (POOL[i] === 'steel' ? steel : ebony).r;   // monotone: the sword in its own pawn's ramp
+      sculptSword(S, add(EREST(i), HAND), { blade: { r: [r[1], r[2], r[3]] }, guard: { r: [r[0], r[1], r[2]] }, grip: { r: [r[0], r[0], r[1]] }, pommel: { r: [r[1], r[2], r[3]] } }, `e${i}sword`, 0.022); }
     S.bake();
   }
   // Stun orbs: three small yellow balls that circle above a stunned enemy's head; baked far off, carried by the rig
@@ -1507,16 +1506,16 @@ const tune = { ...TUNE_DEFAULTS };
 // own levers. `show(n)` is the stat with n tiers bought. Bought tiers are kept in localStorage, like the chip total.
 const D = TUNE_DEFAULTS;
 const UPGRADES = [
-  { key: 'hp', name: 'Max health', prices: [20, 40, 70], show: n => `${D.hp + n} HP` },
-  { key: 'stamina', name: 'Stamina', prices: [40, 80], show: n => `${D.stamina + n} units` },
-  { key: 'refill', name: 'Stamina refill', prices: [10, 15, 22, 32, 45, 60], show: n => `${D.refill - 0.5 * n} s a unit` },
-  { key: 'length', name: 'Sword length', prices: [8, 12, 18, 26, 36], show: n => `+${5 * n}% reach` },
-  { key: 'arc', name: 'Swing arc', prices: [8, 12, 18, 26, 36], show: n => `+${6 * n}% sweep` },
-  { key: 'cooldown', name: 'Sword cooldown', prices: [25, 50], show: n => `${15 * n}% quicker recovery` },
-  { key: 'parry', name: 'Parry window', prices: [10, 15, 22, 32, 45], show: n => `+${20 * n} ms` },
-  { key: 'stun', name: 'Parry stun', prices: [10, 15, 22, 32, 45], show: n => `${(D.stun + 0.1 * n).toFixed(1)} s` },
-  { key: 'magnet', name: 'Chip magnet', prices: [6, 9, 13, 19], show: n => `${+(D.chipMagnet + 0.25 * n).toFixed(3)} squares` },
-  { key: 'linger', name: 'Chip linger', prices: [6, 9, 13, 19], show: n => `${D.chipFade + n} s` }];
+  { key: 'hp', group: 'Body', name: 'Max health', prices: [20, 40, 70], show: n => `${D.hp + n} HP` },
+  { key: 'stamina', group: 'Body', name: 'Stamina', prices: [40, 80], show: n => `${D.stamina + n} units` },
+  { key: 'refill', group: 'Body', name: 'Stamina refill', prices: [10, 15, 22, 32, 45, 60], show: n => `${D.refill - 0.5 * n} s a unit` },
+  { key: 'length', group: 'Sword', name: 'Sword length', prices: [8, 12, 18, 26, 36], show: n => `+${5 * n}% reach` },
+  { key: 'arc', group: 'Sword', name: 'Swing arc', prices: [8, 12, 18, 26, 36], show: n => `+${6 * n}% sweep` },
+  { key: 'cooldown', group: 'Sword', name: 'Sword cooldown', prices: [25, 50], show: n => `${15 * n}% quicker recovery` },
+  { key: 'parry', group: 'Shield', name: 'Parry window', prices: [10, 15, 22, 32, 45], show: n => `+${20 * n} ms` },
+  { key: 'stun', group: 'Shield', name: 'Parry stun', prices: [10, 15, 22, 32, 45], show: n => `${(D.stun + 0.1 * n).toFixed(1)} s` },
+  { key: 'magnet', group: 'Chips', name: 'Chip magnet', prices: [6, 9, 13, 19], show: n => `${+(D.chipMagnet + 0.25 * n).toFixed(3)} squares` },
+  { key: 'linger', group: 'Chips', name: 'Chip linger', prices: [6, 9, 13, 19], show: n => `${D.chipFade + n} s` }];
 const UPG_KEY = 'pawngame.upgrades', NO_UPG = Object.fromEntries(UPGRADES.map(u => [u.key, 0]));
 const upg = (() => { try { const o = JSON.parse(localStorage.getItem(UPG_KEY) || '{}');
   return Object.fromEntries(UPGRADES.map(u => [u.key, Math.max(0, Math.min(u.prices.length, Math.floor(Number(o[u.key]) || 0)))])); } catch { return { ...NO_UPG }; } })();
@@ -2358,9 +2357,12 @@ const pauseEl = document.getElementById('pause'), shopEl = document.getElementBy
 function openPause(dead = false) {
   if (state.paused || state.phase !== 'play' || state.panelOpen || (!dead && state.dead)) return;
   state.paused = true; state.pauseDead = dead; clearQueue(); held.clear();
-  document.getElementById('pause-title').textContent = dead ? 'Cut down' : 'Paused';
-  document.getElementById('p-resume').hidden = dead; document.getElementById('pause-close').hidden = dead;
-  document.getElementById('p-restart').classList.toggle('main', dead);
+  const title = document.getElementById('pause-title');
+  title.textContent = dead ? 'Cut down' : 'Paused'; title.classList.toggle('dead', dead);
+  document.getElementById('pause-level').textContent = LV.sandbox ? 'Sandbox' : `${LV.name} · ${TIER === 'hard' ? 'Hard' : 'Normal'}`;
+  document.getElementById('p-resume').hidden = dead;
+  document.getElementById('p-restart').classList.toggle('go', dead);
+  showBank();
   const tierEl = document.getElementById('pause-tier');
   tierEl.hidden = !LV.hard;
   for (const b of tierEl.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.tier === TIER));
@@ -2374,7 +2376,6 @@ function levelsFromPause() { pauseEl.hidden = true; openMenu(); }
 onDeathMenu = () => openPause(true);
 onLevelStart = () => { if (state.paused) closePause(); };
 document.getElementById('p-resume').addEventListener('click', resume);
-document.getElementById('pause-close').addEventListener('click', resume);
 document.getElementById('p-restart').addEventListener('click', restartFromPause);
 document.getElementById('p-levels').addEventListener('click', levelsFromPause);
 for (const b of document.querySelectorAll('#pause-tier button')) b.addEventListener('click', () => { if (b.dataset.tier !== TIER) loadLevel(levelIndex, b.dataset.tier); });
@@ -2389,19 +2390,29 @@ function closeShop() {
   state.shopOpen = false; state.shopOver = false; shopEl.hidden = true;
   if (state.paused) pauseEl.hidden = false;
 }
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+const affordable = () => UPGRADES.filter(T => upg[T.key] < T.prices.length && T.prices[upg[T.key]] <= chipTotal).length;
+function showBank() {   // the chip purse on both panels, and the pause menu's count of upgrades within reach
+  for (const id of ['pause-bank', 'shop-bank']) document.getElementById(id).innerHTML = `${CHIP_ICON}${chipTotal}`;
+  const n = affordable();
+  document.getElementById('p-afford').textContent = n ? `${n} upgrade${n > 1 ? 's' : ''} you can afford` : '';
+}
 function renderShop() {
-  document.getElementById('shop-purse').textContent = `${chipTotal} chips banked`;
-  document.getElementById('shop-list').replaceChildren(...UPGRADES.map(T => {
-    const n = upg[T.key], max = n >= T.prices.length, price = T.prices[n];
-    const row = Object.assign(document.createElement('div'), { className: 'up' });
-    const nm = Object.assign(document.createElement('div'), { className: 'nm' });
-    nm.append(T.name + ' ', Object.assign(document.createElement('span'), { className: 'pp', textContent: '■'.repeat(n) + '□'.repeat(T.prices.length - n) }));
-    const st = Object.assign(document.createElement('div'), { className: 'st', textContent: max ? T.show(n) + ' (max)' : `${T.show(n)} → ${T.show(n + 1)}` });
-    const buyBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: max ? 'Max' : `${price}`, disabled: max || chipTotal < price });
-    if (!max) buyBtn.setAttribute('aria-label', `Buy ${T.name} for ${price} chips`);
+  showBank();
+  let group = null;
+  document.getElementById('shop-list').replaceChildren(...UPGRADES.flatMap(T => {
+    const n = upg[T.key], max = n >= T.prices.length, price = T.prices[n], out = [];
+    if (T.group !== group) { group = T.group; out.push(el('div', 'group', group)); }
+    const row = el('div', 'up'), left = el('div'), pips = el('div', 'pips'), v = el('div', 'v');
+    pips.append(...T.prices.map((_, k) => el('i', k < n ? 'on' : '')));
+    left.append(el('div', 'n', T.name), pips);
+    if (max) v.append(el('b', '', T.show(n))); else v.append(T.show(n) + ' → ', el('b', '', T.show(n + 1)));
+    const buyBtn = el('button', 'buy' + (max ? ' max' : chipTotal < price ? ' no' : ''));
+    buyBtn.type = 'button'; buyBtn.disabled = max || chipTotal < price;
+    if (max) buyBtn.textContent = 'Max'; else { buyBtn.innerHTML = CHIP_ICON; buyBtn.append(String(price)); buyBtn.setAttribute('aria-label', `Buy ${T.name} for ${price} chips`); }
     buyBtn.addEventListener('click', () => buy(T.key));
-    row.append(nm, buyBtn, st);
-    return row;
+    row.append(left, buyBtn, v); out.push(row);
+    return out;
   }));
 }
 function buy(key) {
@@ -2412,7 +2423,7 @@ function buy(key) {
   applyTune();
   if (!state.dead && key === 'hp') state.hp = Math.min(PLAYER_HP, state.hp + 1);   // the new heart comes full
   if (!state.dead && key === 'stamina') state.stamina = Math.min(STAMINA, state.stamina + 1);
-  showHp(); showStamina(); showChips(); if (state.shopOpen) renderShop();
+  showHp(); showStamina(); showChips(); showBank(); if (state.shopOpen) renderShop();
   return true;
 }
 document.getElementById('p-shop').addEventListener('click', openShop);
