@@ -57,6 +57,27 @@
     border: 1px solid var(--slate-hi); border-bottom-width: 2px; padding: 0 4px; border-radius: 3px;
   }
   #status[hidden], .flash[hidden], .banner[hidden] { display: none; }
+  /* HUD juice (art thread, art/juice/hud-juice.css); .edge-fx is the screen-edge overlay for the hurt pulse */
+  .edge-fx { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+  /* HUD juice (art thread, 2026-11-30). Add the class for one run, remove it on animationend. No live lights, CSS only. */
+  /* Damage: red pulse at the screen edges (on .frame or a new fixed overlay), 0.35 s */
+  .hurt-edge { animation: hurt-edge 0.35s ease-out; }
+  @keyframes hurt-edge { 0% { box-shadow: inset 0 0 0 0 #a8443a00; } 15% { box-shadow: inset 0 0 90px 24px #a8443acc; } 100% { box-shadow: inset 0 0 90px 24px #a8443a00; } }
+  /* Damage: HP pips shake, 0.3 s; the pip just lost flashes red then dims */
+  .shake { animation: shake 0.3s steps(6); display: inline-block; }
+  @keyframes shake { 0%,100% { transform: translate(0,0); } 17% { transform: translate(-3px,1px); } 33% { transform: translate(3px,-1px); } 50% { transform: translate(-2px,0); } 67% { transform: translate(2px,1px); } 83% { transform: translate(-1px,0); } }
+  .pip { display: inline-block; }
+  .pip.lost-now { animation: lost 0.3s steps(3) forwards; }
+  @keyframes lost { 0% { color: #fff4dc; } 40% { color: #a8443a; } 100% { color: #3a2f2a; } }
+  /* Stamina: the spent pip pops (scales up, fades), 0.2 s */
+  .pip.pop { animation: pop 0.2s ease-out forwards; }
+  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.6); color: #fff4dc; } 100% { transform: scale(1); color: #3a2f2a; } }
+  /* Stamina: a refilled pip glints white with a little sparkle, 0.25 s */
+  .pip.glint { animation: glint 0.25s steps(4); }
+  @keyframes glint { 0% { color: #fff4dc; text-shadow: 0 0 0 #fff4dc, -6px 0 #fff4dc, 6px 0 #fff4dc, 0 -6px #fff4dc, 0 6px #fff4dc; } 50% { color: #fff4dc; text-shadow: none; } 100% { color: inherit; } }
+  /* Stamina: empty when a dash falls back to a hop, the bar flashes red twice, 0.3 s */
+  .empty-flash { animation: empty 0.3s steps(4); }
+  @keyframes empty { 0%,50% { color: #a8443a; } 25%,75% { color: #3a2f2a; } 100% { color: #3a2f2a; } }
   .flash {
     position: fixed; left: 0; right: 0; top: 38%; text-align: center; pointer-events: none;
     font: 400 20px var(--font-display); letter-spacing: 0.1em; color: var(--ink); text-shadow: 0 2px 0 var(--bg);
