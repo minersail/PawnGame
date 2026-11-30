@@ -22,8 +22,9 @@ const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
   0x120d0e, 0x241a1a, 0x3b2c29, 0x5a4540, 0x7e655b,
   0x6e2622, 0xa8443a,     // 17–18: danger-square marks
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
-  ...ART.LEVEL_PALETTE];  // 21–47: level art (walnut, maple, oak, prop reds / greens / blues, iron)
-const STEEL_RAMP = [34, 37, 38, 39, 42];   // the steel pawn's ramp: the art thread's placeholder (level-art iron and greys) until it picks one
+  ...ART.LEVEL_PALETTE,   // 21–47: level art (walnut, maple, oak, prop reds / greens / blues, iron)
+  0xa4aab6, 0xd2d8e2];    // 48–49: light steel greys (the steel pawn's highlight)
+const STEEL_RAMP = [34, 37, 38, 39, 48, 49, 5];   // the steel pawn: blued steel with a polished highlight (art thread, Jordan picked C, 2026-11-30)
 const SQ = 1.3;          // square size, as in hop.js
 let HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
 let ENEMY_HOP = 1.0; // seconds per enemy hop (unchanged)
