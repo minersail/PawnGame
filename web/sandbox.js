@@ -49,10 +49,10 @@ export const LEVERS = [
     { key: 'checkerStun', label: 'Checker stun on you', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
     { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
-  { group: 'Steel pawn', note: 'The first enemy variant (Hard tier): placeholders from the design thread', items: [
-    { key: 'steelHp', label: 'Hit points', min: 1, max: 5, step: 1, fmt: v => String(v) },
-    { key: 'steelMove', label: 'Waits between hops', min: 0.3, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' },
-    { key: 'steelWind', label: 'Wind-up', min: 0.3, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
+  { group: 'Steel variants', note: 'Every enemy has one (the Hard tier); double damage, double chips', items: [
+    { key: 'steelHp', label: 'Extra hit points', min: 0, max: 4, step: 1, fmt: v => '+' + v },
+    { key: 'steelMove', label: 'Waits between moves', min: 0.3, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' },
+    { key: 'steelWind', label: 'Tells (wind-ups, draws, aims)', min: 0.3, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
   { group: 'Chips', note: 'Placeholders from the design thread: drops per kill, and how long a dropped chip lasts', items: [
     { key: 'chipPawn', label: 'Pawn, spear, archer', min: 0, max: 5, step: 1, fmt: v => v + '' },
     { key: 'chipArmored', label: 'Armored pawn', min: 0, max: 8, step: 1, fmt: v => v + '' },
@@ -71,7 +71,7 @@ export const LEVERS = [
     { key: 'danger', label: 'Show danger squares', kind: 'toggle' },
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
-const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['steel', false, 'Steel (march)'], ['steel', true, 'Steel (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
+const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
   ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)']];
 
 const CSS = `
@@ -174,12 +174,17 @@ export function createSandboxPanel(tune, defaults, hooks) {
         minus.addEventListener('click', () => { n = Math.max(1, n - 1); num.textContent = '×' + n; });
         plus.addEventListener('click', () => { n = Math.min(10, n + 1); num.textContent = '×' + n; });
         sec.append(el('div', { className: 'count' }, el('span', { textContent: 'Spawn' }), minus, num, plus));
+        let steel = false;   // spawn the steel variant
+        const sbox = el('input', { type: 'checkbox' });
+        sbox.addEventListener('change', () => { steel = sbox.checked; });
+        sec.append(el('label', { className: 'tog' }, el('span', { textContent: 'Steel variant' }), sbox));
         const row = el('div', { className: 'btns' });
         for (const [type, still, label] of SPAWNS.filter(([t]) => !hooks.types || hooks.types.includes(t))) {
           const b = el('button', { type: 'button', textContent: label });
           b.addEventListener('click', () => {
-            let k = 0; while (k < n && hooks.spawn(type, still)) k++;
-            if (k < n) say(k ? `Spawned ${k}: no more ${type}s free or no room` : `No ${type} free (all are out) or no room`);
+            let k = 0; while (k < n && hooks.spawn(type, still, steel)) k++;
+            const what = (steel ? 'steel ' : '') + type;
+            if (k < n) say(k ? `Spawned ${k}: no more ${what}s free or no room` : `No ${what} free (all are out) or no room`);
           });
           row.append(b);
         }

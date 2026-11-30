@@ -9,7 +9,7 @@
 const { chromium } = require('playwright');
 const http = require('http');
 exports.run = async (opts, body) => {
-  const { level = 0, tier = 'normal', budget = 300, viewport = [400, 640], storage = {} } = opts;
+  const { level = 0, tier = 'normal', budget = 300, viewport = [400, 640], storage = {}, load = 120 } = opts;
   const t0 = Date.now(), log = s => console.log(((Date.now() - t0) / 1000).toFixed(0) + 's', s);
   let browser;
   const die = (code, why) => { log('ABORT ' + why); browser?.close().catch(() => {}); process.exit(code); };
@@ -27,7 +27,7 @@ exports.run = async (opts, body) => {
     await pg.waitForFunction(f => window.__frames > f, f, { timeout: 90000 }); };
   const shot = async (name, clip) => { await pg.screenshot({ path: name, ...(clip ? { clip } : {}) }); log('shot ' + name); };
   await pg.goto('http://localhost:8080/'); await pg.evaluate(() => { window.__clock = 0; });
-  await pg.waitForFunction(() => window.__frames > 2, null, { timeout: 120000 }); log('loaded');
+  await pg.waitForFunction(() => window.__frames > 2, null, { timeout: load * 1000 }); log('loaded');
   try { await body({ pg, at, shot, log }); } catch (e) { die(1, 'step failed: ' + e.message.split('\n')[0]); }
   clearTimeout(kill); await browser.close(); log('done in ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s');
 };

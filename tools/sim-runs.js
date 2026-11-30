@@ -9,7 +9,7 @@ vm.runInContext(`
 this.showLevel = () => {}; showBanner = () => {}; cutPiece = () => arrowCut([0, 0, 0], 0, [0, 0, 1], 0); knockChunk = () => {};
 this.botRun = function (name, tier = 'normal') {
   const L0 = LEVELS.find(L => L.name === name);
-  LV = tier === 'hard' ? { ...L0, enemies: L0.enemies.map(e => ({ ...e, type: L0.hard[e.type] ?? e.type })) } : L0; state.hold = null; state.freshLevel = false; state.phase = 'play';
+  LV = tier === 'hard' ? { ...L0, enemies: hardEnemies(L0) } : L0; state.hold = null; state.freshLevel = false; state.phase = 'play';
   startLevel(0); state.introUntil = 0; state.levelAt = 0; state.hp = 99; queue.length = 0;
   const sdirOf = d => [0, 1, 2, 3].find(s => same(boardDir(s), d));
   const press = d => enqueue({ kind: 'dir', sdir: sdirOf(d), dash: false, shield: false });
@@ -55,7 +55,7 @@ this.botRun = function (name, tier = 'normal') {
   }
   return [-2, 99 - state.hp];
 };`, ctx);
-const TUT = [['First Steps'], ['First Steps', 'hard'], ['Double Step'], ['Turn the Blade'], ['Combinations']];
+const TUT = [['First Steps'], ['First Steps', 'hard'], ['Double Step'], ['Double Step', 'hard'], ['Turn the Blade'], ['Turn the Blade', 'hard'], ['Combinations'], ['Combinations', 'hard']];
 for (const [name, tier = 'normal'] of TUT) {
   const rs = Array.from({ length: runs }, () => vm.runInContext(`botRun(${JSON.stringify(name)}, '${tier}')`, ctx));
   const ok = rs.filter(r => r[0] > 0).map(r => r[0]).sort((a, b) => a - b);

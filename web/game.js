@@ -91,7 +91,6 @@ const LEVELS = [
       { type: 'pawn', sq: [7, 2], dir: LEFT, still: true }    // faces the way you come: take it from the side
     ],
     goal: { sq: [8, 1], kills: 2 },
-    hard: { pawn: 'steel' },   // its Hard tier: every pawn a steel pawn (Jordan, 2026-11-30)
     intro: ['Swipe toward a square to hop. Swipe sideways on the right half to swing, which also turns you.',
       'Enemies only see the three squares in front of them.'] },
   { name: 'Double Step', frame: 'cells',
@@ -181,7 +180,8 @@ const KNIGHT_ON = true;   // the knight boss: its level and Sandbox spawn button
 if (KNIGHT_ON) LEVELS.push(fromMap("The Knight's Ride", Array.from({ length: 10 }, (_, z) => z === 0 ? '....GN....' : z === 9 ? '.....@....' : '..........'), 2,
   { intro: ['The knight leaps in an L, over anything. Its 8 squares light up before it goes; stay off its path.', 'Two hits knock its rider off. Four bring it down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, steel: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0 } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0,
+    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0 } } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -218,16 +218,24 @@ const BOOT = (() => { try { const k = Number(sessionStorage.getItem(BOOT_KEY)); 
 // Difficulty tiers (design thread, 2026-11-30): a level with `hard` has a Hard tier, the same layout with its mobs
 // swapped for tougher variants (hard maps a type to its variant). The tier rides along with the level across the reload.
 const TIER_KEY = 'pawngame.tier', HARD_CHIPS = 1.5;   // (P) Hard pays 1.5× the chips
+// Every level with enemies has one (Jordan, 2026-11-30). For now each is its Normal layout with every enemy steel, a
+// baseline: a level gets a layout of its own by setting `hardEnemies` (a list like `enemies`, with `steel: true` where wanted).
+for (const L of LEVELS) if (!L.sandbox && L.enemies.length) L.hard = true;
+const hardEnemies = L => L.hardEnemies ?? L.enemies.map(e => ({ ...e, steel: true }));
 const TIER = (() => { try { return BOOT !== null && LEVELS[BOOT].hard && sessionStorage.getItem(TIER_KEY) === 'hard' ? 'hard' : 'normal'; } catch { return 'normal'; } })();
-if (TIER === 'hard') for (const e of LEVELS[BOOT].enemies) e.type = LEVELS[BOOT].hard[e.type] ?? e.type;
+if (TIER === 'hard') LEVELS[BOOT].enemies = hardEnemies(LEVELS[BOOT]);
 const BAKED = globalThis.PAWN_ALL_LEVELS ? LEVELS : [LEVELS[BOOT ?? 0]];   // the levels this load's pieces are sized for
 let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'steel', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight'];
-const POOL = TYPES.flatMap(type =>   // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one)
-  Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type || type === 'spear' && e.type === 'knight').length))).fill(type));
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight'];
+// (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one, steel with a steel knight).
+// Steel variants get slots of their own, baked in the steel ramp: POOL_STEEL[i] says which.
+const slotsFor = (L, type, steel) => L.pool ? (steel ? L.pool.steel?.[type] : L.pool[type]) ?? 0
+  : L.enemies.filter(e => !!e.steel === steel && (e.type === type || type === 'spear' && e.type === 'knight')).length;
+const SLOTS = TYPES.flatMap(type => [false, true].flatMap(steel => Array(Math.max(0, ...BAKED.map(L => slotsFor(L, type, steel)))).fill([type, steel])));
+const POOL = SLOTS.map(s => s[0]), POOL_STEEL = SLOTS.map(s => s[1]);
 const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
 const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
@@ -263,7 +271,7 @@ let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 0.84, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75% (Jordan, 2026-11-30: the rest between leaps 30% shorter, was 1.2)
 const KNIGHT_HP = 6, KNIGHT_UNSEAT = 3, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 2;   // (Jordan, 2026-11-30: the ram does 2; 6 hearts, 3 hits unseat the rider)
 const RIDER_WIND = 0.68;   // the rider's wind-up against a pawn's (Jordan, 2026-11-30: 15% off, then 20% off that)
-const riderWindup = () => RIDER_WIND * ENEMY_WINDUP, riderSwingLength = () => riderWindup() + ENEMY_SLASH;   // (P) hits that unseat the rider; the path's stun
+const riderWindup = e => RIDER_WIND * ENEMY_WINDUP * tellK(e), riderSwingLength = e => riderWindup(e) + ENEMY_SLASH;   // (P) hits that unseat the rider; the path's stun
 const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1, 2], [-1, 2]];
 // The rider's spear (Jordan, 2026-11-30: the sword couldn't reach) sweeps one side, the side the player is on (straight
 // ahead or behind: either). Its geometry decides what it hits (Jordan); these are the squares a pawn standing on them gets
@@ -277,14 +285,15 @@ const RIDER_GRIP = side => [side * 0.24, 1.44, 0.6];   // boss-art riderGrip: th
 // with the length anywhere from 2.16 to 2.24, which sim-levels checks)
 let SPEAR_REACH = 2.2; const SPEAR_ART_REACH = 2.25, SPEAR_PITCH = 0.2, SPEAR_AIM = { rest: 0.3, front: 1.1, back: -0.45 };
 const KNIGHT_TOP = 2.1, RIDER_FALL = 0.35;
-// The steel pawn (design thread, 2026-11-30; design/shop-pause-steel.md): the first enemy variant, a pawn in every
-// way but 3 HP, shorter waits between hops and a quicker wind-up (P, the Sandbox's levers). Each cut that doesn't
-// kill it makes it flinch, and its heart meter shows.
-const STEEL = { hp: 3, move: 0.8, wind: 0.9 }, STEEL_HEARTS = 5, FLINCH = 0.25;   // hearts baked per slot (the HP lever's top)
-const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'steel' ? STEEL.hp : 1, maxHp = e => maxHpOf(e.type);
-const heartsOf = type => type === 'steel' ? STEEL_HEARTS : maxHpOf(type);
-const windupOf = e => ENEMY_WINDUP * (e?.type === 'steel' ? STEEL.wind : 1);   // an enemy's swing wind-up
-const paceOf = e => e.type === 'steel' ? STEEL.move : 1;                       // its waits between hops, against a pawn's
+// Steel variants (design thread, 2026-11-30; Jordan chose the steel pawn's rule for every enemy): +2 HP, waits between
+// moves ×0.8, tells (wind-ups, draws, aims, leap tells) ×0.9 and double damage (P, the Sandbox's levers). A steel enemy
+// that takes a cut and stands flinches, and its heart meter shows.
+const STEEL_CHIPS = 2;
+const STEEL = { hp: 2, move: 0.8, wind: 0.9, damage: 2 }, STEEL_HEARTS = 4, FLINCH = 0.25;   // extra hearts baked per steel slot (the HP lever's top)
+const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
+const heartsOf = (type, steel) => maxHpOf(type) + (steel ? STEEL_HEARTS : 0);
+const tellK = e => e?.steel ? STEEL.wind : 1, paceOf = e => e?.steel ? STEEL.move : 1, dmgK = e => e?.steel ? STEEL.damage : 1;
+const windupOf = e => ENEMY_WINDUP * tellK(e);   // an enemy's swing wind-up
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
 // straight behind.
 const BRUTE_K = 1.35;                            // size against a pawn
@@ -486,7 +495,7 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, steel: 2, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
@@ -616,23 +625,23 @@ function bakeWorld() {
 
   // Enemy pool: identical dark pawns, all baked at the origin and placed by the rig
   for (let i = 0; i < ENEMIES; i++) {
-    const boss = POOL[i] === 'brute';
+    const boss = POOL[i] === 'brute', rm = POOL_STEEL[i] ? steel : ebony;   // monotone: every part of a mob in its one ramp (steel or ebony)
     if (POOL[i] === 'knight') {   // the art thread's knight; the rider (with its sword) is the weapon part, so it can turn and fall off
-      BOSS.sculptKnight(S, ebony, EREST(i), [0, 0, -1], `e${i}`); S.bake();
-      BOSS.sculptRider(S, BOSS.riderRamp(ebony), EREST(i), [0, 0, -1], `e${i}sword`); S.bake();
-      for (const sd of [1, -1]) { BOSS.sculptRiderSpear(S, BOSS.riderRamp(ebony), EREST(i), [0, 0, -1], `e${i}spear${sd > 0 ? 'R' : 'L'}`, { side: sd, aim: 0 }); S.bake(); }
+      BOSS.sculptKnight(S, rm, EREST(i), [0, 0, -1], `e${i}`); S.bake();
+      BOSS.sculptRider(S, BOSS.riderRamp(rm), EREST(i), [0, 0, -1], `e${i}sword`); S.bake();
+      for (const sd of [1, -1]) { BOSS.sculptRiderSpear(S, BOSS.riderRamp(rm), EREST(i), [0, 0, -1], `e${i}spear${sd > 0 ? 'R' : 'L'}`, { side: sd, aim: 0 }); S.bake(); }
       continue;
     }
-    if (boss) ART.sculptBrute(S, ebony, `e${i}`, EREST(i));
-    else if (POOL[i] === 'checker') MOB.sculptChecker(S, EREST(i), `e${i}`, ebony);
-    else sculptPawn(S, POOL[i] === 'steel' ? steel : ebony, `e${i}`, false, EREST(i));
+    if (boss) ART.sculptBrute(S, rm, `e${i}`, EREST(i));
+    else if (POOL[i] === 'checker') MOB.sculptChecker(S, EREST(i), `e${i}`, rm);
+    else sculptPawn(S, rm, `e${i}`, false, EREST(i));
     S.bake();
-    if (POOL[i] === 'armored') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'tower', `e${i}`, ebony); S.bake(); }   // the tower shield moves with the body
+    if (POOL[i] === 'armored') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'tower', `e${i}`, rm); S.bake(); }   // the tower shield moves with the body
     if (POOL[i] === 'checker') continue;
-    if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: ebony });   // upright; the rig lowers it about the grip
-    else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`);
-    else if (POOL[i] === 'archer') ART.sculptBow(S, add(EREST(i), BOW_GRIP), `e${i}sword`);   // limbs; the string is e{i}swordStrTop / StrBot
-    else { const r = (POOL[i] === 'steel' ? steel : ebony).r;   // monotone: the sword in its own pawn's ramp
+    if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: rm });   // upright; the rig lowers it about the grip
+    else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`, 0.028, rm);
+    else if (POOL[i] === 'archer') ART.sculptBow(S, add(EREST(i), BOW_GRIP), `e${i}sword`, { ramp: rm });   // limbs; the string is e{i}swordStrTop / StrBot
+    else { const r = rm.r;   // monotone: the sword in its own pawn's ramp
       sculptSword(S, add(EREST(i), HAND), { blade: { r: [r[1], r[2], r[3]] }, guard: { r: [r[0], r[1], r[2]] }, grip: { r: [r[0], r[0], r[1]] }, pommel: { r: [r[1], r[2], r[3]] } }, `e${i}sword`, 0.022); }
     S.bake();
   }
@@ -666,7 +675,7 @@ function bakeWorld() {
     S.bake();
   }
   // Heart meters: a full and an empty heart for each hit point of each multi-hit mob slot
-  for (let i = 0; i < ENEMIES; i++) for (let k = 0; k < heartsOf(POOL[i]); k++) if (heartsOf(POOL[i]) > 1) for (const lost of [false, true]) {
+  for (let i = 0; i < ENEMIES; i++) for (let k = 0; k < heartsOf(POOL[i], POOL_STEEL[i]); k++) if (heartsOf(POOL[i], POOL_STEEL[i]) > 1) for (const lost of [false, true]) {
     MOB.sculptHeart(S, HEART_REST(i, k, lost), `e${i}heart${k}${lost ? 'x' : ''}`, { lost, w: HEART_W }); S.bake();
   }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
@@ -855,19 +864,19 @@ function enemySwingPose(t, side, W = ENEMY_WINDUP) {
 // The brute's hammer swing, t in seconds: a long, trembling wind-up with the hammer hauled back behind the far
 // shoulder, then one heavy sweep round the front from 149° on one side to 149° on the other (every square round it but
 // the one straight behind), and a slow recovery. Returns null once it is over.
-function bruteSwingPose(t, side) {
-  if (t >= BRUTE_SWING) return null;
+function bruteSwingPose(t, side, W = BRUTE_WINDUP) {
+  if (t >= W + BRUTE_SLASH + BRUTE_RECOVER) return null;
   let world, turn, lean, sy, slashing = false;
-  if (t < BRUTE_WINDUP) {
-    const w = ease(t / BRUTE_WINDUP);
+  if (t < W) {
+    const w = ease(t / W);
     world = -side * BRUTE_ARC * w; turn = -side * 0.45 * w; lean = 0.3 + 0.95 * w; sy = 1 - 0.12 * w;
     lean += 0.1 * Math.sin(t * 40) * w;              // the tell: the hammer shakes as it comes up
-  } else if (t < BRUTE_WINDUP + BRUTE_SLASH) {
-    const a = (t - BRUTE_WINDUP) / BRUTE_SLASH, e = Math.pow(a, 1.4);   // heavy: it builds speed through the sweep
+  } else if (t < W + BRUTE_SLASH) {
+    const a = (t - W) / BRUTE_SLASH, e = Math.pow(a, 1.4);   // heavy: it builds speed through the sweep
     world = side * BRUTE_ARC * (2 * e - 1); turn = side * 0.45 * (2 * e - 1); lean = 1.25; sy = 0.9 + 0.12 * Math.sin(Math.PI * a);
     slashing = true;
   } else {
-    const a = ease((t - BRUTE_WINDUP - BRUTE_SLASH) / BRUTE_RECOVER);
+    const a = ease((t - W - BRUTE_SLASH) / BRUTE_RECOVER);
     world = side * BRUTE_ARC * (1 - a); turn = side * 0.45 * (1 - a); lean = 1.25 * (1 - a); sy = 1;
   }
   return { sweep: world - turn, turn, lean, sy, reach: 0, slashing };
@@ -917,7 +926,7 @@ function moveToward({ sdir, dash, shield }) {
 }
 
 // Enemies: { i, mode: 'off' | 'drop' | 'idle' | 'hop' | 'swing' | 'dying', sq, dir, t0, wait, cut, struck, blocked }
-const enemies = Array.from({ length: ENEMIES }, (_, i) => ({ i, type: POOL[i], boss: POOL[i] === 'brute', mode: 'off', sq: [0, 0], dir: [0, -1], t0: 0, wait: 0, dirty: true }));
+const enemies = Array.from({ length: ENEMIES }, (_, i) => ({ i, type: POOL[i], steel: POOL_STEEL[i], boss: POOL[i] === 'brute', mode: 'off', sq: [0, 0], dir: [0, -1], t0: 0, wait: 0, dirty: true }));
 window.__enemies = enemies; // for tests
 const sqKey = (x, z) => x + ',' + z;
 
@@ -989,7 +998,7 @@ function startLevel(now) {
   if (state.phase === 'play') {
     const used = new Set();
     for (const d of LV.enemies) {
-      const e = enemies.find(e => e.type === d.type && !used.has(e));
+      const e = enemies.find(e => e.type === d.type && e.steel === !!d.steel && !used.has(e));
       if (!e) continue;
       used.add(e); e.def = d;
       if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
@@ -999,8 +1008,8 @@ function startLevel(now) {
 }
 // The Sandbox's spawn buttons: one enemy of a type drops in on a random free square at least 3 squares from the
 // player (in both directions' larger), facing the player. Returns false when every one of that type is out.
-function spawnEnemy(type, still, now) {
-  const e = enemies.find(e => e.type === type && e.mode === 'off' && !e.cut);
+function spawnEnemy(type, still, now, steel = false) {
+  const e = enemies.find(e => e.type === type && e.steel === steel && e.mode === 'off' && !e.cut);
   if (!e) return false;
   const busy = occupied(), [px, pz] = state.sq;
   // 3 or 4 squares from the player, so it lands on screen (anywhere on the 14×14 board, most spawns fell out of view and
@@ -1011,7 +1020,7 @@ function spawnEnemy(type, still, now) {
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  e.def = { type, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' ? true : still };
+  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' ? true : still };
   Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
   return true;
 }
@@ -1084,7 +1093,7 @@ function selfDestruct(e, land, now) {
   knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [x, 0, z], hit: [x, 0.1, z], dir: [e.mv[0], 0, e.mv[1]], r: 99, now, burst: BOX_BURST });
   e.cut = arrowCut([x, 0, z], ep.phi, [e.mv[0], 0, e.mv[1]], now); e.mode = 'dying'; e.t0 = now; e.dirty = true; e.sq = land;
 }
-const swingLength = e => e.boss ? BRUTE_SWING : windupOf(e) + ENEMY_SLASH;
+const swingLength = e => e.boss ? BRUTE_WINDUP * tellK(e) + BRUTE_SLASH + BRUTE_RECOVER : windupOf(e) + ENEMY_SLASH;
 // ---- the knight ----
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 const knightPace = e => e.mounted ? 1 : KNIGHT_FAST;
@@ -1133,23 +1142,23 @@ function unseat(e, now) {
   const busy = occupied(), ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
   const off = ring.find(([a, b]) => walkable(e.sq[0] + a, e.sq[1] + b) && !busy.has(sqKey(e.sq[0] + a, e.sq[1] + b)));
   e.riderFall = { t0: now, sq: off ? [e.sq[0] + off[0], e.sq[1] + off[1]] : null, done: false };
-  if (e.mode === 'swing') Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * KNIGHT_FAST });
+  if (e.mode === 'swing') Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * KNIGHT_FAST * paceOf(e) });
 }
 function riderGetsUp(e, now) {
   const f = e.riderFall; f.done = true;
   if (!f.sq) return;   // nowhere to land: it is lost (PLACEHOLDER)
-  const r = enemies.find(x => x.type === 'spear' && x.mode === 'off' && !x.cut && !x.def?.after);   // a spear pawn (Jordan)
+  const r = enemies.find(x => x.type === 'spear' && x.steel === e.steel && x.mode === 'off' && !x.cut && !x.def?.after);   // a spear pawn (Jordan), steel off a steel knight
   if (!r) return;
   const dx = f.sq[0] - e.sq[0], dz = f.sq[1] - e.sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
-  r.def = { type: 'spear', sq: f.sq.slice(), dir, still: false, rider: true };
-  Object.assign(r, { mode: 'drop', sq: f.sq.slice(), dir, t0: now - 0.4, wait: ewait(0.4, 1), stunUntil: 0, rested: now + 0.6, stuckSince: null, dirty: true, hp: 1, hitBy: null });
+  r.def = { type: 'spear', steel: e.steel, sq: f.sq.slice(), dir, still: false, rider: true };
+  Object.assign(r, { mode: 'drop', sq: f.sq.slice(), dir, t0: now - 0.4, wait: ewait(0.4, 1), stunUntil: 0, rested: now + 0.6, stuckSince: null, dirty: true, hp: maxHp(r), hitBy: null });
 }
 function stepKnight(e, now) {
   if (e.mode === 'off' || e.mode === 'dying') return false;
   if (e.riderFall && !e.riderFall.done && now - e.riderFall.t0 >= RIDER_FALL) riderGetsUp(e, now);
   const pace = knightPace(e);
-  if (e.mode === 'drop' && now - e.t0 >= 0.75) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
+  if (e.mode === 'drop' && now - e.t0 >= 0.75) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace * paceOf(e) });
   if (e.mode === 'leap' && now - e.t0 >= KNIGHT_LEAP) {
     Object.assign(e, { sq: e.land.slice(), dir: e.minor.slice(), t0: now });
     if (same(state.sq, e.sq) && !state.dead) displacePlayer(e, now);   // the player is still on its landing square
@@ -1157,14 +1166,14 @@ function stepKnight(e, now) {
       const lat = (state.sq[0] - e.sq[0]) * -e.dir[1] + (state.sq[1] - e.sq[1]) * e.dir[0];   // > 0: on its right
       Object.assign(e, { mode: 'swing', side: lat > 0 ? 1 : lat < 0 ? -1 : Math.random() < 0.5 ? 1 : -1, struck: false, blocked: false });
     }
-    else Object.assign(e, { mode: 'idle', rested: now + KNIGHT_REST * pace });
+    else Object.assign(e, { mode: 'idle', rested: now + KNIGHT_REST * pace * paceOf(e) });
   }
-  if (e.mode === 'swing' && now - e.t0 >= riderSwingLength()) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
+  if (e.mode === 'swing' && now - e.t0 >= riderSwingLength(e)) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace * paceOf(e) });
   if (e.mode === 'idle') {
     if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze) { e.rested = Math.max(e.rested ?? 0, now + 0.3); return true; }
     if (!state.dead && state.phase !== 'won' && now >= (e.rested ?? 0)) Object.assign(e, { mode: 'ktell', t0: now });
   }
-  if (e.mode === 'ktell' && now - e.t0 >= KNIGHT_TELL * pace) {
+  if (e.mode === 'ktell' && now - e.t0 >= KNIGHT_TELL * pace * tellK(e)) {
     const to = knightDests(e)[0];
     if (!to) Object.assign(e, { mode: 'idle', t0: now, rested: now + 0.3 });   // boxed in: it waits
     else Object.assign(e, { mode: 'leap', t0: now, from: e.sq.slice(), land: to, ...knightLegs(e.sq, to), turnFrom: phiOf(e.dir), struck: false, blocked: false, flee: false });
@@ -1176,9 +1185,9 @@ function stepEnemies(now) {
     if (e.type === 'knight' && stepKnight(e, now)) continue;
 
     if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
-    if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW) {   // the arrow leaves the string
+    if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW * tellK(e)) {   // the arrow leaves the string
       fireArrow(e, now);
-      Object.assign(e, { mode: 'idle', t0: now, wait: ewait(0.6, 2), rested: now + ARCHER_REST });
+      Object.assign(e, { mode: 'idle', t0: now, wait: ewait(0.6, 2), rested: now + ARCHER_REST * paceOf(e) });
     }
     if (e.mode === 'drop' && now - e.t0 >= 0.75) { e.mode = 'idle'; e.t0 = now; }
     if (e.mode === 'hop' && now - e.t0 >= hopLength(e)) {
@@ -1187,7 +1196,7 @@ function stepEnemies(now) {
       e.mode = 'idle'; e.t0 = now; e.wait = e.type === 'checker' ? CHECKER_STEP / ESPEED : ewait(0.4, 2.8);
     }
     // the spear pawn: the tell (the spear lowers), then the charge down its lane, then the spear comes back up
-    if (e.mode === 'aim' && now - e.t0 >= SPEAR_WINDUP) {
+    if (e.mode === 'aim' && now - e.t0 >= SPEAR_WINDUP * tellK(e)) {
       let n = 0;
       const busy = enemySquares(e);
       for (let k = 1; k <= SPEAR_RANGE; k++) {
@@ -1206,7 +1215,7 @@ function stepEnemies(now) {
     }
     if (e.mode === 'recover' && now - e.t0 >= SPEAR_RECOVER) Object.assign(e, { mode: 'idle', t0: now, wait: ewait(0.4, 2.8), rested: now + ENEMY_SWING_REST });
     // the checker: a short tell, then the jump over the player to the square beyond; a bad landing destroys it
-    if (e.mode === 'tell' && now - e.t0 >= CHECKER_TELL) Object.assign(e, { mode: 'jump', t0: now, struck: false, blocked: false });
+    if (e.mode === 'tell' && now - e.t0 >= CHECKER_TELL * tellK(e)) Object.assign(e, { mode: 'jump', t0: now, struck: false, blocked: false });
     if (e.mode === 'jump' && now - e.t0 >= CHECKER_JUMP) {
       const land = [e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]];
       const others = enemySquares(e), you = sqKey(...state.sq);
@@ -1226,7 +1235,7 @@ function stepEnemies(now) {
       continue;
     }
     if (e.mode === 'idle' && e.def?.still) e.t0 = now;   // still ones hold their square
-    else if (e.mode === 'idle' && e.type === 'checker' && now - e.t0 >= e.wait) checkerStep(e, now);
+    else if (e.mode === 'idle' && e.type === 'checker' && now - e.t0 >= e.wait * paceOf(e)) checkerStep(e, now);
     else if (e.mode === 'idle' && now - e.t0 >= e.wait * paceOf(e)) {
       const nx = e.sq[0] + e.dir[0], nz = e.sq[1] + e.dir[1], next = sqKey(nx, nz);
       const byEnemy = enemySquares(e).has(next);
@@ -1249,7 +1258,7 @@ function fireArrow(e, now) {
   const used = new Set(arrows.map(a => a.k));
   let k = [...Array(ARROWS).keys()].find(k => !used.has(k));
   if (k === undefined) k = arrows.shift().k;   // all in flight: the oldest goes
-  arrows.push({ k, sq: [e.sq[0] + 0.45 * e.dir[0], e.sq[1] + 0.45 * e.dir[1]], dir: e.dir.slice(), speed: ARROW_SPEED, reflected: false, t0: now, at: now });
+  arrows.push({ k, sq: [e.sq[0] + 0.45 * e.dir[0], e.sq[1] + 0.45 * e.dir[1]], dir: e.dir.slice(), speed: ARROW_SPEED, reflected: false, t0: now, at: now, steel: !!e.steel });
 }
 // An arrow as a blade (local +y along its flight), so the cut and contact code can treat it like a sword: the
 // point t along it is t world units ahead of its centre
@@ -1285,7 +1294,7 @@ function stepArrows(prevNow, now, stage, rig) {
         if (touchesPawn(p, tip, ART.ARROW.r) && !dashing(tm)) {
           arrows.splice(arrows.indexOf(a), 1);
           if (tm - state.hurtAt >= INVULN) {
-            state.hurtAt = tm; state.hp -= godMode() ? 0 : 1; juice('hurt'); showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
+            state.hurtAt = tm; state.hp -= godMode() ? 0 : (a.steel ? STEEL.damage : 1); juice('hurt'); showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
             const dir = [a.dir[0], 0, a.dir[1]];
             if (state.hp <= 0) {   // only a kill knocks a chunk out
               knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: tip, dir, r: CHUNK.playerR, now: tm });
@@ -1327,15 +1336,16 @@ function checkGoal(now) {
 const BADGES = [{ key: 'clear', name: 'Clear', bonus: 5 }, { key: 'flawless', name: 'Flawless', bonus: 10 },
   { key: 'sweep', name: 'Sweep', bonus: 10 }, { key: 'swift', name: 'Swift', bonus: 15 }];
 // Swift targets (P), seconds: about 1.5× the bot's run in tools/sim-runs.js (it neither chains nor dashes but to get past
-// an armored pawn, so a good run beats it): First Steps 17.0 s (Hard 19.1), Double Step 10.7, Turn the Blade 27.1, Combinations 13.1
-const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16 }, 'Turn the Blade': { normal: 40 }, 'Combinations': { normal: 20 } };
+// an armored pawn, so a good run beats it), Normal / Hard: First Steps 17.0 / 19.1 s, Double Step 10.7 / 15.9, Turn the Blade 27.1 / 31.4,
+// Combinations 13.1 / 17.3
+const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 }, 'Combinations': { normal: 20, hard: 26 } };
 const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';
 const badgeStore = (() => { try { const o = JSON.parse(localStorage.getItem(BADGE_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } })();
 const bestOf = (name, tier) => { const b = badgeStore['best:' + name + '|' + tier]; return b && typeof b === 'object' ? b : null; };   // best time, most chips
 const earnedBadges = (name, tier) => Array.isArray(badgeStore[name + '|' + tier]) ? badgeStore[name + '|' + tier] : [];
-const hardOpen = L => !!L.hard && earnedBadges(L.name, 'normal').includes('clear');   // Hard unlocks with a Normal clear
+const hardOpen = L => !!L.hard && (earnedBadges(L.name, 'normal').includes('clear') || !!bestOf(L.name, 'normal'));   // Hard unlocks with a Normal clear (a best run is one, on a level without badges)
 const runTime = now => state.runStart == null ? 0 : (state.runEnd ?? now) - state.runStart;
 const enemyTotal = () => LV.enemies.length;
 // The run so far: each badge 'lit' (still to be had), 'lost', or 'got' (won); `done` when it was earned on an earlier run
@@ -1602,7 +1612,7 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun + 0.1 * u.stun;
-  Object.assign(CHIP_DROP, { steel: 2, pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute });
+  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
   Object.assign(STEEL, { hp: t.steelHp, move: t.steelMove, wind: t.steelWind });
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
@@ -1747,11 +1757,11 @@ function bladePoint(p, t) {
 // The rider's spear thrust, t in seconds: the pawn's wind-up (the spear drawn forward along its side, trembling), then
 // a sweep from the front square on that side round to the back one, and back to rest. `aim` turns the spear about the
 // vertical through the grip (0: straight out to the side; + toward the front).
-function riderSwing(t) {
+function riderSwing(t, e) {
   const { rest, front, back } = SPEAR_AIM;
-  if (t >= riderSwingLength()) return { aim: rest, slashing: false };
-  if (t < riderWindup()) { const w = ease(t / riderWindup()); return { aim: rest + (front - rest) * w + 0.04 * Math.sin(t * 45) * w, slashing: false }; }
-  const a = (t - riderWindup()) / ENEMY_SLASH;
+  if (t >= riderSwingLength(e)) return { aim: rest, slashing: false };
+  if (t < riderWindup(e)) { const w = ease(t / riderWindup(e)); return { aim: rest + (front - rest) * w + 0.04 * Math.sin(t * 45) * w, slashing: false }; }
+  const a = (t - riderWindup(e)) / ENEMY_SLASH;
   if (a < 0.4) return { aim: front + (back - front) * ease(a / 0.4), slashing: true };
   return { aim: back + (rest - back) * ease((a - 0.4) / 0.6), slashing: false };
 }
@@ -1761,7 +1771,7 @@ function knightPose(e, now) {
   const u = now - e.t0, pace = knightPace(e);
   if (e.mode === 'drop') { if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); } }
   else if (e.mode === 'ktell') {   // rears back, trembling more and more
-    const w = Math.min(1, u / (KNIGHT_TELL * pace));
+    const w = Math.min(1, u / (KNIGHT_TELL * pace * tellK(e)));
     pitch = -0.18 * ease(w) + 0.04 * Math.sin(u * 50) * w;
   } else if (e.mode === 'leap') {
     const k = Math.max(0, Math.min(1, u / KNIGHT_LEAP)), [sx, sz] = toRender(knightPath(e, k));
@@ -1770,7 +1780,7 @@ function knightPose(e, now) {
     phi = e.turnFrom + wrapAngle(a0 - e.turnFrom) * ease(Math.min(1, k / 0.2));
     if (k > 0.45) phi = a0 + wrapAngle(a1 - a0) * ease(Math.min(1, (k - 0.45) / 0.4));
     pitch = 0.22 * Math.sin(Math.PI * k);   // leaning into the run
-  } else if (e.mode === 'swing') ({ aim, slashing } = riderSwing(u));
+  } else if (e.mode === 'swing') ({ aim, slashing } = riderSwing(u, e));
   else if (e.mode === 'idle') {   // calm while mounted; unseated it tosses its head and stamps
     if (e.mounted) pitch = 0.025 * Math.sin(now * 2 * Math.PI);
     else { pitch = 0.07 * Math.sin(now * 6 * Math.PI); const st = (now % 0.8) / 0.8; y = st < 0.15 ? 0.04 * Math.sin(Math.PI * st / 0.15) : 0; }
@@ -1818,7 +1828,7 @@ function enemyPose(e, now) {
     x += mv[0] * SQ * h.along; z += mv[1] * SQ * h.along; y = h.y;
     A = K.M.mul(hopMatrix(h, e.dir), A);
   } else if (e.mode === 'aim') {    // the spear's tell: it lowers the spear and sinks into a crouch
-    const w = ease(Math.min(1, u / SPEAR_WINDUP));
+    const w = ease(Math.min(1, u / (SPEAR_WINDUP * tellK(e))));
     lean = Math.PI / 2 * w; A = K.M.mul(scaleY(1 - 0.08 * w), K.M.mul(rotY(0.02 * Math.sin(u * 40) * w), A));
   } else if (e.mode === 'charge') {   // the rush down its lane, leaning in; a parry stops it where it stands
     const k = Math.min(e.chargeN, u / SPEAR_SQ);
@@ -1827,17 +1837,17 @@ function enemyPose(e, now) {
   } else if (e.mode === 'recover') {
     lean = Math.PI / 2 * (1 - ease(Math.min(1, u / SPEAR_RECOVER)));
   } else if (e.mode === 'tell') {   // the checker's tell: it rises a little and shivers
-    const w = Math.min(1, u / CHECKER_TELL);
+    const w = Math.min(1, u / (CHECKER_TELL * tellK(e)));
     y = 0.08 * w; A = K.M.mul(rotY(0.06 * Math.sin(u * 50) * w), A);
   } else if (e.mode === 'jump') {   // two squares along the diagonal, in an arc over the player
     const k = Math.min(1, u / CHECKER_JUMP);
     x += e.mv[0] * SQ * 2 * k; z += e.mv[1] * SQ * 2 * k; y = CHECKER_LEAP * 4 * k * (1 - k);
     A = K.M.mul(K.M.rot([e.mv[1], 0, -e.mv[0]], -2 * Math.PI * ease(k)), A);   // a flip on the way over
   } else if (e.mode === 'draw') {   // the tell: it sinks a little into its stance and trembles as the string comes back
-    const w = ease(Math.min(1, u / ARCHER_DRAW));
+    const w = ease(Math.min(1, u / (ARCHER_DRAW * tellK(e))));
     A = K.M.mul(scaleY(1 - 0.06 * w), K.M.mul(rotY(0.03 * Math.sin(u * 40) * w), A));
   } else if (e.mode === 'swing') {
-    const s = e.boss ? bruteSwingPose(u, e.side) : enemySwingPose(u, e.side, windupOf(e));
+    const s = e.boss ? bruteSwingPose(u, e.side, BRUTE_WINDUP * tellK(e)) : enemySwingPose(u, e.side, windupOf(e));
     if (s) {
       A = K.M.mul(scaleY(s.sy), rotY(phi0 + s.turn));
       ({ sweep, lean, reach } = s);
@@ -1857,7 +1867,7 @@ function enemyPose(e, now) {
     A = K.M.mul(K.M.rot([Math.cos(th), 0, Math.sin(th)], CHECKER_WOBBLE[0]), A);
   }
   const fl = now - (e.flinchAt ?? -9);
-  if (fl >= 0 && fl < FLINCH && e.mode !== 'dying') {   // a steel pawn's flinch: it rocks back away from the cut
+  if (fl >= 0 && fl < FLINCH && e.mode !== 'dying') {   // a steel enemy's flinch: it rocks back away from the cut
     const [px, pz] = toRender(state.sq), d = norm([x - px, 0, z - pz]), j = Math.sin(Math.PI * fl / FLINCH);
     A = K.M.mul(K.M.rot([d[2], 0, -d[0]], -0.3 * j), A); x += d[0] * 0.08 * j; z += d[2] * 0.08 * j;
   }
@@ -1943,7 +1953,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       if (!hit) continue;
       e.struck = true;
       if (tm - state.hurtAt < INVULN || dashing(tm)) break;
-      state.hurtAt = tm; state.hp -= godMode() ? 0 : e.boss ? BRUTE_DAMAGE : 1; juice('hurt');
+      state.hurtAt = tm; state.hp -= godMode() ? 0 : (e.boss ? BRUTE_DAMAGE : 1) * dmgK(e); juice('hurt');
       showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) killPlayer(e, ep, p, hit[0], stage, tm);
       else { flash('Hit'); if (e.boss) stunPlayer(tm, BRUTE_STUN); }
@@ -1976,7 +1986,7 @@ function rushHits(e, prevNow, now, stage) {
     if (!hit) continue;
     e.struck = true;
     if (tm - state.hurtAt < INVULN || dashing(tm)) return;
-    state.hurtAt = tm; state.hp -= godMode() ? 0 : spear ? SPEAR_DAMAGE : CHECKER_DAMAGE; juice('hurt');
+    state.hurtAt = tm; state.hp -= godMode() ? 0 : (spear ? SPEAR_DAMAGE : CHECKER_DAMAGE) * dmgK(e); juice('hurt');
     showHp(); clearQueue();
     const dir = spear ? [e.dir[0], 0, e.dir[1]] : [e.mv[0], 0, e.mv[1]];
     if (state.hp <= 0) {
@@ -2004,7 +2014,7 @@ function leapHits(e, prevNow, now, stage) {
     if (Math.hypot(ep.x - p.x, ep.z - p.z) > 0.8 || dashing(tm) || tm - state.hurtAt < INVULN) continue;
     e.struck = true;
     const k = Math.min(1, (tm - e.t0) / KNIGHT_LEAP), way = k < 0.6 ? e.major : e.minor, dir = [way[0], 0, way[1]];
-    state.hurtAt = tm; state.hp -= godMode() ? 0 : KNIGHT_DAMAGE; juice('hurt'); showHp(); clearQueue();
+    state.hurtAt = tm; state.hp -= godMode() ? 0 : KNIGHT_DAMAGE * dmgK(e); juice('hurt'); showHp(); clearQueue();
     if (state.hp <= 0) {   // the ram blows the pawn apart, all at once, the way the knight was going (Jordan, 2026-11-30)
       killPlayerBy(null, 0, p, stage, tm, { ...arrowCut([p.x, 0, p.z], p.phi, dir, tm),
         crumble: { p, band: 0, bands: 1, dir, hit: [p.x - dir[0] * 0.4, 0.7, p.z - dir[2] * 0.4], burst: { pieces: 14, speed: 3, life: 0.9 } } });
@@ -2181,7 +2191,7 @@ function wound(e, by, now) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
-  if (e.hp > 0 && e.type === 'steel' && now !== undefined) e.flinchAt = now;
+  if (e.hp > 0 && e.steel && now !== undefined) e.flinchAt = now;
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.type === 'knight' && e.hp > 0 && now !== undefined && e.mode !== 'leap') knightFlee(e, now);
   if (e.hp > 0 && e.boss && now !== undefined) {
@@ -2198,6 +2208,7 @@ function wound(e, by, now) {
 let chipTotal = (() => { try { return Number(localStorage.getItem(CHIP_KEY)) || 0; } catch { return 0; } })();
 function dropChips(e, now) {
   let v = e.type === 'checker' ? (state.checkerKills = (state.checkerKills ?? 0) + 1) % CHECKER_CHIP_EVERY === 1 % CHECKER_CHIP_EVERY ? 1 : 0 : CHIP_DROP[e.type] ?? 1;
+  if (e.steel) v *= STEEL_CHIPS;   // (P) a steel enemy drops double
   // onto the free squares 1 or 2 out from the kill, never its own (Jordan, 2026-11-30: a bit further from the enemy)
   const sqs = [];
   for (let dz = -CHIP_SCATTER; dz <= CHIP_SCATTER; dz++) for (let dx = -CHIP_SCATTER; dx <= CHIP_SCATTER; dx++) {
@@ -2584,7 +2595,7 @@ window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 // The Sandbox panel (sandbox.js): only while the Sandbox level is loaded; while it's open, game input is ignored
 const sandbox = createSandboxPanel(tune, TUNE_DEFAULTS, {
   apply() { applyTune(); state.zoomScale = SANDBOX_ON ? tune.zoom : state.zoomScale; showHp(); showStamina(); },
-  spawn: (type, still) => state.phase === 'play' && spawnEnemy(type, still, gameNow()), types: TYPES.filter(t => POOL.includes(t)),
+  spawn: (type, still, steel = false) => state.phase === 'play' && spawnEnemy(type, still, gameNow(), !!steel), types: TYPES.filter(t => POOL.includes(t)),
   clear: clearEnemies,
   pause(on) { sandboxClock.paused = on; },
   step() { sandboxClock.step(); },
@@ -2592,7 +2603,7 @@ const sandbox = createSandboxPanel(tune, TUNE_DEFAULTS, {
 });
 onSandbox = on => { sandbox.available(on); if (on) state.zoomScale = tune.zoom; else state.zoomScale = 1; };
 onSandbox(SANDBOX_ON);
-window.__tune = tune; window.__applyTune = applyTune; window.__spawn = (type, still = false) => spawnEnemy(type, still, gameNow()); // for tests
+window.__tune = tune; window.__applyTune = applyTune; window.__spawn = (type, still = false, steel = false) => spawnEnemy(type, still, gameNow(), steel); // for tests
 
 // ---------- input ----------
 
@@ -2964,7 +2975,7 @@ function start() {
         } else rig.set(orbs, ...HIDDEN);
         const archer = e.type === 'archer', armed = hasWeapon(e.type), swordAt = add(EREST(e.i), archer ? BOW_GRIP : HANDOF(e));
         // the bow's string: each half turns about its limb tip so the nock comes back by up to BOW.draw
-        const pull = archer && e.mode === 'draw' ? ease(Math.min(1, (p.now - e.t0) / ARCHER_DRAW)) : 0;
+        const pull = archer && e.mode === 'draw' ? ease(Math.min(1, (p.now - e.t0) / (ARCHER_DRAW * tellK(e)))) : 0;
         const strings = () => { if (archer) for (const [half, tip] of [['StrTop', ART.BOW.tipTop], ['StrBot', ART.BOW.tipBot]]) {
           const vy = ART.BOW.nock[1] - tip[1], vz = ART.BOW.nock[2] - tip[2];
           const turn = Math.atan2(vz + ART.BOW.draw * pull, vy) - Math.atan2(vz, vy), at = add(swordAt, tip);

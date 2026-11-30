@@ -300,14 +300,27 @@ check('chips: a drop is paid in the fewest chips (7 = red + 2 white)', chips.sev
 check('chips: a win banks them; a restart loses the unbanked ones', chips.banked === 5 && chips.countAfterBank === 0 && chips.restartLoses);
 // ---- the steel pawn, the Hard tier and the upgrade shop (design/shop-pause-steel.md) ----
 const steel = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); clearEnemies(); state.sq = [6, 12];
-  spawnEnemy('steel', true, 0); const e = enemies.find(e => e.type === 'steel' && e.mode === 'drop'); e.mode = 'idle';
-  const out = { type: e.type, hp: e.hp, w1: wound(e, 'a', 1), f1: e.flinchAt === 1, w2: wound(e, 'b', 1), w3: wound(e, 'c', 1),
-    len: swingLength(e), pawnLen: swingLength({ type: 'pawn' }), pace: paceOf(e), chips: CHIP_DROP.steel,
+  spawnEnemy('pawn', true, 0, true); const e = enemies.find(e => e.type === 'pawn' && e.steel && e.mode === 'drop'); e.mode = 'idle';
+  const out = { hp: e.hp, w1: wound(e, 'a', 1), f1: e.flinchAt === 1, w2: wound(e, 'b', 1), w3: wound(e, 'c', 1),
+    len: swingLength(e), pawnLen: swingLength({ type: 'pawn' }), pace: paceOf(e), dmg: dmgK(e), plainDmg: dmgK({ type: 'pawn' }),
     sword: enemySwingPose(windupOf(e) + 0.01, 1, windupOf(e)).slashing, pawnSword: enemySwingPose(windupOf(e) + 0.01, 1).slashing };
-  out.hard = LEVELS[0].hard?.pawn; out.tier = TIER; return out; })()`);
-check('steel pawn: 3 HP (the first two cuts flinch it), 0.9× wind-up, 0.8× waits, drops 2; First Steps has a Hard tier of steel pawns',
-  steel.type === 'steel' && steel.hp === 3 && !steel.w1 && steel.f1 && !steel.w2 && steel.w3 && Math.abs(steel.len - steel.pawnLen + 0.1 * run('ENEMY_WINDUP')) < 1e-9
-  && steel.pace === 0.8 && steel.chips === 2 && steel.sword && !steel.pawnSword && steel.hard === 'steel' && steel.tier === 'normal', JSON.stringify(steel));
+  out.hps = ['brute', 'knight', 'archer', 'spear', 'checker', 'armored'].map(t => t + ':' + maxHp({ type: t, steel: true })).join(' ');
+  out.slots = TYPES.map(t => t + ':' + POOL.filter((p, i) => p === t && POOL_STEEL[i]).length).join(' ');
+  out.bruteLen = swingLength({ boss: true, steel: true }) - swingLength({ boss: true }); out.bruteW = BRUTE_WINDUP;
+  out.rider = riderWindup({ steel: true }) / riderWindup({});
+  clearEnemies(); state.checkerKills = 0; spawnEnemy('archer', true, 0, true); const a = enemies.find(e => e.type === 'archer' && e.steel && e.mode === 'drop');
+  state.chips = []; dropChips(a, 0); out.archerChips = state.chips.reduce((s, c) => s + c.value, 0);
+  const hards = LEVELS.filter(L => !L.sandbox && L.enemies.length);
+  out.hardAll = hards.every(L => L.hard && hardEnemies(L).every(d => d.steel) && hardEnemies(L).length === L.enemies.length && !L.enemies.some(d => d.steel));
+  out.hardCount = hards.length; out.override = (() => { const L = { enemies: [{ type: 'pawn' }], hardEnemies: [{ type: 'brute', steel: true }] }; return hardEnemies(L)[0].type; })();
+  out.tier = TIER; return out; })()`);
+check('steel: a steel pawn has 3 HP (the first two cuts flinch it), 0.9× wind-up, 0.8× waits, double damage',
+  steel.hp === 3 && !steel.w1 && steel.f1 && !steel.w2 && steel.w3 && Math.abs(steel.len - steel.pawnLen + 0.1 * run('ENEMY_WINDUP')) < 1e-9
+  && steel.pace === 0.8 && steel.dmg === 2 && steel.plainDmg === 1 && steel.sword && !steel.pawnSword, JSON.stringify(steel));
+check('steel: +2 HP for every type (brute 5, knight 8, the rest 3); tells ×0.9 for the brute and the rider',
+  steel.hps === 'brute:5 knight:8 archer:3 spear:3 checker:3 armored:3' && Math.abs(steel.bruteLen + 0.1 * steel.bruteW) < 1e-9 && Math.abs(steel.rider - 0.9) < 1e-9, JSON.stringify(steel));
+check('steel: the Sandbox bakes steel slots of every type; a steel archer drops double', /pawn:[1-9].*archer:[1-9].*brute:[1-9].*spear:[1-9].*checker:[1-9].*armored:[1-9]/.test(steel.slots) && steel.archerChips === 2, JSON.stringify(steel));
+check('Hard: every level with enemies has one, all steel by default; a level can give its own Hard layout', steel.hardAll && steel.hardCount >= 5 && steel.override === 'brute' && steel.tier === 'normal', JSON.stringify(steel));
 const up = run(`(() => { use('First Steps'); SANDBOX_ON = false;
   const snap = () => ({ hp: PLAYER_HP, st: STAMINA, refill: STAMINA_REFILL, arc: ARC, k: SWORD_K, swing: DURATION.swing, slashEnd: tOf('swing', 0.55),
     parryWin: (PHASES.parry[1] - PHASES.parry[0]) * PARRY, parryOn: PHASES.parry[0] * PARRY, stun: STUN, magnet: CHIP_MAGNET, fade: CHIP_FADE, blink: CHIP_BLINK,
