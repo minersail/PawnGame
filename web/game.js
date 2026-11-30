@@ -7,7 +7,8 @@ import { createSandboxPanel } from './sandbox.js';
 import { graphOwner } from './ink/src/webgl/render-graph.mjs';   // the renderer's per-pixel ownership hook (for the halo)
 import { createSplatInstances } from './ink/src/webgl/instances.mjs';
 import * as ART from './level-art.js';   // level art from the art thread: frames, table, props, enemies, goal
-import * as FX from './fx-art.js';   // juice effects (art thread): swing arc, dash dust, parry burst
+import * as FX from './fx-art.js';
+import { markSVG } from './combo-mark.js';   // the combo annotation mark (art thread, Wedge)   // juice effects (art thread): swing arc, dash dust, parry burst
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
 
@@ -1256,12 +1257,15 @@ function advance(now) {
   if (a && !side && (a.kind === 'hop' || a.kind === 'dash') && actU(a, now) < LAND[a.kind]) return;   // a hop follows a landing
   if (a && !side && (a.kind === 'swing' || a.kind === 'parry') && actU(a, now) < MOVE_AFTER[a.kind]) return;
   if (!a) {
-    take();
+    take(); state.combo = { n: 0, at: state.combo?.at ?? 0 };   // from rest: a new chain starts
     if (side) state.act = { kind: next.kind, side: next.side, q: next.q || 1, t0: now };
     else startHop(next.kind, now);
     return;
   }
   take();
+  // A chain: a move started out of a running one (a cancel, or a link from its recovery) with an attack on either side
+  // (Jordan's combo mark; plain hop-into-hop walking doesn't count). The count picks the mark's tier.
+  if (side || a.kind === 'swing' || a.kind === 'parry') state.combo = { n: (state.combo?.n ?? 0) + 1, at: now };
   if (side) {
     const fromSide = a.kind === 'swing' || a.kind === 'parry';
     const from = fromSide ? sideChannels(a, now) : hopChannels(a, now);
@@ -2566,6 +2570,27 @@ function start() {
     ring.set(sdf, rows);
     return rows;
   };
+  // The combo mark over the player's head: a screen-space SVG, snapped to whole art pixels; a new chained move restarts
+  // its pop (CSS .combo-mark in index.html), a higher tier replacing the lower one in place
+  const comboEl = Object.assign(document.createElement('div'), { className: 'combo-mark' });
+  document.body.append(comboEl);
+  let comboAt = null, comboP = 0;
+  function drawCombo(v) {
+    const c = state.combo, P = innerHeight / v.art.height;   // screen px per art pixel
+    if (state.dead) { comboEl.hidden = true; return; }
+    if (!c?.n) { comboAt = c?.at ?? comboAt; if (comboEl.hidden) return; }   // chain over: a showing mark plays out
+    else if (c.at !== comboAt || P !== comboP) {
+      if (c.at !== comboAt) { comboEl.classList.remove('pop'); void comboEl.offsetWidth; comboEl.classList.add('pop'); }
+      comboAt = c.at; comboP = P; const m = markSVG(c.n, P); comboEl.innerHTML = m.svg; comboEl.w = m.w; comboEl.h = m.h; comboEl.hidden = false;
+      comboEl.style.setProperty('--ap', P + 'px');
+    }
+    if (!v.p) return;
+    const sx = innerWidth / v.art.width, sy = innerHeight / v.art.height;
+    const [r, u] = along([v.p.x, v.p.y + 1.6, v.p.z]);   // just over the head top (~1.54)
+    const x = -sx + (v.width / 2 + (r - v.sr) / v.px) * sx, y = -sy + (v.height / 2 - (u - v.su) / v.px) * sy;
+    const left = Math.round((x - comboEl.w / 2) / P) * P, top = Math.round((y - comboEl.h - 4) / P) * P;
+    comboEl.style.left = left + 'px'; comboEl.style.top = top + 'px';
+  }
   function drawHitShapes(v) {
     overlay.hidden = !v;
     if (!v) return;
@@ -2612,7 +2637,7 @@ function start() {
   const SHAKE = { kill: 0.09, parry: 0.16, clang: 0.06, hurt: 0.12 };   // a parry's shake sells its hit-stop (Jordan: 0.06 went unnoticed)   // world units at strength 1 (an art pixel is about 0.04)
   const feel = () => SANDBOX_ON ? tune : { hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT };
   juice = kind => {
-    if (kind === 'hurt') { state.fxShell = fxClock(); hudFx('hurt'); }
+    if (kind === 'hurt') { state.fxShell = fxClock(); hudFx('hurt'); if (state.combo) state.combo.n = 0; }   // a hit breaks the chain
     const f = feel();
     if (f.hitstop > 0 && kind === 'parry') holdUntil = Math.max(holdUntil, performance.now() + f.hitstop);   // parries only (Jordan)
     if (f.shake > 0) {
@@ -2721,6 +2746,7 @@ function start() {
     if (wantPerf && !perf) perf = createPerf();
     if (perf) { perf.show(wantPerf); perf.add(interval, tPose - tGame, tRender - tPose, performance.now() - tRender, width, height); }
     drawHitShapes(SANDBOX_ON && tune.hitShapes ? { p: prev, now, art, px, sr, su, tb, width, height } : null);
+    drawCombo({ p: prev, art, px, sr, su, width, height });
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

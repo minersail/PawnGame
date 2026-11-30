@@ -215,5 +215,14 @@ check('brute: a hit it survives turns it to face you along the axes (a half or q
 check('parry stun is 1.5 s', run('STUN') === 1.5);
 run(`Object.assign(tune, TUNE_DEFAULTS); SANDBOX_ON = false; applyTune();`);
 
+// the combo mark's chain count: a move started out of a running one, with an attack on either side
+const chain = inputs => run(`(() => { const L0 = LV; LV = { has: new Set(Array.from({ length: 81 }, (_, k) => (k % 9 - 4) + ',' + (Math.floor(k / 9) - 4))), goal: { sq: [99, 99], kills: 0 }, cells: [] };
+  Object.assign(state, { hp: 99, dead: null, sq: [0, 0], act: null, phase: 'play', staggerUntil: 0, stamina: 3, phi: phiOf([0, -1]), combo: null }); queue.length = 0;
+  for (const e of enemies) e.mode = 'off';
+  let most = 0; const ins = ${JSON.stringify(inputs)};
+  for (let t = 0; t < 3; t += 1 / 60) { for (const [at, sdir] of ins) if (Math.abs(t - at) < 1 / 120) enqueue({ kind: 'dir', sdir, dash: false, shield: false }); step(t); most = Math.max(most, state.combo?.n ?? 0); }
+  LV = L0; return most; })()`);
+const cc = { hopHop: chain([[0, 0], [0.05, 0]]), hopSwing: chain([[0, 0], [0.05, 3]]), hopSwingSwing: chain([[0, 0], [0.05, 3], [0.1, 1]]) };
+check('combo: hop into hop is no chain; hop into swing is 1; and a swing back is 2', cc.hopHop === 0 && cc.hopSwing === 1 && cc.hopSwingSwing === 2, JSON.stringify(cc));
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);
