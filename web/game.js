@@ -1899,9 +1899,9 @@ function leapHits(e, prevNow, now, stage) {
     e.struck = true;
     const k = Math.min(1, (tm - e.t0) / KNIGHT_LEAP), way = k < 0.6 ? e.major : e.minor, dir = [way[0], 0, way[1]];
     state.hurtAt = tm; state.hp -= godMode() ? 0 : KNIGHT_DAMAGE; juice('hurt'); showHp(); clearQueue();
-    if (state.hp <= 0) {
-      knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: [ep.x, 0.6, ep.z], dir, r: CHUNK.playerR, now: tm });
-      killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
+    if (state.hp <= 0) {   // the ram blows the pawn apart, all at once, the way the knight was going (Jordan, 2026-11-30)
+      killPlayerBy(null, 0, p, stage, tm, { ...arrowCut([p.x, 0, p.z], p.phi, dir, tm),
+        crumble: { p, band: 0, bands: 1, dir, hit: [p.x - dir[0] * 0.4, 0.7, p.z - dir[2] * 0.4], burst: { pieces: 14, speed: 3, life: 0.9 } } });
       return;
     }
     flash('Hit'); knockAside(way, tm); stunPlayer(tm, KNIGHT_STUN);
@@ -1966,7 +1966,26 @@ function stepSpikes(now, stage) {
   state.hurtAt = now; state.hp -= godMode() ? 0 : 1; juice('hurt'); showHp(); clearQueue(); state.staggerUntil = now + HIT_STAGGER;
   if (state.hp > 0) { flash('Spikes'); return; }
   const p = pose(now);
-  killPlayerBy(null, 0, p, stage, now, arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], now));
+  // spikes crumble the pawn apart from the base up (Jordan, 2026-11-30): it stands frozen while band after band bursts
+  killPlayerBy(null, 0, p, stage, now, { ...arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], now), crumble: { p, band: 0 } });
+}
+// The crumble's next bands, as their time comes: the pawn's, sword's and shield's splats in that height band burst
+const CRUMBLE = { bands: 7, top: 1.75, every: 0.09 };
+function stepCrumble(now) {
+  const c = state.dead?.crumble;
+  if (!c || !state.rig) return;
+  const p = c.p, P = [p.x, p.y, p.z], bands = c.bands ?? CRUMBLE.bands, h = CRUMBLE.top / bands, rig = state.rig;
+  const parts = [['pawn', p.A, [0, 0, 0], P], ['sword', K.M.mul(p.A, p.swordA), HAND, add(P, mv(p.A, p.grip))],
+    ['shield', K.M.mul(p.A, p.shieldA), SHIELD_BAKE, add(P, mv(p.A, p.shieldAt))]];
+  while (c.band < bands && now - state.dead.t0 >= c.band * CRUMBLE.every) {
+    const y0 = c.band === 0 ? -9 : c.band * h, y1 = c.band === bands - 1 ? 99 : (c.band + 1) * h;
+    for (const [part, A, o, at] of parts) {
+      if (!rig.has(part)) continue;
+      knockChunk({ rows: Int32Array.from(rig.list[rig.part(part)]), owner: 'pawn', part, A, o, P: at, hit: c.hit ?? [p.x, y0 - 0.2, p.z], dir: c.dir ?? [0, 1, 0], r: 0, now,
+        burst: c.burst ?? { pieces: 6, speed: 1.1, life: 0.7 }, only: w => w[1] >= y0 && w[1] < y1 });
+    }
+    c.band++;
+  }
 }
 
 // Cut a piece in two along a blade's path: the plane holds the blade and the direction it is sweeping.
@@ -1997,15 +2016,15 @@ function cutPiece({ blade, t, now, rows, rest, pos, cutPart, stage, rig, phi }) 
 const chunks = [];
 // The splats of `rows` within r of the hit (at least CHUNK.min, nearest first) leave their part for the still one and
 // burst from the hit along `dir`. A, o, P: the piece's pose now (x' = A (x - o) + P from its bake position).
-function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now, burst = {} }) {
+function knockChunk({ rows, owner, part, A, o, P, hit, dir, r, now, burst = {}, only = null }) {
   if (!state.world) return;   // the Node sims run without a world
   const W = state.world, d = W.data, rig = state.rig;
   const xf = q => add(mv(A, sub(q, o)), P);
   const near = [];
   for (const i of rows) if (rig.bid[i] !== 0) { const w = xf([d[i * 16], d[i * 16 + 1], d[i * 16 + 2]]); near.push([i, Math.hypot(...sub(w, hit)), w]); }
   near.sort((a, b) => a[1] - b[1]);
-  let pick = near.filter(n => n[1] <= r);
-  if (pick.length < CHUNK.min) pick = near.slice(0, CHUNK.min);
+  let pick = only ? near.filter(n => only(n[2])) : near.filter(n => n[1] <= r);   // `only`: the splats (by world spot) to take
+  if (!only && pick.length < CHUNK.min) pick = near.slice(0, CHUNK.min);
   if (!pick.length) return;
   const ids = Int32Array.from(pick.map(n => n[0])), saved = new Float32Array(ids.length * 16);
   ids.forEach((i, k) => saved.set(d.subarray(i * 16, i * 16 + 16), k * 16));
@@ -2523,8 +2542,13 @@ function start() {
         for (let k = 0; k < BOXES_MAX; k++) restoreChunks(`box${k}`);   // broken boxes stand again
         state.restore = false; state.restoreSplit = false;
       }
+      stepCrumble(p.now);
       stepChunks(p.now);
-      if (state.dead) {
+      if (state.dead?.crumble) {   // frozen as it was while it crumbles
+        const q = state.dead.crumble.p;
+        rig.set('pawn', q.A, [0, 0, 0], [q.x, q.y, q.z]); rig.set('pawncut', ...HIDDEN);
+        rig.child('sword', 'pawn', q.swordA, HAND, q.grip); rig.child('shield', 'pawn', q.shieldA, SHIELD_BAKE, q.shieldAt);
+      } else if (state.dead) {
         state.restoreSplit = state.dead.split;
         const d = dyingPoses(state.dead, p.now - state.dead.t0, [0, 0, 0], true);
         rig.set('pawn', d.baseA, d.rest, d.basePos);
