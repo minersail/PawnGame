@@ -258,7 +258,9 @@ let CHECKER_TELL = 0.3;      // PLACEHOLDER: before the jump
 let CHECKER_JUMP = 0.45;     // PLACEHOLDER: the jump over the player
 let CHECKER_STUN = 0.25;     // the player's stun after a checker hit (Jordan)
 const CHECKER_DAMAGE = 1;    // PLACEHOLDER
-const CHECKER_HIT_H = 0.75;  // PLACEHOLDER: the checker's contact cylinder is this tall, so a sword's sweep (at hand height) reaches the low piece
+// Checkers float at sword height (Jordan, 2026-11-30; art spec: base at y 0.47, so the 0.17 disc centres on the slash
+// height of ~0.55), so the plain sweep hits them; idle they bob and wobble like a settling coin, each in its own phase
+const CHECKER_FLOAT = 0.47, CHECKER_BOB = [0.035, 1.6], CHECKER_WOBBLE = [0.07, 2.4], CHECKER_ARC = 0.25;
 let ARMOR_ARC = 60;          // PLACEHOLDER: degrees either side of the armored pawn's facing that its shield covers
 let BRUTE_STUN = 0.5;        // the player's stun after a hammer hit (Jordan)
 let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arrow flies twice as fast
@@ -276,8 +278,6 @@ const HALO = params.get('halo') !== '0';
 globalThis.PAWN_STATIC_SORT = true;   // the renderer patch: cached board order, merged each frame
 const SLOW = 1;   // > 1 plays everything slower, for inspection
 const LIVE_LIGHT = true;
-const LAMP_GLOW = 6;   // the desk lamp's pool drawn over the board picture: brightness (tuned to match the lamp it replaces)
-const LAMP_LINEAR = [1, 0.69, 0.35];   // #ffd9a0 in linear light
 // The camera's spring rate (1/s, critically damped): 4.7 / HOP settles a one-square move to 5% in about a hop's time.
 let CAM_SPRING = 4.7 / HOP;
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
@@ -390,7 +390,8 @@ const threatSquares = e => {
   const k = s.findIndex(q => solid(...q) || (e.type === 'spear' && !inBoard(...q)));   // a lane stops at a wall or box (a charge also at a pit)
   return k < 0 ? s : s.slice(0, k);
 };
-const STUN_BAKE = i => [30 + 3 * i, 0, 60], PSTUN_BAKE = [-30, 0, 60];
+const STUN_BAKE = i => [30 + 3 * i, 0, 60], PSTUN_BAKE = [-30, 0, 60], SPARK_REST = [-34, 0, 60];
+const SPARK_LIFE = 0.14;   // the clang spark flashes this long at the contact point (art thread: ~0.12 s)
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
 const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
 const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
@@ -522,13 +523,15 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? 0.5 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
   // The player's stun orbs (a spear, checker or hammer hit), like an enemy's
   for (let k = 0; k < 3; k++) { const a = k * 2 * Math.PI / 3; S.ball(add(PSTUN_BAKE, [0.24 * Math.cos(a), STUN_Y, 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: 'pstun' }); }
   S.bake();
+  // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
+  MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
   for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
   // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
@@ -859,7 +862,11 @@ function spawnEnemy(type, still, now) {
   const e = enemies.find(e => e.type === type && e.mode === 'off' && !e.cut);
   if (!e) return false;
   const busy = occupied(), [px, pz] = state.sq;
-  const free = LV.cells.filter(([x, z]) => walkable(x, z) && !busy.has(sqKey(x, z)) && Math.max(Math.abs(x - px), Math.abs(z - pz)) >= 3);
+  // 3 or 4 squares from the player, so it lands on screen (anywhere on the 14×14 board, most spawns fell out of view and
+  // the buttons looked dead: Jordan, 2026-11-30); farther out only when the ring round the player is full
+  const dist = (x, z) => Math.max(Math.abs(x - px), Math.abs(z - pz));
+  const open = LV.cells.filter(([x, z]) => walkable(x, z) && !busy.has(sqKey(x, z)) && dist(x, z) >= 3);
+  const near = open.filter(([x, z]) => dist(x, z) <= 4), free = near.length ? near : open;
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
@@ -1063,10 +1070,10 @@ function stepArrows(prevNow, now, stage, rig) {
         if (e) {
           arrows.splice(arrows.indexOf(a), 1);
           const ep = enemyPose(e, tm), dir = [a.dir[0], 0, a.dir[1]];
-          if (e.type === 'armored' && onArmor(ep, tip)) { flash('Clang'); break; }   // the shield stops a parried arrow too
+          if (e.type === 'armored' && onArmor(ep, tip)) { clang(tm, tip, false); break; }   // the shield stops a parried arrow too
           if (!wound(e, a)) break;   // the brute takes it and stands
           knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: tip, dir, r: CHUNK.r, now: tm });
-          killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, 0, ep.z], ep.phi, dir, tm));
+          killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, e.type === 'checker' ? ep.y : 0, ep.z], ep.phi, dir, tm));
           break;
         }
       }
@@ -1468,16 +1475,21 @@ function enemyPose(e, now) {
       }
     }
   }
+  if (e.type === 'checker') {   // afloat: lifted to sword height, bobbing, and tilted a little about a slowly turning axis
+    const ph = (e.i * 0.618) % 1, th = 2 * Math.PI * (now / CHECKER_WOBBLE[1] + ph);
+    if (e.mode === 'hop') y = CHECKER_ARC * Math.sin(Math.PI * hopPose(Math.min(1, u / hopLength(e))).along);   // a low arc over the step
+    y += CHECKER_FLOAT + CHECKER_BOB[0] * Math.sin(2 * Math.PI * (now / CHECKER_BOB[1] + ph));
+    A = K.M.mul(K.M.rot([Math.cos(th), 0, Math.sin(th)], CHECKER_WOBBLE[0]), A);
+  }
   const hand = HANDOF(e);
   const grip = mv(rotY(sweep), [hand[0], hand[1], hand[2] - reach]);
   const swordA = K.M.mul(rotY(sweep), K.M.rot([1, 0, 0], -lean));
   return { x, y, z, A, grip, swordA, slashing, phi: phi0, now, sdf: e.boss ? ART.bruteSDF : e.type === 'checker' ? checkerSDF : pawnSDF,
     weapon: e.boss ? HAMMER_TS : e.type === 'spear' ? SPEAR_TS : BLADE_TS, weaponR: e.boss ? HAMMER_R : BLADE_R };
 }
-// The checker's contact shape: an upright cylinder as wide as the piece and CHECKER_HIT_H tall (taller than it looks, so
-// a sword's sweep at hand height reaches it)
+// The checker's contact shape: the disc itself (it floats at sword height, so no taller stand-in is needed)
 function checkerSDF([x, y, z]) {
-  return Math.max(Math.hypot(x, z) - MOB.CHECKER.r, Math.abs(y - CHECKER_HIT_H / 2) - CHECKER_HIT_H / 2);
+  return Math.max(Math.hypot(x, z) - MOB.CHECKER.r, Math.abs(y - MOB.CHECKER.h / 2) - MOB.CHECKER.h / 2);
 }
 
 // ---------- contact ----------
@@ -1523,7 +1535,7 @@ function checkHits(prev, cur, stage, rig) {
       const tm = !prev ? cur.now : prev.now + (cur.now - prev.now) * s / STEPS;
       const p = s === STEPS || !prev ? cur : pose(tm), ep = enemyPose(e, tm);
       const t = BLADE_TS.find(t => touchesPawn(ep, bladePoint(p, t)));
-      if (t !== undefined && state.act !== e.hitBy && e.type === 'armored' && onArmor(ep, bladePoint(p, t))) { e.hitBy = state.act; clang(tm); break; }   // front: the shield takes it (no stun, PLACEHOLDER)
+      if (t !== undefined && state.act !== e.hitBy && e.type === 'armored' && onArmor(ep, bladePoint(p, t))) { e.hitBy = state.act; clang(tm, bladePoint(p, t)); break; }   // front: the shield takes it (no stun, PLACEHOLDER)
       if (t !== undefined && state.act !== e.hitBy) { if (wound(e, state.act)) killEnemy(e, ep, p, t, stage, rig, tm); else break; }
     }
   }
@@ -1625,11 +1637,12 @@ function onArmor(ep, q) {
   const v = [q[0] - ep.x, q[2] - ep.z], l = Math.hypot(...v) || 1, f = facingVec(ep.phi);
   return (v[0] * f[0] + v[1] * f[1]) / l > Math.cos(ARMOR_ARC * DEG);
 }
-// A blade (or a parried arrow) meeting the shield: no harm done, a clang, and the swing knocked back a little
-function clang(now) {
-  flash('Clang'); juice('parry');
+// A blade (or a parried arrow) meeting the shield: no harm done, a spark where they meet, and a swing knocked back a little
+function clang(now, at, swing = true) {
+  juice('parry');
+  state.spark = { at: at.slice(), t0: now };
   const a = state.act;
-  if (a && a.kind === 'swing') a.clangAt = now;
+  if (swing && a && a.kind === 'swing') a.clangAt = now;
 }
 
 // A broken box bursts like an arrow kill, all of it at once; it isn't a kill. A restart puts it back (restoreChunks).
@@ -1672,13 +1685,13 @@ function cutPiece({ blade, t, now, rows, rest, pos, cutPart, stage, rig, phi }) 
   // Freeze the piece where it stands, upright, and sort its splats by side of the plane
   const base = stage.base, top = [];
   for (const i of rows) {
-    const w = [base[i * 16] - rest[0] + pos[0], base[i * 16 + 1] - rest[1], base[i * 16 + 2] - rest[2] + pos[2]];
+    const w = [base[i * 16] - rest[0] + pos[0], base[i * 16 + 1] - rest[1] + pos[1], base[i * 16 + 2] - rest[2] + pos[2]];
     if (dot(sub(w, g), n) > 0) top.push(i);
   }
   const split = top.length > 0 && top.length < rows.length;
   if (split) rig.assign(cutPart, top);
   // Height where the plane crosses the piece's axis: the top half hinges about that point
-  const h = Math.min(1.4, Math.max(0.15, g[1] - (n[0] * (pos[0] - g[0]) + n[2] * (pos[2] - g[2])) / n[1]));
+  const h = Math.min(1.4, Math.max(pos[1] ? 0.05 : 0.15, g[1] - pos[1] - (n[0] * (pos[0] - g[0]) + n[2] * (pos[2] - g[2])) / n[1]));   // above pos (a floating checker's is lifted)
   let slide = norm([v[0], 0, v[2]]);
   if (!isFinite(slide[0]) || Math.hypot(...slide) < 0.5) slide = [1, 0, 0];
   return { g, n, h, slide, pos, split, phi, t0: now };
@@ -1740,14 +1753,16 @@ function restoreChunks(owner) {
 const arrowCut = (pos, phi, dir, now) => ({ g: pos, n: [0, 1, 0], h: 0.6, slide: norm([dir[0], 0, dir[2]]), pos, split: false, phi, t0: now });
 
 // A hit on an enemy: one per swing or arrow (`by`). True when it is the last hit point; the brute has BRUTE_HP.
+// A mob with more than one shows its heart meter losing a heart (heartsAt: stamped by the frame, see hearts below).
+const maxHp = e => e.boss ? BRUTE_HP : 1;
 function wound(e, by) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
-  if (e.hp > 0) { flash(`Brute: ${e.hp} left`); return false; }
-  return true;
+  if (maxHp(e) > 1) e.heartsHit = true;
+  return e.hp <= 0;
 }
 function killEnemy(e, ep, p, t, stage, rig, now, blade = tm => pose(tm), cut = null) {
-  e.cut = cut ?? cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, 0, ep.z],
+  e.cut = cut ?? cutPiece({ blade, t, now, rows: e.rows, rest: EREST(e.i), pos: [ep.x, e.type === 'checker' ? ep.y : 0, ep.z],
     cutPart: `e${e.i}cut`, stage, rig, phi: ep.phi });
   e.mode = 'dying'; e.t0 = now; e.dirty = true;
   state.taken++;
@@ -2122,6 +2137,9 @@ function start() {
       }
       if (!state.dead && p.now < (state.pStunUntil ?? 0)) rig.set('pstun', rotY(p.now * 5), PSTUN_BAKE, [p.x, 0.04 * Math.sin(p.now * 9), p.z]);
       else rig.set('pstun', ...HIDDEN);
+      const sp = state.spark, su = sp ? (p.now - sp.t0) / SPARK_LIFE : 1;   // the spark pops out, then shrinks away
+      if (su >= 0 && su < 1) rig.set('spark', uniform(su < 0.3 ? 0.6 + su / 0.3 * 0.6 : 1.2 * (1 - (su - 0.3) / 0.7) + 0.05), SPARK_REST, sp.at);
+      else rig.set('spark', ...HIDDEN);
       const sh = 1 - 0.45 * Math.min(1, p.y / 0.8);
       rig.set('shadow', [sh, 0, 0, 0, 1, 0, 0, 0, sh], [0, 0, 0], [p.x, 0, p.z]);
       for (const e of enemies) {
@@ -2168,7 +2186,8 @@ function start() {
         if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else if (armed) rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
         rig.set(cut, ...HIDDEN);
-        const s = 1 - 0.6 * Math.min(1, ep.y / 2);
+        const s = e.type === 'checker' ? 0.85 * (1 - 0.6 * Math.min(1, (ep.y - CHECKER_FLOAT + CHECKER_BOB[0]) / 1.2))   // a floating checker's shadow: smaller, tighter as it rises
+          : 1 - 0.6 * Math.min(1, ep.y / 2);
         rig.set(shadow, [s, 0, 0, 0, 1, 0, 0, 0, s], EREST(e.i), [ep.x, 0, ep.z]);
       }
       // The level's boxes on their squares (a broken one's splats have burst away from its part); the rest parked
@@ -2284,7 +2303,7 @@ function start() {
 
   const renderer = createRenderer(canvas, { toolkit: { KIT, PixelLook } });
   // The frame pass (halo-pass.js): the still board renders once into a picture of ours, the pieces render live each
-  // frame without it, and the pass merges the two by depth, adds the lamp's pool as a 2D glow on the board, and draws
+  // frame without it, and the pass merges the two by depth, and draws
   // the screen-space halo round the pieces (outline style D; ?halo=0 leaves it out). Which pixels are pieces comes from
   // the renderer's ownership pass (the splat that won each pixel), looked up in isChar.
   const pass = createHaloPass(canvas.getContext('webgl2'), HALO_STYLE ? { inner: HALO_STYLE[0], outer: HALO_STYLE[1] } : {});
@@ -2350,7 +2369,7 @@ function start() {
     if (pics.size >= 16) { pics.clear(); pass.dropBoards(); }   // wheel zooms pile up pictures: start over
     pass.boardSize(nx * width, ny * height, key);
     const skip = world.sortSkip, lights = world.areaLights;
-    world.sortSkip = allSkip; world.areaLights = [];   // the board alone, without the lamp (its pool is drawn on top)
+    world.sortSkip = allSkip; world.areaLights = [];   // the board alone
     for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
       const r = br + x * width * px, u = bu + y * height * px;
       const target = [0, 1, 2].map(k => right[k] * r + up[k] * u + back[k] * tb);
@@ -2377,9 +2396,9 @@ function start() {
   };
   // ?level=N opens that level (its intro card first, unless ?intro=0); otherwise the level select
   if (BOOT !== null) loadLevel(BOOT); else openMenu();   // after a level change's reload: straight into that level
-  // A warm desk lamp overhead that follows the camera target (the art thread's contrast pass); ?lamp=0 turns it off
-  const lamp = { id: 'lamp', at: [0, 6, 0], normal: [0, -1, 0], shape: 'disk', size: [0.8, 0.8], color: '#ffd9a0', intensity: 6, radius: 9, shadows: false, visible: false };
-  world.areaLights = [lamp];
+  // No lights beyond the sun: the warm desk lamp that followed the camera was removed (Jordan, 2026-11-30: it added
+  // little for about half the render time). Discuss any dynamic lighting with Jordan first: it is likely expensive.
+  world.areaLights = [];
   // Sandbox debug: the contact shapes drawn as outlines over the frame. Blades and the hammer as their contact
   // segments (red: an enemy's, white: yours; thick while live), the shield's ellipse (cyan, solid while parrying), and
   // each body as rings round its contact shape (pawns and the brute are turned shapes, so rings show them well).
@@ -2399,6 +2418,30 @@ function start() {
     ring.set(sdf, rows);
     return rows;
   };
+  // Heart meters: a mob with more than one hit point shows a row of hearts over its head for a moment after each hit,
+  // the one it just lost popping and going dark. Screen-space DOM, placed each frame from the mob's head.
+  const heartsEl = document.getElementById('hearts'), meters = new Map();
+  const HEARTS_SHOW = 1.6;
+  function drawHearts(v) {
+    const sx = innerWidth / v.art.width, sy = innerHeight / v.art.height;
+    for (const e of enemies) {
+      let m = meters.get(e.i);
+      if (e.heartsHit) {
+        e.heartsHit = false;
+        if (!m) { m = document.createElement('div'); m.className = 'hearts'; heartsEl.append(m); meters.set(e.i, m); }
+        m.replaceChildren(...Array.from({ length: maxHp(e) }, (_, k) => Object.assign(document.createElement('span'),
+          { textContent: '♥', className: k < e.hp ? 'full' : k === Math.max(0, e.hp) ? 'losing' : 'lost' })));
+        m.at = v.now; m.hidden = false;
+      }
+      if (!m || m.hidden) continue;
+      if (v.now - m.at > HEARTS_SHOW || e.mode === 'off') { m.hidden = true; continue; }
+      if (LIVE.includes(e.mode)) { const ep = enemyPose(e, v.now); m.pos = [ep.x, STUN_Y * (e.boss ? BRUTE_K : 1) + 0.35, ep.z]; }
+      if (!m.pos) continue;
+      const [r, u] = along(m.pos);
+      m.style.transform = `translate(${-sx + (v.width / 2 + (r - v.sr) / v.px) * sx}px, ${-sy + (v.height / 2 - (u - v.su) / v.px) * sy}px) translate(-50%, -100%)`;
+      m.style.opacity = Math.min(1, (HEARTS_SHOW - (v.now - m.at)) / 0.3);
+    }
+  }
   function drawHitShapes(v) {
     overlay.hidden = !v;
     if (!v) return;
@@ -2532,7 +2575,6 @@ function start() {
     const sr = Math.round(tr / px) * px, su = Math.round(tu / px) * px;
     const tb = arenaBack();
     const target = [0, 1, 2].map(k => right[k] * sr + up[k] * su + back[k] * tb);
-    lamp.at[0] = target[0]; lamp.at[2] = target[2];   // the desk lamp follows the camera
     const camera = cameraAt(v, target);
     const settled = state.zoomSteps || state.camZoom === goalZoom;
     if (settled && !pics.has(key)) bakeBoardPicture(v, rows, now);
@@ -2543,8 +2585,7 @@ function start() {
       target: pass.target(width, height), [graphOwner]: pass.liveHook });
     world.sortSkip = skip;
     if (pass.ready(!split)) pass.composite({ full: !split, halo: HALO,
-      shift: split ? [Math.round((sr - pic.base[0]) / px), Math.round((su - pic.base[1]) / px)] : [0, 0],
-      lamp: { px, pitch: CAM.pitch, foot: 0.6 * Math.cos(CAM.pitch), height: lamp.at[1], reach: lamp.radius, gain: LAMP_GLOW, color: LAMP_LINEAR } });
+      shift: split ? [Math.round((sr - pic.base[0]) / px), Math.round((su - pic.base[1]) / px)] : [0, 0] });
     else if (!passWarned) { passWarned = true; console.warn('frame pass: the renderer gave no ownership or depth texture this frame'); }
     slideCanvas(art, (tr - sr) / px, (tu - su) / px);
     coords.textContent = 'abcdefghijklmnop'[state.sq[0]] + (LV.h - state.sq[1]);   // chess notation: files from a, ranks from 1 at the near edge
@@ -2554,6 +2595,7 @@ function start() {
     if (wantPerf && !perf) perf = createPerf();
     if (perf) { perf.show(wantPerf); perf.add(interval, tPose - tGame, tRender - tPose, performance.now() - tRender, width, height); }
     drawHitShapes(SANDBOX_ON && tune.hitShapes ? { p: prev, now, art, px, sr, su, tb, width, height } : null);
+    drawHearts({ now, art, px, sr, su, width, height });
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

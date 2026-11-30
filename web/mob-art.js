@@ -1,5 +1,5 @@
 // New mob sculpts from the art thread (2026-11-30, art/mobs/mob-art.js): the armored pawn's tower shield, the spear and
-// the checker. The clang spark and the 'shell' armour were left out (Jordan); the helm stays in sculptArmor for later.
+// the checker, and the clang spark (back in, Jordan 2026-11-30). The 'shell' armour was left out; the helm stays in sculptArmor for later.
 // New mobs (art thread, 2026-11-30): armored pawn (tower shield), spear, checker. Rule (Jordan): mobs are monotone:
 // every part takes the mob's one ramp (e.g. ebony [12..16]) and detail comes only from tones within it, so a mob can
 // be recoloured for variants (fire pawn, steel pawn...). tone(ramp, a, b) picks a slice of it: 0 darkest, 1 lightest. Pieces are built in
@@ -53,6 +53,21 @@ export function sculptArmor(S, at, F, style, tag, ramp = { r: [12, 13, 14, 15, 1
 // The 'shell' look: the body's front half (within ~±60° of facing) painted iron with a gold seam where it meets ebony
 // Spear, in the mob's ramp: a dark shaft, a light leaf head and a dark tassel under it. `lowered` false: upright in the hand
 // (grip at `hand`); true: levelled forward at chest height for the charge (the 0.5 s tell lowers it between the two).
+// The clang spark on a blocked front hit: short bright rays round a white-hot core, flat-painted (emissive), facing
+// the camera. Baked once and flashed by the rig for ~0.12 s at the contact point.
+export function sculptSpark(S, c, tag, s = 1) {
+  const yaw = 20 * Math.PI / 180, toCam = [Math.sin(yaw), 0, Math.cos(yaw)], right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  S.ball(c, 0.05 * s, { r: [42], em: true }, { res: 0.015, tag });
+  const n = 8;
+  for (let k = 0; k < n; k++) {
+    const a = k * 2 * Math.PI / n + 0.2, len = (k % 2 ? 0.12 : 0.22) * s;
+    const dir = [right[0] * Math.cos(a), Math.sin(a), right[2] * Math.cos(a)];
+    const mid = [c[0] + dir[0] * (0.06 * s + len / 2), c[1] + dir[1] * (0.06 * s + len / 2), c[2] + dir[2] * (0.06 * s + len / 2)];
+    const side = [dir[1] * toCam[2] - dir[2] * toCam[1], dir[2] * toCam[0] - dir[0] * toCam[2], dir[0] * toCam[1] - dir[1] * toCam[0]];
+    S.box(mid, [0.016 * s, len / 2, 0.01], { r: [k % 2 ? 41 : 42], em: true }, { res: 0.012, ax: [side, dir, toCam], tag });
+  }
+}
+
 export const SPEAR = { len: 2.1, grip: 0.7 };   // grip: how far up the shaft the hand holds it
 export function sculptSpear(S, at, F, tag, { lowered = false, ramp = { r: [12, 13, 14, 15, 16] } } = {}) {
   const f = frame(at, F);

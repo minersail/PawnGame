@@ -57,6 +57,17 @@
     border: 1px solid var(--slate-hi); border-bottom-width: 2px; padding: 0 4px; border-radius: 3px;
   }
   #status[hidden], .flash[hidden], .banner[hidden] { display: none; }
+  #hearts { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .hearts { position: absolute; left: 0; top: 0; display: flex; gap: 2px; font: 18px/1 system-ui, sans-serif; will-change: transform; }
+  .hearts[hidden] { display: none; }
+  .hearts span { color: #e0443a; text-shadow: 0 1px 0 #0b0d14, 0 -1px 0 #0b0d14, 1px 0 0 #0b0d14, -1px 0 0 #0b0d14; }
+  .hearts .lost { color: #3a2f2a; }
+  .hearts .losing { animation: heart-lose 0.5s ease-out forwards; }
+  @keyframes heart-lose {
+    0% { color: #e0443a; transform: scale(1); }
+    25% { color: #fff4dc; transform: scale(1.6) translateY(-3px); }
+    100% { color: #3a2f2a; transform: scale(1); }
+  }
   .flash {
     position: fixed; left: 0; right: 0; top: 38%; text-align: center; pointer-events: none;
     font: 400 20px var(--font-display); letter-spacing: 0.1em; color: var(--ink); text-shadow: 0 2px 0 var(--bg);
@@ -220,6 +231,7 @@
 </div>
 
 <div id="flash" class="flash" hidden></div>
+<div id="hearts"></div>
 <div id="banner" class="banner" hidden>
   <div class="banner-title" id="banner-title">Cut down</div>
   <div class="row">
