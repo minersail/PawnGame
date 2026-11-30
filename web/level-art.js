@@ -18,6 +18,8 @@ export const LEVEL_PALETTE = [
   0x2a9fb8, 0x8ff0ff,             // 43–44 cyan: a parried (reflected) arrow
   0x6b4a2a, 0x9a7244, 0xc49a62    // 45–47 kraft: cardboard boxes (the palette's last three: 48 in all)
 ];
+// tone(ramp, a, b): a slice of a ramp, 0 darkest .. 1 lightest (as mob-art.js), for monotone mobs
+const tone = (ramp, a, b) => { const r = ramp.r, n = r.length - 1; return { r: r.slice(Math.round(a * n), Math.max(Math.round(a * n), Math.round(b * n)) + 1) }; };
 export const L = {   // ramps by name
   walnut: { r: [21, 22, 23] }, inlay: { r: [23, 24, 24] }, oak: { r: [25, 26, 27] },
   red: { r: [28, 29, 30] }, green: { r: [31, 32, 33] }, blue: { r: [34, 35, 36] }, iron: { r: [37, 38, 39] },
@@ -191,10 +193,10 @@ export function sculptTableProps(S, { lo, hi }, bake) {
 export const BK = 0.5 * 1.35;
 export const bruteProfile = t => BK * (t < 0.12 ? 1.08 : t < 0.2 ? 1.08 - (t - 0.12) * 2.6
   : t < 0.3 ? 0.87 - (t - 0.2) * 1.1 : 0.76 - Math.pow((t - 0.3) / 0.7, 0.7) * 0.3);
-export function sculptBrute(S, ramp, tag, [x, y, z] = [0, 0, 0]) {
+export function sculptBrute(S, ramp, tag, [x, y, z] = [0, 0, 0]) {   // monotone (Jordan, 2026-11-30): the collar takes the light half of the brute's own ramp
   const res = [0.05, 0.045];
   S.lathe([x, y, z], 1.85 * BK, bruteProfile, ramp, { res: res[0], tag });
-  S.lathe([x, y + 1.78 * BK, z], 0.2 * BK, [0.62 * BK, 0.6 * BK], L.iron, { res: res[1], tag });    // iron collar band
+  S.lathe([x, y + 1.78 * BK, z], 0.2 * BK, [0.62 * BK, 0.6 * BK], tone(ramp, 0.5, 1), { res: res[1], tag });    // collar band, lighter tones of the brute's ramp
   S.ball([x, y + 2.45 * BK, z], [0.6 * BK, 0.54 * BK, 0.6 * BK], ramp, { res: res[1], tag });       // squat head
   S.box([x, y + 2.5 * BK, z - 0.48 * BK], [0.36 * BK, 0.05 * BK, 0.1 * BK], ramp, { res: 0.03, tag }); // heavy brow
 }
@@ -210,16 +212,18 @@ export function bruteSDF([x, y, z]) {
 // A warhammer with its grip at [hx, hy, hz], haft straight up along +y; the head's striking face points -z (forward,
 // like the sword's blade edge) and a back spike points +z. HAMMER gives the extents for contact tests.
 export const HAMMER = { haft: [-0.2, 1.6], head: [1.28, 1.7], face: 0.42, spike: 0.42 };
-export function sculptWarhammer(S, [hx, hy, hz], tag, res = 0.028) {
+// Monotone (Jordan, 2026-11-30): every part in the brute's ramp: haft mid, grip dark, head and fittings light.
+export function sculptWarhammer(S, [hx, hy, hz], tag, res = 0.028, ramp = { r: [12, 13, 14, 15, 16] }) {
+  const haft = tone(ramp, 0.25, 0.5), grip = tone(ramp, 0, 0.25), iron = tone(ramp, 0.5, 1);
   const hmid = (HAMMER.head[0] + HAMMER.head[1]) / 2, hh = (HAMMER.head[1] - HAMMER.head[0]) / 2;
-  S.box([hx, hy + (HAMMER.haft[0] + HAMMER.haft[1]) / 2, hz], [0.045, (HAMMER.haft[1] - HAMMER.haft[0]) / 2, 0.045], L.oak, { res, tag });  // haft
-  S.box([hx, hy + 0.02, hz], [0.045, 0.16, 0.045], L.walnut, { res, tag });                                  // leather grip wrap
-  S.ball([hx, hy + HAMMER.haft[0] - 0.03, hz], 0.06, L.iron, { res, tag });                                  // pommel
-  S.box([hx, hy + hmid, hz - 0.04], [0.24, hh, HAMMER.face * 0.62], L.iron, { res, tag, rd: 0.025 });           // head block
-  S.box([hx, hy + hmid, hz - HAMMER.face * 0.62 - 0.07], [0.28, hh + 0.04, 0.07], L.iron, { res, tag, rd: 0.02 }); // striking face, flared
-  S.extrude([[[-0.14, 0], [0.14, 0], [0, HAMMER.spike - 0.1]]], [hx, hy + hmid, hz + HAMMER.face * 0.62 - 0.08], 0.12, L.iron,
+  S.box([hx, hy + (HAMMER.haft[0] + HAMMER.haft[1]) / 2, hz], [0.045, (HAMMER.haft[1] - HAMMER.haft[0]) / 2, 0.045], haft, { res, tag });  // haft
+  S.box([hx, hy + 0.02, hz], [0.045, 0.16, 0.045], grip, { res, tag });                                  // grip wrap
+  S.ball([hx, hy + HAMMER.haft[0] - 0.03, hz], 0.06, iron, { res, tag });                                  // pommel
+  S.box([hx, hy + hmid, hz - 0.04], [0.24, hh, HAMMER.face * 0.62], iron, { res, tag, rd: 0.025 });           // head block
+  S.box([hx, hy + hmid, hz - HAMMER.face * 0.62 - 0.07], [0.28, hh + 0.04, 0.07], iron, { res, tag, rd: 0.02 }); // striking face, flared
+  S.extrude([[[-0.14, 0], [0.14, 0], [0, HAMMER.spike - 0.1]]], [hx, hy + hmid, hz + HAMMER.face * 0.62 - 0.08], 0.12, iron,
     { res, tag, ax: [[0, 1, 0], [0, 0, 1], [1, 0, 0]] });                                                    // back spike
-  S.box([hx, hy + HAMMER.haft[1] + 0.04, hz], [0.03, 0.06, 0.03], L.iron, { res, tag });                     // top cap
+  S.box([hx, hy + HAMMER.haft[1] + 0.04, hz], [0.03, 0.06, 0.03], iron, { res, tag });                     // top cap
 }
 
 // ---------- boards of any shape ----------
@@ -278,7 +282,7 @@ export function cellsFrom(rows) {
 // so the rig can draw the bow by rotating each half about its tip (BOW.tipTop / BOW.tipBot, grip-relative, unturned)
 // until both meet at the pulled nock, BOW.nock + [0, 0, BOW.draw · d]. `draw` (0–1) bakes it already drawn.
 export const BOW = { tipTop: [0, 0.62, 0.1], tipBot: [0, -0.62, 0.1], nock: [0, 0, 0.16], draw: 0.34 };
-export function sculptBow(S, [hx, hy, hz], tag, { yaw = 0, draw = 0, res = 0.022 } = {}) {
+export function sculptBow(S, [hx, hy, hz], tag, { yaw = 0, draw = 0, res = 0.022, ramp = { r: [12, 13, 14, 15, 16] } } = {}) {   // monotone: limbs light, grip dark, string lightest
   const c = Math.cos(yaw), sn = Math.sin(yaw);
   const R = ([x, y, z]) => [x * c + z * sn, y, -x * sn + z * c];          // rotY(yaw)
   const P = v => { const r = R(v); return [hx + r[0], hy + r[1], hz + r[2]]; };
@@ -296,12 +300,12 @@ export function sculptBow(S, [hx, hy, hz], tag, { yaw = 0, draw = 0, res = 0.022
     const t0 = -1 + 2 * k / N, t1 = -1 + 2 * (k + 1) / N, a = curve(t0), b = curve(t1);
     const ext = 0.004 / Math.hypot(b[1] - a[1], b[2] - a[2]);   // overlap neighbours slightly so the limb is continuous
     rod([0, a[1] - (b[1] - a[1]) * ext, a[2] - (b[2] - a[2]) * ext], [0, b[1] + (b[1] - a[1]) * ext, b[2] + (b[2] - a[2]) * ext],
-      0.034 * (1 - 0.45 * Math.abs((t0 + t1) / 2)), 0.05, { r: [25, 27, 24] }, { res, tag });   // pale ash, so it reads against ebony
+      0.034 * (1 - 0.45 * Math.abs((t0 + t1) / 2)), 0.05, tone(ramp, 0.5, 1), { res, tag });   // the light end of the archer's ramp, so it reads against the body
   }
-  S.box(P([0, 0, -0.15]), [0.045, 0.09, 0.045], L.walnut, { res, tag });     // leather grip wrap (square, so unturned is fine)
+  S.box(P([0, 0, -0.15]), [0.045, 0.09, 0.045], tone(ramp, 0, 0.25), { res, tag });     // grip wrap (square, so unturned is fine)
   const nock = [BOW.nock[0], BOW.nock[1], BOW.nock[2] + BOW.draw * draw];
-  rod(BOW.tipTop, nock, 0.009, 0.018, { r: [4, 5] }, { res: 0.012, tag: tag && tag + 'StrTop' });
-  rod(BOW.tipBot, nock, 0.009, 0.018, { r: [4, 5] }, { res: 0.012, tag: tag && tag + 'StrBot' });
+  rod(BOW.tipTop, nock, 0.009, 0.018, tone(ramp, 0.75, 1), { res: 0.012, tag: tag && tag + 'StrTop' });
+  rod(BOW.tipBot, nock, 0.009, 0.018, tone(ramp, 0.75, 1), { res: 0.012, tag: tag && tag + 'StrBot' });
 }
 // An arrow centred at `at`, pointing -z: ash shaft, iron head, red fletching. `reflected` makes the parried look:
 // a cyan shaft with a white-hot head and longer glowing fletching, so it reads as "yours now" at a glance.

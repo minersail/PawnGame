@@ -222,17 +222,29 @@
   .ledger .buy.max { background: transparent; border-color: transparent; box-shadow: none; color: #a88660; font-size: 11px; letter-spacing: .15em; }
   .ledger.felt .btn.go { margin-top: 14px; }
   /* Badges (placeholder glyphs until the art thread's icons): the HUD tracker, the win screen's list, level select pips */
-  .badges { display: flex; gap: 6px; justify-content: flex-end; font: 400 12px var(--font-mono); }
+  .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badges { display: flex; gap: 3px; align-items: center; }
+  .level-detail[hidden], .menu-head[hidden] { display: none; }
+  /* a level's page: the art thread's layout (art/badges/bui.html) */
+  .level-detail .head { display: flex; gap: 12px; align-items: center; }
+  .level-detail .num { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: #927e67; color: #0b0d14; font: 400 20px var(--font-display); }
+  .level-detail h2 { margin: 3px 0 0; font: 400 20px var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: #d8b77a; }
+  .level-detail .x { margin-left: auto; align-self: flex-start; }
+  .level-detail .seg { margin-top: 14px; }
+  .level-detail .bl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .level-detail .bd { display: flex; gap: 8px; align-items: center; padding: 6px; background: #2c1a10; border: 1px solid #22140e; }
+  .level-detail .bd svg { flex: none; }
+  .level-detail .bd b { display: block; font: 400 11px var(--font-display); letter-spacing: .06em; color: #fff4dc; }
+  .level-detail .bd small { display: block; font: 400 11px var(--font-mono); color: #a88660; }
+  .level-detail .bd.got small { color: #d8b77a; }
+  .level-detail .stats { display: flex; justify-content: space-between; margin-top: 12px; font: 400 12px var(--font-mono); color: #d8b77a; }
+  .level-detail .stats i { font-style: normal; color: #a88660; }
   .badges[hidden], .label[hidden] { display: none; }
   .bdg { display: inline-flex; align-items: center; gap: 3px; color: #f2dc6b; position: relative; }
-  .bdg .g { display: inline-grid; place-items: center; width: 18px; height: 18px; background: #3d2516; border: 1px solid #c9a227; font-size: 11px; line-height: 1; }
-  .bdg .t { color: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .bdg svg { display: block; }
   .bdg.lost { color: #56463a; }
-  .bdg.lost .g { border-color: #3a2f2a; background: #1b1410; }
-  .bdg.lost .t { color: #56463a; }
-  .bdg.lost-now .g { animation: badge-crack 0.4s steps(4); }
-  @keyframes badge-crack { 0% { transform: scale(1); background: #a8443a; } 40% { transform: scale(1.4) rotate(-8deg); } 100% { transform: scale(1); } }
-  .bdg.done::after { content: '\2714'; position: absolute; top: -6px; left: 12px; font-size: 9px; color: #9fd0a2; }
+  .bdg.lost-now svg { animation: badge-lost .3s steps(3) forwards; }
+  @keyframes badge-lost { 0% { transform: scale(1.3); filter: brightness(2); } 100% { transform: none; filter: none; } }
   .banner .badge-list { display: flex; flex-direction: column; gap: 6px; min-width: 220px; padding: 10px 14px; background: color-mix(in srgb, #3d2516 92%, transparent);
     border: 3px solid #22140e; box-shadow: inset 0 0 0 2px #5e3b22; }
   .banner .badge-list[hidden] { display: none; }
@@ -242,8 +254,6 @@
   .banner .badge-list .bdg.new { opacity: 0; animation: badge-in 0.3s steps(4) forwards; }
   @keyframes badge-in { 0% { opacity: 1; transform: scale(0.4); } 70% { opacity: 1; transform: scale(1.15); } 100% { opacity: 1; transform: scale(1); } }
   .ledger .row .bp { display: flex; gap: 3px; }
-  .ledger .row .bp i { width: 8px; height: 8px; background: #2c1a10; border: 1px solid #5e3b22; }
-  .ledger .row .bp i.on { background: #f2dc6b; border-color: #c9a227; }
   .ledger .row:disabled { opacity: 0.5; cursor: default; }
   .ledger .seg button:disabled { opacity: 0.45; cursor: default; }
   /* Loading screen between levels (art thread, 2026-11-29, Jordan picked "hopping pawn"): the level number and name,
@@ -279,7 +289,7 @@
 
 <div class="frame" aria-hidden="true"></div>
 <div class="hud top">
-  <h1 id="level-name">Pawn Game</h1>
+  <div class="title-row"><h1 id="level-name">Pawn Game</h1><span id="badges" class="badges" hidden></span></div>
   <div class="keys">
     <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows: go or face that way on screen</div>
     <div>Ahead hops (hold to keep going) · a side swings and turns · behind spins round</div>
@@ -299,8 +309,7 @@
   <span id="stamina" class="stat">◆◆◆</span>
   <span class="label">Chips</span>
   <span id="chips" class="stat" title="This level / banked">0</span>
-  <span class="label" id="badges-label" hidden>Badges</span>
-  <span id="badges" class="badges" hidden></span>
+
 </div>
 
 <div id="flash" class="flash" hidden></div>
@@ -316,8 +325,9 @@
 </div>
 
 <div id="menu" class="ledger" hidden><div class="panel" role="dialog" aria-labelledby="menu-title">
-  <div class="menu-head"><h1 id="menu-title">Levels</h1><button type="button" id="menu-close" aria-label="Close" title="Close (Esc)">✕</button></div>
+  <div class="menu-head" id="menu-head"><h1 id="menu-title">Levels</h1><button type="button" id="menu-close" aria-label="Close" title="Close (Esc)">✕</button></div>
   <div id="level-list"></div>
+  <div id="level-detail" class="level-detail" hidden></div>
 </div></div>
 
 <div id="pause" class="ledger walnut" hidden><div class="panel" role="dialog" aria-labelledby="pause-title">

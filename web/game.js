@@ -10,7 +10,8 @@ import * as ART from './level-art.js';   // level art from the art thread: frame
 import * as FX from './fx-art.js';   // juice effects (art thread): swing arc, dash dust, parry burst
 import { markSVG } from './combo-mark.js';   // the combo annotation mark (art thread, Wedge)
 import * as BOSS from './boss-art.js';   // the knight boss and the poker chip (art thread)
-import { CARDS, iconSVG } from './intro-cards.js';   // the intro cards' tips and pixel icons (art thread)
+import { CARDS, iconSVG } from './intro-cards.js';
+import { badgeIcon, pipSVG } from './badge-art.js';   // the intro cards' tips and pixel icons (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
 
@@ -260,7 +261,7 @@ let STUCK_TURN = 2;   // a pawn blocked by another this long turns round
 // then swings at the squares on the knight's right (it can't reach past the horse's head: Jordan, 2026-11-30). The 2nd
 // hit knocks the rider off (it becomes a marching pawn, its own kill); unseated, the knight tells and rests faster.
 let KNIGHT_TELL = 0.8, KNIGHT_LEAP = 0.45, KNIGHT_REST = 0.84, KNIGHT_FAST = 0.75;   // (P) seconds; unseated it runs at 75% (Jordan, 2026-11-30: the rest between leaps 30% shorter, was 1.2)
-const KNIGHT_HP = 4, KNIGHT_UNSEAT = 2, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 2;   // (Jordan, 2026-11-30: the ram does 2)
+const KNIGHT_HP = 6, KNIGHT_UNSEAT = 3, KNIGHT_STUN = 1, KNIGHT_DAMAGE = 2;   // (Jordan, 2026-11-30: the ram does 2; 6 hearts, 3 hits unseat the rider)
 const RIDER_WIND = 0.68;   // the rider's wind-up against a pawn's (Jordan, 2026-11-30: 15% off, then 20% off that)
 const riderWindup = () => RIDER_WIND * ENEMY_WINDUP, riderSwingLength = () => riderWindup() + ENEMY_SLASH;   // (P) hits that unseat the rider; the path's stun
 const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1, 2], [-1, 2]];
@@ -477,6 +478,7 @@ const STUN_BAKE = i => [30 + 3 * i, 0, 60], PSTUN_BAKE = [-30, 0, 60], SPARK_RES
 // Heart meters (art thread's pixel hearts, 2026-11-30): a mob with more than one hit point shows a row of hearts over its
 // head for HEARTS_SHOW s after each hit; the lost one pops 1 → 1.5 (0.08 s), turns empty at the peak, then settles back
 const HEARTS_SHOW = 1.6,   // (the brute's row sits 0.9 over its head, clear of the hammer it holds up)
+  HEART_W = 0.27, HEART_GAP = 0.16, HEART_ROW = 3,   // (Jordan, 2026-11-30: a bit smaller, a bit more space; rows of 3 over 3 hearts)
   HEART_REST = (i, k, lost) => [-40 - 1.5 * k, 0, 60 + 3 * i + (lost ? 1.5 : 0)];
 const CAM_RIGHT = [Math.cos(20 * Math.PI / 180), 0, -Math.sin(20 * Math.PI / 180)];   // the screen's right on the board (yaw 20°), for rows of camera-facing cards
 const SPARK_LIFE = 0.14;
@@ -665,7 +667,7 @@ function bakeWorld() {
   }
   // Heart meters: a full and an empty heart for each hit point of each multi-hit mob slot
   for (let i = 0; i < ENEMIES; i++) for (let k = 0; k < heartsOf(POOL[i]); k++) if (heartsOf(POOL[i]) > 1) for (const lost of [false, true]) {
-    MOB.sculptHeart(S, HEART_REST(i, k, lost), `e${i}heart${k}${lost ? 'x' : ''}`, { lost }); S.bake();
+    MOB.sculptHeart(S, HEART_REST(i, k, lost), `e${i}heart${k}${lost ? 'x' : ''}`, { lost, w: HEART_W }); S.bake();
   }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
   for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
@@ -1117,7 +1119,14 @@ function knightPath(e, k) {
   const a = 2 * ease(Math.min(1, k / 0.7)), b = ease(Math.max(0, Math.min(1, (k - 0.45) / 0.55)));
   return [e.from[0] + a * e.major[0] + b * e.minor[0], e.from[1] + a * e.major[1] + b * e.minor[1]];
 }
-// The second hit knocks the rider off: it falls onto a free square beside the knight (straight sides first) and gets
+// A hit knight leaps away at once (Jordan, 2026-11-30): to the open L-square farthest from the player, without a tell;
+// the leap away rams nobody. Boxed in, it stays.
+function knightFlee(e, now) {
+  const to = knightDests(e).filter(q => !same(q, state.sq)).pop();
+  if (!to) return;
+  Object.assign(e, { mode: 'leap', t0: now, from: e.sq.slice(), land: to, ...knightLegs(e.sq, to), turnFrom: phiOf(e.dir), struck: true, blocked: false, flee: true });
+}
+// The third hit knocks the rider off: it falls onto a free square beside the knight (straight sides first) and gets
 // up as a marching spear pawn facing away (PLACEHOLDER), once its fall is over
 function unseat(e, now) {
   e.mounted = false;
@@ -1158,7 +1167,7 @@ function stepKnight(e, now) {
   if (e.mode === 'ktell' && now - e.t0 >= KNIGHT_TELL * pace) {
     const to = knightDests(e)[0];
     if (!to) Object.assign(e, { mode: 'idle', t0: now, rested: now + 0.3 });   // boxed in: it waits
-    else Object.assign(e, { mode: 'leap', t0: now, from: e.sq.slice(), land: to, ...knightLegs(e.sq, to), turnFrom: phiOf(e.dir), struck: false, blocked: false });
+    else Object.assign(e, { mode: 'leap', t0: now, from: e.sq.slice(), land: to, ...knightLegs(e.sq, to), turnFrom: phiOf(e.dir), struck: false, blocked: false, flee: false });
   }
   return true;
 }
@@ -1324,6 +1333,7 @@ const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';
 const badgeStore = (() => { try { const o = JSON.parse(localStorage.getItem(BADGE_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } })();
+const bestOf = (name, tier) => { const b = badgeStore['best:' + name + '|' + tier]; return b && typeof b === 'object' ? b : null; };   // best time, most chips
 const earnedBadges = (name, tier) => Array.isArray(badgeStore[name + '|' + tier]) ? badgeStore[name + '|' + tier] : [];
 const hardOpen = L => !!L.hard && earnedBadges(L.name, 'normal').includes('clear');   // Hard unlocks with a Normal clear
 const runTime = now => state.runStart == null ? 0 : (state.runEnd ?? now) - state.runStart;
@@ -1336,6 +1346,12 @@ function badgeStatus(now) {
   return BADGES.map(b => ({ ...b, state: st[b.key], done: had.includes(b.key), left: target - t, kills: state.taken, total: enemyTotal() }));
 }
 function awardBadges(now) {
+  if (LV.sandbox) return;
+  {   // the level's best run: fastest time and most chips banked (the level page shows them)
+    const id = 'best:' + LV.name + '|' + TIER, b = bestOf(LV.name, TIER), t = runTime(now);
+    badgeStore[id] = { t: Math.min(t, b?.t ?? Infinity), chips: Math.max(b?.chips ?? 0, Math.round(state.chipCount * (TIER === 'hard' ? HARD_CHIPS : 1))) };
+    try { localStorage.setItem(BADGE_KEY, JSON.stringify(badgeStore)); } catch {}
+  }
   if (!hasBadges(LV)) return;
   const id = LV.name + '|' + TIER, had = earnedBadges(LV.name, TIER), list = badgeStatus(now).map(b => ({ ...b, isNew: b.state === 'got' && !had.includes(b.key) }));
   const bonus = list.reduce((s, b) => s + (b.isNew ? b.bonus : 0), 0);
@@ -2167,6 +2183,7 @@ function wound(e, by, now) {
   if (maxHp(e) > 1) e.heartsHit = true;
   if (e.hp > 0 && e.type === 'steel' && now !== undefined) e.flinchAt = now;
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
+  if (e.type === 'knight' && e.hp > 0 && now !== undefined && e.mode !== 'leap') knightFlee(e, now);
   if (e.hp > 0 && e.boss && now !== undefined) {
     const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1];
     const to = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || e.dir[0], 0] : [0, Math.sign(dz)];
@@ -2298,27 +2315,24 @@ function showStamina() {
 }
 showHp(); showStamina();
 // The badge tracker (placeholder glyphs): lit while still to be had, greyed with a crack when lost, a check when earned
-// on an earlier run; Swift shows the seconds left, Sweep kills / total
-const BADGE_GLYPH = { clear: '⚑', flawless: '♥', sweep: '⚔', swift: '⧗' };
-const badgesEl = document.getElementById('badges'), badgesLabel = document.getElementById('badges-label');
-function badgeEl(b, st) {
-  const el = Object.assign(document.createElement('span'), { className: 'bdg' + (st === 'lost' ? ' lost' : '') + (b.done ? ' done' : '') });
-  el.title = b.name;
-  el.append(Object.assign(document.createElement('span'), { className: 'g', textContent: BADGE_GLYPH[b.key] }));
-  const t = b.key === 'swift' ? (st === 'lost' ? '0s' : Math.max(0, Math.ceil(b.left)) + 's') : b.key === 'sweep' ? `${b.kills}/${b.total}` : '';
-  if (t) el.append(Object.assign(document.createElement('span'), { className: 't', textContent: t }));
+// on an earlier run; icons only (the win screen and the level page give the details)
+// (the art thread's pixel icons, badge-art.js; the style is one constant there until Jordan picks)
+function badgeEl(b, st) {   // st: lit | lost | earned | open
+  const el = Object.assign(document.createElement('span'), { className: 'bdg' + (st === 'lost' ? ' lost' : '') });
+  el.title = b.name; el.innerHTML = badgeIcon(b.key, st);
   return el;
 }
+const badgesEl = document.getElementById('badges');   // after the level name, icons only (Jordan, 2026-11-30)
 let shownBadges = '', shownLost = new Set();
 function showBadges(now) {
   const on = hasBadges(LV) && (state.phase === 'play' || state.phase === 'won');
-  badgesEl.hidden = badgesLabel.hidden = !on;
+  badgesEl.hidden = !on;
   if (!on) { shownBadges = ''; return; }
-  const list = badgeStatus(now), sig = list.map(b => b.state + (b.key === 'swift' ? Math.ceil(b.left) : b.key === 'sweep' ? b.kills : '') + b.done).join();
+  const list = badgeStatus(now), sig = list.map(b => b.state + b.done).join();
   if (sig === shownBadges) return;
   shownBadges = sig;
   const lost = new Set(list.filter(b => b.state === 'lost').map(b => b.key));
-  badgesEl.replaceChildren(...list.map(b => { const el = badgeEl(b, b.state); if (b.state === 'lost' && !shownLost.has(b.key)) el.classList.add('lost-now'); return el; }));
+  badgesEl.replaceChildren(...list.map(b => { const el = badgeEl(b, b.state === 'lost' ? 'lost' : b.done || b.state === 'got' ? 'earned' : 'lit'); if (b.state === 'lost' && !shownLost.has(b.key)) el.classList.add('lost-now'); return el; }));
   shownLost = lost;
 }
 // Restart the whole level: R or the button, after being cut down or clearing the board (R also works mid-level)
@@ -2341,8 +2355,7 @@ function showBanner(kind) {
   if (r) {   // this run's four badges; the newly earned pop in one by one with their bonus
     let k = 0;
     listEl.replaceChildren(...r.list.map(b => {
-      const row = badgeEl(b, b.state === 'got' ? 'got' : 'lost');
-      row.querySelector('.t')?.remove();
+      const row = badgeEl(b, b.state === 'got' ? 'earned' : 'lost');
       row.append(Object.assign(document.createElement('span'), { className: 'nm', textContent: b.name }),
         Object.assign(document.createElement('span'), { className: 'plus', textContent: b.isNew ? `+${Math.round(b.bonus * r.mult)}` : b.state === 'got' ? 'had' : '' }));
       if (b.isNew) { row.classList.add('new'); row.style.animationDelay = (0.25 + 0.3 * k++) + 's'; }
@@ -2401,6 +2414,7 @@ function openMenu() {
 }
 // The level select's ✕ (or Esc): back to the level this page is on, as if it had just been picked (its intro card, if any)
 function closeMenu() {
+  if (detail) { showLevelList(); return; }   // a level's page: back to the list first
   if (state.menuOver) { state.menuOver = false; showLevel(); if (state.paused) pauseEl.hidden = false; return; }   // back to the pause menu it came from
   if (state.phase === 'menu') { state.hold = LV.intro ? 'intro' : null; state.restartPending = true; }   // nothing started yet: start this level
 }
@@ -2411,23 +2425,69 @@ const TUTORIALS = 4;   // (Combinations, level 4, is a tutorial too)
 // (a level with badges shows the ones earned as four pips; a Hard row stays locked until that level's Normal clear)
 const badgePips = (L, tier) => { const bp = Object.assign(document.createElement('span'), { className: 'bp' }), had = earnedBadges(L.name, tier);
   bp.title = BADGES.filter(b => had.includes(b.key)).map(b => b.name).join(', ') || 'No badges yet';
-  bp.append(...BADGES.map(b => Object.assign(document.createElement('i'), { className: had.includes(b.key) ? 'on' : '' }))); return bp; };
+  bp.innerHTML = BADGES.map(b => pipSVG(had.includes(b.key))).join(''); return bp; };
 function renderLevelList() {
+  showLevelList();
   document.getElementById('level-list').replaceChildren(...LEVELS.flatMap((L, k) => {
-    const mk = (tier, label) => {
-      const row = Object.assign(document.createElement('button'), { type: 'button', className: 'row' + (tier === 'hard' ? ' hard' : '') });
-      const locked = tier === 'hard' && !hardOpen(L);
-      row.append(Object.assign(document.createElement('b'), { textContent: k + 1 }), Object.assign(document.createElement('span'), { textContent: label }));
-      if (hasBadges(L) && !locked) row.append(badgePips(L, tier));
-      row.append(Object.assign(document.createElement('i'), { textContent: locked ? '🔒' : '›' }));
-      if (locked) { row.disabled = true; row.title = 'Clear it on Normal first'; }
-      row.addEventListener('click', () => loadLevel(k, tier));
-      return row;
-    };
-    const rows = [mk('normal', L.name), ...(L.hard ? [mk('hard', L.name + ' · Hard')] : [])];   // its Hard tier, as a row of its own under it
+    const row = Object.assign(document.createElement('button'), { type: 'button', className: 'row' });
+    row.append(Object.assign(document.createElement('b'), { textContent: k + 1 }), Object.assign(document.createElement('span'), { textContent: L.name }));
+    if (hasBadges(L)) row.append(badgePips(L, 'normal'));
+    row.append(Object.assign(document.createElement('i'), { textContent: '›' }));
+    row.addEventListener('click', () => showLevelDetail(k));
     const head = k === 0 ? 'Tutorials' : k === TUTORIALS ? 'Battles' : L.sandbox ? 'Sandbox' : null;
-    return head ? [Object.assign(document.createElement('div'), { className: 'group', textContent: head }), ...rows] : rows;
+    return head ? [Object.assign(document.createElement('div'), { className: 'group', textContent: head }), row] : [row];
   }));
+}
+// A level's own page in the level select (Jordan, 2026-11-30): its difficulty choice (Hard locked until a Normal clear),
+// what it asks for, and each badge for the chosen tier with what earns it, then Play. Placeholder look until the art
+// thread's redesign.
+let detail = null;
+const fmtTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function showLevelList() { detail = null; document.getElementById('level-list').hidden = false; document.getElementById('level-detail').hidden = true;
+  document.getElementById('menu-head').hidden = false; }
+// A level's page (Jordan, 2026-11-30; the art thread's layout, art/badges/bui.html): number tile, "Tutorial N of 4" and
+// the name; the Normal / Hard toggle (Hard locked until a Normal clear); that tier's badges in a 2×2 grid with "Earned" or
+// their bonus (Swift: its target too); best time, kills needed and best chips; Play.
+function showLevelDetail(k, tier = 'normal') {
+  const L = LEVELS[k]; detail = { k, tier };
+  document.getElementById('level-list').hidden = true; document.getElementById('menu-head').hidden = true;
+  const box = document.getElementById('level-detail'); box.hidden = false;
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+  const head = el('div', 'head'), names = el('div'), x = el('button', 'x', '✕');
+  x.type = 'button'; x.setAttribute('aria-label', 'Back to the levels'); x.addEventListener('click', showLevelList);
+  const tn = k < TUTORIALS ? `Tutorial ${k + 1} of ${TUTORIALS}` : L.sandbox ? 'Sandbox' : 'Battle';
+  names.append(el('div', 'eyebrow', tn), el('h2', '', L.name));
+  head.append(el('div', 'num', L.sandbox ? 'S' : String(k + 1)), names, x);
+  const parts = [head, el('div', 'inlay')];
+  if (L.hard) {
+    const seg = el('div', 'seg');
+    for (const t of ['normal', 'hard']) {
+      const b = el('button', '', t === 'hard' && !hardOpen(L) ? '🔒 Hard' : t === 'hard' ? 'Hard' : 'Normal');
+      b.type = 'button'; b.setAttribute('aria-pressed', String(t === tier)); b.disabled = t === 'hard' && !hardOpen(L);
+      if (b.disabled) b.title = 'Clear it on Normal first';
+      b.addEventListener('click', () => showLevelDetail(k, t)); seg.append(b);
+    }
+    parts.push(seg);
+  }
+  if (hasBadges(L)) {
+    const had = earnedBadges(L.name, tier), grid = el('div', 'bl'), mult = tier === 'hard' ? HARD_CHIPS : 1;
+    for (const b of BADGES) {
+      const got = had.includes(b.key), cell = el('div', 'bd' + (got ? ' got' : '')), txt = el('div');
+      const pay = `+${Math.round(b.bonus * mult)}` + (b.key === 'swift' ? ` · under ${fmtTime(swiftTarget(L, tier))}` : '');
+      cell.innerHTML = badgeIcon(b.key, got ? 'earned' : 'open');
+      txt.append(el('b', '', b.name), el('small', '', got ? 'Earned' : pay)); cell.append(txt); grid.append(cell);
+    }
+    parts.push(el('div', 'label', `Badges · ${tier === 'hard' ? 'Hard' : 'Normal'}`), grid);
+  }
+  if (!L.sandbox) {
+    const best = bestOf(L.name, tier), stats = el('div', 'stats'), st = (k2, v) => { const s = el('span'); s.append(el('i', '', k2 + ' '), v); return s; };
+    stats.append(st('Best', best ? fmtTime(best.t) : '–'), st('Enemies', String(L.goal.kills)), st('Chips', best ? String(best.chips) : '–'));
+    parts.push(stats);
+  }
+  const play = el('button', 'btn go', 'Play'); play.type = 'button'; play.style.marginTop = '14px'; play.style.width = '100%'; play.addEventListener('click', () => loadLevel(k, tier));
+  parts.push(play);
+  box.replaceChildren(...parts);
+  play.focus({ preventScroll: true });
 }
 renderLevelList();
 document.getElementById('intro-go').addEventListener('click', startPlay);
@@ -2866,8 +2926,9 @@ function start() {
         for (let k = 0; k < n; k++) {
           const full = `e${e.i}heart${k}`, empty = full + 'x';
           if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
-          const d = (k - (n - 1) / 2) * (MOB.HEART.w + MOB.HEART.gap), c = e.heartsPos;
-          const at = [c[0] + CAM_RIGHT[0] * d, c[1], c[2] + CAM_RIGHT[2] * d];
+          const per = n > HEART_ROW + 1 ? HEART_ROW : n, row = Math.floor(k / per), rows = Math.ceil(n / per), inRow = Math.min(per, n - row * per);
+          const d = (k % per - (inRow - 1) / 2) * (HEART_W + HEART_GAP), c = e.heartsPos;   // the first hearts on top
+          const at = [c[0] + CAM_RIGHT[0] * d, c[1] + (rows - 1 - row) * (HEART_W + HEART_GAP), c[2] + CAM_RIGHT[2] * d];
           let sc = 1, isFull = k < e.hp;
           if (k === e.heartsLost) {   // the one just lost: pops, turns empty at the peak, settles with a slight undershoot
             if (u < 0.08) { sc = 1 + 0.5 * easeOut(u / 0.08); isFull = true; }

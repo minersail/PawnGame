@@ -262,14 +262,15 @@ check("knight: a parry stops the spear and stuns the knight", rider.parried.hp =
 const sideOf = you => run(`(() => { const e = placeKnight([6, 3], [0, 1]); e.mode = 'leap'; Object.assign(e, { t0: 0, from: [6, 3], land: [6, 5], major: [0, 1], minor: [0, 1], struck: true });
   state.sq = ${JSON.stringify(you)}; runFor(e, KNIGHT_LEAP, KNIGHT_LEAP + 0.02); return e.side; })()`);
 check('knight: the rider strikes on the side the player is on', sideOf([5, 6]) === 1 && sideOf([7, 6]) === -1, JSON.stringify([sideOf([5, 6]), sideOf([7, 6])]));
-const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = [6, 9]; state.taken = 0;
-  const w1 = wound(e, 'a', 1), m1 = e.mounted, w2 = wound(e, 'b', 1), m2 = e.mounted;
-  runFor(e, 1, 1 + RIDER_FALL + 0.1); const r = enemies.find(x => x.def?.rider);
-  const out = { w1, m1, w2, m2, rider: r ? { type: r.type, mode: r.mode, sq: r.sq.join(), still: r.def.still, dir: r.dir.join() } : null };
+const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = [6, 7]; state.taken = 0;
+  const hp0 = state.hp, d0 = Math.hypot(e.sq[0] - 6, e.sq[1] - 7), w1 = wound(e, 'a', 1), flee = e.mode === 'leap' && e.struck && Math.hypot(e.land[0] - 6, e.land[1] - 7) > d0;
+  const w2 = wound(e, 'b', 1), m2 = e.mounted, w3 = wound(e, 'c', 1), m3 = e.mounted;
+  runFor(e, 1, 1 + Math.max(RIDER_FALL, KNIGHT_LEAP) + 0.1); const r = enemies.find(x => x.def?.rider);
+  const out = { w1, flee, w2, m2, w3, m3, hurt: hp0 - state.hp, rider: r ? { type: r.type, mode: r.mode, sq: r.sq.join(), still: r.def.still, dir: r.dir.join() } : null };
   e.mode = 'idle'; e.rested = 0; e.t0 = 2; runFor(e, 2, 2.05); out.tellPace = KNIGHT_TELL * knightPace(e);
-  out.w3 = wound(e, 'c', 3); out.w4 = wound(e, 'd', 3); return out; })()`);
-check('knight: the 2nd hit knocks the rider off; it gets up beside the knight as a marching spear pawn; unseated it tells at 75%; the 4th hit kills',
-  !unseat.w1 && unseat.m1 && !unseat.w2 && !unseat.m2 && unseat.rider && unseat.rider.type === 'spear' && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w3 && unseat.w4, JSON.stringify(unseat));
+  out.w4 = wound(e, 'd', 3); out.w5 = wound(e, 'e', 3); out.w6 = wound(e, 'f', 3); return out; })()`);
+check('knight: 6 HP; a hit sends it leaping away (no ram); the 3rd hit knocks the rider off, who gets up as a marching spear pawn; unseated it tells at 75%; the 6th hit kills',
+  !unseat.w1 && unseat.flee && !unseat.w2 && unseat.m2 && !unseat.w3 && !unseat.m3 && unseat.hurt === 0 && unseat.rider && unseat.rider.type === 'spear' && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w4 && !unseat.w5 && unseat.w6, JSON.stringify(unseat));
 }
 const pips = run(`(() => { use('Crate Rooms'); const a = [pipSquare(0, 0), !pipSquare(3, 0), !pipSquare(-1, 0), !pipSquare(0, 3)];
   use('Islands'); a.push(!pipSquare(3, 0), pipSquare(2, 0)); return a; })()`);
