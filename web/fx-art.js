@@ -50,3 +50,34 @@ export function sculptParryBurst(S, c, tag, s = 1) {
     S.box([mid[0] + TO_CAM[0] * 0.03, mid[1] + TO_CAM[1] * 0.03, mid[2] + TO_CAM[2] * 0.03], [0.022 * s, len / 2, 0.008], { r: [k % 2 ? 44 : 42], em: true }, { res: 0.012, ax: [side, dir, TO_CAM], tag });
   }
 }
+
+// --- Coding-thread additions (2026-11-30, Jordan: the arc should dissolve rather than shrink; dust should have depth
+// and trail every dashed square). Same look and palette as above.
+
+// The swing arc cut into small cells, each in one of `groups` dissolve groups (tag + group number). Hiding the groups
+// one by one dissolves it in a pixel dither, the tail first (group from position along the span plus a hash).
+export function sculptSwingArcCells(S, [x, y, z], tag, groups = 5, { r0 = ARC.r0, r1 = ARC.r1, span = ARC.span } = {}) {
+  const na = 36, nr = 3, rad = (u, j) => { const ri = r0 + (r1 - 0.06 - r0) * Math.pow(u, 0.7); return ri + (r1 - ri) * j / nr; };
+  const pt = (u, r) => [Math.sin(span * u) * r, -Math.cos(span * u) * r];
+  const mat = { r: [4], em: true, rf: (px, py, pz) => {
+    const dx = px - x, dz = pz - z, u = Math.atan2(dx, -dz) / span, r = Math.hypot(dx, dz);
+    return r > r1 - 0.06 ? [5] : u < 0.35 ? [4] : [3];
+  } };
+  for (let i = 0; i < na; i++) for (let j = 0; j < nr; j++) {
+    const u0 = i / na, u1 = (i + 1) / na, um = (u0 + u1) / 2;
+    const h = Math.abs(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1;
+    const g = Math.min(groups - 1, Math.floor((0.65 * (1 - um) + 0.35 * h) * groups));   // 0 dissolves first: the tail
+    const poly = [pt(u0, rad(u0, j)), pt(u1, rad(u1, j)), pt(u1, rad(u1, j + 1)), pt(u0, rad(u0, j + 1))];
+    S.extrude([poly], [x, y, z], 0.01, mat, { res: 0.035, ax: [[1, 0, 0], [0, 0, 1], [0, 1, 0]], tag: tag + g });
+  }
+}
+
+// A dust cloud with depth: three layers of puffs, the far ones darker and higher, the near ones light and low.
+export function sculptDustCloud(S, [x, y, z], tag, s = 1) {
+  const layers = [   // [dz (toward the camera +), dy, ramp, puffs [dx, r]]
+    [-0.12, 0.12, [2, 3], [[-0.12, 0.07], [0.02, 0.09], [0.15, 0.06]]],
+    [0, 0.07, [3, 4], [[-0.2, 0.06], [-0.07, 0.1], [0.08, 0.09], [0.21, 0.055]]],
+    [0.12, 0.04, [4, 4], [[-0.1, 0.06], [0.05, 0.075], [0.17, 0.045]]]];
+  for (const [dz, dy, r, puffs] of layers) for (const [dx, pr] of puffs)
+    S.ball([x + dx * s, y + dy * s, z + dz * s], pr * s, { r, em: true }, { res: 0.03, tag });
+}

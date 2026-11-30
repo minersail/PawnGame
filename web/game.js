@@ -284,7 +284,7 @@ const LIVE_LIGHT = true;
 // CAM_FOLLOW 0.5 of that (Jordan's Sandbox pick, 2026-11-30) lets the camera trail a little, in about two hops.
 const CAM_FOLLOW = 0.5;
 let CAM_SPRING = CAM_FOLLOW * 4.7 / HOP;
-const SHAKE_DEFAULT = 0.8, HITSTOP_DEFAULT = 60;   // feel in every level (Jordan, 2026-11-30: shake 0.8×; a 60 ms hit-stop on a successful parry only)
+const SHAKE_DEFAULT = 0.8, HITSTOP_DEFAULT = 100;   // feel in every level (Jordan, 2026-11-30: shake 0.8×; a 100 ms hit-stop on a successful parry only, with its own bigger shake)
 // Arrow kills knock a chunk out instead of slicing (a hit that doesn't kill leaves no mark): the splats near the impact move to the still part and fly off
 // with K.deform.burst, along the arrow and falling, shrinking to nothing. Sword cuts keep the slice. (Look values for
 // the art thread to tune.) Shrunk 25% twice (Jordan): r 0.8 → 0.64 → 0.48 → 0.38 (the player's, Jordan), playerR 0.64 → 0.51 → 0.38, min 60 → 45.
@@ -421,7 +421,8 @@ const SPARK_LIFE = 0.14;
 // by the rig. Swing arc while the blade sweeps, then a 0.12 s shrink; dust at a dash's take-off and landing (0.35 s);
 // a parry burst (star 0.1 s, ring 0.4 -> 1.6 over 0.25 s); a flat ivory shell over the player for 0.05 s on a hit.
 const FX_REST = { arc: [-52, 0, 60], dust: k => [-52 - 2 * k, 0, 64], burst: [-52, 0, 68], shell: [-52, 0, 72] };
-const FX_T = { arcOut: 0.12, dust: 0.35, star: 0.1, ring: 0.25, shell: 0.05 };   // the clang spark flashes this long at the contact point (art thread: ~0.12 s)
+const FX_T = { arcOut: 0.16, dust: 0.4, star: 0.1, ring: 0.25, shell: 0.05 };
+const ARC_GROUPS = 5, DUST_N = 4;   // the arc dissolves in 5 dither groups (tail first); a dust cloud per dashed square (up to a 3-square dash)   // the clang spark flashes this long at the contact point (art thread: ~0.12 s)
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
 const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
 const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
@@ -563,8 +564,8 @@ function bakeWorld() {
   // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
   MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
   // Juice parts (see FX_REST)
-  FX.sculptSwingArc(S, FX_REST.arc, 'fxArc'); S.bake();
-  for (let k = 0; k < 2; k++) { FX.sculptDust(S, FX_REST.dust(k), `fxDust${k}`, 1.6); S.bake(); }
+  FX.sculptSwingArcCells(S, FX_REST.arc, 'fxArc', ARC_GROUPS); S.bake();
+  for (let k = 0; k < DUST_N; k++) { FX.sculptDustCloud(S, FX_REST.dust(k), `fxDust${k}`, 1.3); S.bake(); }
   FX.sculptParryBurst(S, FX_REST.burst, 'fxBurst', 1.4); S.bake();
   {   // the hit flash: the pawn's body, flat ivory, a little inflated and coarse (no shading to resolve)
     const [x, y, z] = FX_REST.shell, flat = { r: [5], em: true }, d = 0.02, t = 'fxShell';
@@ -2244,21 +2245,20 @@ function start() {
         const flip = Math.abs(d) > 1e-4 ? d < 0 : (f?.flip ?? false);
         state.fxArc = { live: true, phi, flip, end: rt, A: K.M.mul(rotY(phi), flip ? [-1, 0, 0, 0, 1, 0, 0, 0, 1] : I3), at: [p.x, (tip[1] + base[1]) / 2, p.z] };
       } else if (state.fxArc?.live) { state.fxArc.live = false; state.fxArc.end = rt; }
-      const fa = state.fxArc, ak = !fa ? 0 : fa.live ? 1 : 1 - (rt - fa.end) / FX_T.arcOut;
-      if (ak > 0 && ak <= 1 && !state.dead) rig.set('fxArc', K.M.mul(fa.A, uniform(Math.max(0.001, ak))), FX_REST.arc, fa.at);
-      else rig.set('fxArc', ...HIDDEN);
+      const fa = state.fxArc, ae = !fa ? 9 : fa.live ? 0 : (rt - fa.end) / FX_T.arcOut;   // after the sweep: groups drop out, tail first
+      for (let g = 0; g < ARC_GROUPS; g++)
+        if (ae < (g + 1) / ARC_GROUPS && !state.dead) rig.set(`fxArc${g}`, fa.A, FX_REST.arc, fa.at); else rig.set(`fxArc${g}`, ...HIDDEN);
       const da = state.act;
-      if (da?.kind === 'dash' && state.fxDashAct !== da) {
-        state.fxDashAct = da; const [x, z] = toRender(state.sq);
-        state.fxDust = [{ at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: rt }, state.fxDust?.[1]];
+      // dust: a cloud on the take-off square, each square passed over and the landing one, as the dash reaches it
+      if (da?.kind === 'dash' && state.fxDashAct !== da) { state.fxDashAct = da; da.fxFrom = state.sq.slice(); state.fxDust = []; }
+      if (da?.kind === 'dash' && da.fxFrom) for (let k = 0; k <= Math.min(DASH_SQUARES, DUST_N - 1); k++) {
+        if (state.fxDust[k] || actU(da, p.now) < k / DASH_SQUARES * LAND.dash) continue;
+        const [x, z] = toRender([da.fxFrom[0] + k * da.dir[0], da.fxFrom[1] + k * da.dir[1]]);
+        state.fxDust[k] = { at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: rt };
       }
-      if (da?.kind === 'dash' && !da.fxLanded && actU(da, p.now) >= LAND.dash) {
-        da.fxLanded = true; const [x, z] = toRender([state.sq[0] + DASH_SQUARES * da.dir[0], state.sq[1] + DASH_SQUARES * da.dir[1]]);
-        state.fxDust = [state.fxDust?.[0], { at: [x, 0, z], dir: [da.dir[0], 0, da.dir[1]], t0: rt }];
-      }
-      for (let k = 0; k < 2; k++) {
+      for (let k = 0; k < DUST_N; k++) {   // each puffs up, rises and drifts back a little, then shrinks away
         const dd = state.fxDust?.[k], u = dd ? (rt - dd.t0) / FX_T.dust : 1;
-        if (u >= 0 && u < 1) rig.set(`fxDust${k}`, uniform((0.4 + 0.8 * u) * (u > 2 / 3 ? 3 * (1 - u) : 1)), FX_REST.dust(k), add(dd.at, scale(dd.dir, -0.3 * u)));
+        if (u >= 0 && u < 1) rig.set(`fxDust${k}`, uniform((0.6 + 0.5 * u) * (u > 0.6 ? (1 - u) / 0.4 : 1)), FX_REST.dust(k), add(add(dd.at, scale(dd.dir, -0.2 * u)), [0, 0.12 * u, 0]));
         else rig.set(`fxDust${k}`, ...HIDDEN);
       }
       const fb = state.fxBurst, bu = fb ? rt - fb.t0 : 9;
@@ -2607,7 +2607,7 @@ function start() {
   // Camera shake: ink-studio's camera impulses, sampled here and added to the camera target before it snaps to the
   // art grid, so the board picture and the live pieces shake together (the impulses' rotation is not used)
   const shakes = cameraImpulses.create({ maxImpulses: 64 });
-  const SHAKE = { kill: 0.09, parry: 0.06, clang: 0.06, hurt: 0.12 };   // world units at strength 1 (an art pixel is about 0.04)
+  const SHAKE = { kill: 0.09, parry: 0.16, clang: 0.06, hurt: 0.12 };   // a parry's shake sells its hit-stop (Jordan: 0.06 went unnoticed)   // world units at strength 1 (an art pixel is about 0.04)
   const feel = () => SANDBOX_ON ? tune : { hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT };
   juice = kind => {
     if (kind === 'hurt') { state.fxShell = fxClock(); hudFx('hurt'); }
