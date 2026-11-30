@@ -580,7 +580,10 @@ uniform vec3 u_fogMin,u_fogExtent,u_fogSize;uniform int u_fogSlice;out vec4 colo
       // nearly all of them; the general sampler is far too slow to run over every splat each frame
       const D = world.data, N = world.renderMetadata?.normals, B = world.anim?.bones, skip = world.sortSkip;
       for (let i = 0; i < world.count; i++) {
-        const q = i * 8, o = i * 16, kind = Math.round(D[o + 11]);
+        // (the low 4 bits are the splat's kind; the unlit flags 32, 64 and 256, e.g. the spikes' glowing iron, only mean
+        // the lamp skips it, so those take the fast path too: the general sampler cost ~14 ms a frame on Spike Courtyard)
+        const q = i * 8, o = i * 16, raw = Math.round(D[o + 11]), unlit = raw & (32 | 64 | 256);
+        const kind = (raw & ~(15 | 32 | 64 | 256)) === 0 ? raw & 15 : raw;
         if (skip?.[i] && N && (kind === 0 || (kind === 12 && B))) { rows[q + 3] = 0; if (kind === 12) receiverStatic = false; continue; }   // hidden: no light, no work
         if (N && (kind === 0 || (kind === 12 && B))) {
           let x = D[o], y = D[o + 1], z = D[o + 2], nx = N[i * 3], ny = N[i * 3 + 1], nz = N[i * 3 + 2];
@@ -593,7 +596,7 @@ uniform vec3 u_fogMin,u_fogExtent,u_fogSize;uniform int u_fogSlice;out vec4 colo
             const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
             receiverStatic = false;
           }
-          rows[q] = x; rows[q + 1] = y; rows[q + 2] = z; rows[q + 3] = skip?.[i] ? 0 : D[o + 3];
+          rows[q] = x; rows[q + 1] = y; rows[q + 2] = z; rows[q + 3] = skip?.[i] || unlit ? 0 : D[o + 3];
           rows[q + 4] = nx; rows[q + 5] = ny; rows[q + 6] = nz; rows[q + 7] = D[o + 7];
           continue;
         }
