@@ -97,3 +97,31 @@ export function sculptChecker(S, [x, y, z], tag, ramp = { r: [12, 13, 14, 15, 16
   S.lathe([x, y + h, z], 0.025, [r * 0.62, r * 0.6], { r: [base[1], base[2]] }, { res: 0.02, tag });   // raised ring
   S.lathe([x, y + h, z], 0.012, [r * 0.5, r * 0.5], { r: [base[0], base[1]] }, { res: 0.02, tag });   // its sunk centre
 }
+
+// Heart for the mob health meter: a flat camera-facing heart (yaw 20°, pitch 35°, like the halo cards), flat-painted
+// (emissive) so it reads as clean pixels: a dark outline, a fill, and a one-pixel-ish highlight on the upper left lobe.
+// `lost`: the empty state, dark fill inside the same red outline, so a row keeps its length. w: width in world units
+// (0.32 is about 7–8 art pixels at the default zoom; much smaller stops reading as a heart).
+export const HEART = { w: 0.32, gap: 0.1 };
+export function heartOutline(w, n = 48) {
+  const pts = [];
+  for (let k = 0; k < n; k++) {
+    const t = (k / n) * 2 * Math.PI, x = 16 * Math.pow(Math.sin(t), 3), y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    pts.push([x * w / 34, (y + 2.5) * w / 34]);
+  }
+  return pts;
+}
+export function sculptHeart(S, c, tag, { lost = false, w = HEART.w } = {}) {
+  const yaw = 20 * Math.PI / 180, pitch = 35 * Math.PI / 180;
+  const toCam = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
+  const up = [toCam[1] * right[2] - toCam[2] * right[1], toCam[2] * right[0] - toCam[0] * right[2], toCam[0] * right[1] - toCam[1] * right[0]];
+  const ax = [right, up, toCam], off = d => [c[0] + toCam[0] * d, c[1] + toCam[1] * d, c[2] + toCam[2] * d];
+  const px = w / 7;   // about one art pixel at the default zoom
+  S.extrude([heartOutline(w + 2 * px)], off(0), 0.01, { r: [28], em: true }, { res: px, ax, tag });   // outline
+  S.extrude([heartOutline(w)], off(0.012), 0.01, { r: [lost ? 12 : 29], em: true }, { res: px, ax, tag });         // fill
+  if (!lost) {
+    const h = [c[0] - right[0] * w * 0.22 + up[0] * w * 0.18, c[1] + up[1] * w * 0.18, c[2] - right[2] * w * 0.22 + up[2] * w * 0.18];
+    S.ball([h[0] + toCam[0] * 0.025, h[1] + toCam[1] * 0.025, h[2] + toCam[2] * 0.025], px * 0.75, { r: [30], em: true }, { res: px * 0.4, tag });  // highlight
+  }
+}

@@ -391,6 +391,11 @@ const threatSquares = e => {
   return k < 0 ? s : s.slice(0, k);
 };
 const STUN_BAKE = i => [30 + 3 * i, 0, 60], PSTUN_BAKE = [-30, 0, 60], SPARK_REST = [-34, 0, 60];
+// Heart meters (art thread's pixel hearts, 2026-11-30): a mob with more than one hit point shows a row of hearts over its
+// head for HEARTS_SHOW s after each hit; the lost one pops 1 → 1.5 (0.08 s), turns empty at the peak, then settles back
+const HEARTS_SHOW = 1.6,   // (the brute's row sits 0.9 over its head, clear of the hammer it holds up)
+  HEART_REST = (i, k, lost) => [-40 - 1.5 * k, 0, 60 + 3 * i + (lost ? 1.5 : 0)];
+const CAM_RIGHT = [Math.cos(20 * Math.PI / 180), 0, -Math.sin(20 * Math.PI / 180)];   // the screen's right on the board (yaw 20°), for rows of camera-facing cards
 const SPARK_LIFE = 0.14;   // the clang spark flashes this long at the contact point (art thread: ~0.12 s)
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
 const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
@@ -532,6 +537,10 @@ function bakeWorld() {
   S.bake();
   // The clang spark (art thread): one shared flash, placed at the contact point when a shield takes a hit
   MOB.sculptSpark(S, SPARK_REST, 'spark'); S.bake();
+  // Heart meters: a full and an empty heart for each hit point of each multi-hit mob slot
+  for (let i = 0; i < ENEMIES; i++) if (POOL[i] === 'brute') for (let k = 0; k < BRUTE_HP; k++) for (const lost of [false, true]) {
+    MOB.sculptHeart(S, HEART_REST(i, k, lost), `e${i}heart${k}${lost ? 'x' : ''}`, { lost }); S.bake();
+  }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
   for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
   // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
@@ -1818,7 +1827,7 @@ const menuEl = document.getElementById('menu'), introEl = document.getElementByI
 const nextBtn = document.getElementById('next');
 function showLevel() {
   levelNameEl.textContent = LV.name;
-  menuEl.hidden = state.phase !== 'menu';
+  menuEl.hidden = state.phase !== 'menu' && !state.menuOver;
   introEl.hidden = state.phase !== 'intro';
   if (state.phase !== 'won' && !state.dead) banner.hidden = true;
 }
@@ -1836,7 +1845,7 @@ function loadLevel(k) {
   rebuildBoard();
   document.getElementById('intro-title').textContent = LV.name;
   document.getElementById('intro-text').replaceChildren(...(LV.intro ?? []).map(t => Object.assign(document.createElement('p'), { textContent: t })));
-  state.hold = LV.intro ? 'intro' : null;
+  state.hold = LV.intro ? 'intro' : null; state.menuOver = false;
   state.freshLevel = true;
   state.restartPending = true;
 }
@@ -1854,9 +1863,18 @@ function reloadInto(k) {
   showLoading(k);
   requestAnimationFrame(() => requestAnimationFrame(() => location.reload()));   // let the screen paint first
 }
-function openMenu() { state.hold = 'menu'; state.restartPending = true; }
+// The level select. Over a level under way it is only an overlay: the game clock stops behind it, and closing it (✕ or
+// Esc) carries on where it was (Jordan, 2026-11-30). With no level started yet it is the level's own 'menu' phase.
+function openMenu() {
+  if (state.phase === 'menu') return;
+  if (state.phase && state.phase !== 'empty') { state.menuOver = true; clearQueue(); showLevel(); return; }
+  state.hold = 'menu'; state.restartPending = true;
+}
 // The level select's ✕ (or Esc): back to the level this page is on, as if it had just been picked (its intro card, if any)
-function closeMenu() { if (state.phase !== 'menu') return; state.hold = LV.intro ? 'intro' : null; state.restartPending = true; }
+function closeMenu() {
+  if (state.menuOver) { state.menuOver = false; showLevel(); return; }
+  if (state.phase === 'menu') { state.hold = LV.intro ? 'intro' : null; state.restartPending = true; }   // nothing started yet: start this level
+}
 document.getElementById('menu-close').addEventListener('click', closeMenu);
 function startPlay() { if (state.phase !== 'intro') return; state.hold = null; state.restartPending = true; }
 // Level select: one row per level, the tutorials grouped apart from the battles (TUTORIALS: how many open the list)
@@ -1901,8 +1919,8 @@ const zoomOut = () => { state.zoomOut = true; };
 const SDIR = { KeyW: 0, ArrowUp: 0, KeyA: 1, ArrowLeft: 1, KeyS: 2, ArrowDown: 2, KeyD: 3, ArrowRight: 3 };
 let spaceHeld = false, spaceUsed = false;
 addEventListener('keydown', e => {
-  if (state.phase === 'menu' && e.code === 'Escape') { closeMenu(); return; }
-  if (state.phase === 'menu' || state.panelOpen) return;
+  if ((state.phase === 'menu' || state.menuOver) && e.code === 'Escape') { closeMenu(); return; }
+  if (state.phase === 'menu' || state.menuOver || state.panelOpen) return;
   if (state.phase === 'intro') { if (!e.repeat) startPlay(); e.preventDefault(); return; }   // any key starts the level
   if (e.code === 'KeyM' && !e.repeat) { openMenu(); return; }
   if (state.phase === 'won' && e.code === 'Enter' && !nextBtn.hidden) { nextBtn.click(); return; }
@@ -2144,6 +2162,26 @@ function start() {
       const sp = state.spark, su = sp ? (p.now - sp.t0) / SPARK_LIFE : 1;   // the spark pops out, then shrinks away
       if (su >= 0 && su < 1) rig.set('spark', uniform(su < 0.3 ? 0.6 + su / 0.3 * 0.6 : 1.2 * (1 - (su - 0.3) / 0.7) + 0.05), SPARK_REST, sp.at);
       else rig.set('spark', ...HIDDEN);
+      for (const e of enemies) {   // heart meters
+        const n = maxHp(e);
+        if (n < 2) continue;
+        if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
+        const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
+        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : 1.85, ep.z]; }
+        for (let k = 0; k < n; k++) {
+          const full = `e${e.i}heart${k}`, empty = full + 'x';
+          if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
+          const d = (k - (n - 1) / 2) * (MOB.HEART.w + MOB.HEART.gap), c = e.heartsPos;
+          const at = [c[0] + CAM_RIGHT[0] * d, c[1], c[2] + CAM_RIGHT[2] * d];
+          let sc = 1, isFull = k < e.hp;
+          if (k === e.heartsLost) {   // the one just lost: pops, turns empty at the peak, settles with a slight undershoot
+            if (u < 0.08) { sc = 1 + 0.5 * easeOut(u / 0.08); isFull = true; }
+            else if (u < 0.33) { const f = (u - 0.08) / 0.25; sc = 1.5 - 0.55 * ease(Math.min(1, f / 0.8)) + 0.05 * Math.max(0, (f - 0.8) / 0.2); }
+          }
+          rig.set(isFull ? full : empty, uniform(sc), HEART_REST(e.i, k, !isFull), at);
+          rig.set(isFull ? empty : full, ...HIDDEN);
+        }
+      }
       const sh = 1 - 0.45 * Math.min(1, p.y / 0.8);
       rig.set('shadow', [sh, 0, 0, 0, 1, 0, 0, 0, sh], [0, 0, 0], [p.x, 0, p.z]);
       for (const e of enemies) {
@@ -2422,30 +2460,6 @@ function start() {
     ring.set(sdf, rows);
     return rows;
   };
-  // Heart meters: a mob with more than one hit point shows a row of hearts over its head for a moment after each hit,
-  // the one it just lost popping and going dark. Screen-space DOM, placed each frame from the mob's head.
-  const heartsEl = document.getElementById('hearts'), meters = new Map();
-  const HEARTS_SHOW = 1.6;
-  function drawHearts(v) {
-    const sx = innerWidth / v.art.width, sy = innerHeight / v.art.height;
-    for (const e of enemies) {
-      let m = meters.get(e.i);
-      if (e.heartsHit) {
-        e.heartsHit = false;
-        if (!m) { m = document.createElement('div'); m.className = 'hearts'; heartsEl.append(m); meters.set(e.i, m); }
-        m.replaceChildren(...Array.from({ length: maxHp(e) }, (_, k) => Object.assign(document.createElement('span'),
-          { textContent: '♥', className: k < e.hp ? 'full' : k === Math.max(0, e.hp) ? 'losing' : 'lost' })));
-        m.at = v.now; m.hidden = false;
-      }
-      if (!m || m.hidden) continue;
-      if (v.now - m.at > HEARTS_SHOW || e.mode === 'off') { m.hidden = true; continue; }
-      if (LIVE.includes(e.mode)) { const ep = enemyPose(e, v.now); m.pos = [ep.x, STUN_Y * (e.boss ? BRUTE_K : 1) + 0.35, ep.z]; }
-      if (!m.pos) continue;
-      const [r, u] = along(m.pos);
-      m.style.transform = `translate(${-sx + (v.width / 2 + (r - v.sr) / v.px) * sx}px, ${-sy + (v.height / 2 - (u - v.su) / v.px) * sy}px) translate(-50%, -100%)`;
-      m.style.opacity = Math.min(1, (HEARTS_SHOW - (v.now - m.at)) / 0.3);
-    }
-  }
   function drawHitShapes(v) {
     overlay.hidden = !v;
     if (!v) return;
@@ -2509,7 +2523,7 @@ function start() {
     // window.__clock (seconds), when a test sets it, replaces the real clock so frames can be inspected one by one
     const real = Math.min(0.1, (ms - last) / 1000 / SLOW);
     const speed = !SANDBOX_ON ? 1 : sandboxClock.paused ? 0 : tune.speed;
-    const stopped = performance.now() < holdUntil;
+    const stopped = performance.now() < holdUntil || state.menuOver;   // the level select over a level stops its clock
     const before = gameT;
     if (!stopped) gameT += real * speed;
     const now = window.__clock ?? gameT, dt = window.__clock !== undefined ? 1 / 60 : Math.max(0, gameT - before);
@@ -2599,7 +2613,6 @@ function start() {
     if (wantPerf && !perf) perf = createPerf();
     if (perf) { perf.show(wantPerf); perf.add(interval, tPose - tGame, tRender - tPose, performance.now() - tRender, width, height); }
     drawHitShapes(SANDBOX_ON && tune.hitShapes ? { p: prev, now, art, px, sr, su, tb, width, height } : null);
-    drawHearts({ now, art, px, sr, su, width, height });
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

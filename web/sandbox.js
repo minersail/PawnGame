@@ -6,6 +6,7 @@ const STORE = 'pawngame.sandbox.v1';
 
 // The levers. kind: 'range' (min, max, step, fmt) or 'toggle'; key: the field of `tune`.
 export const LEVERS = [
+  { group: 'Spawn', open: true, items: [{ spawn: true }] },
   { group: 'Time', items: [
     { key: 'speed', label: 'Master speed', min: 0.25, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { action: 'pause', label: 'Pause' }, { action: 'step', label: 'Step 0.1 s' }] },
@@ -33,7 +34,6 @@ export const LEVERS = [
     { key: 'arc', label: 'Swing arc', min: 0.6, max: 1.4, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { key: 'invuln', label: 'I-frames after a hit', min: 0, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
   { group: 'Enemies', items: [
-    { spawn: true },
     { key: 'enemySpeed', label: 'Move speed', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { key: 'windup', label: 'Wind-up', min: 0.5, max: 2, step: 0.05, fmt: v => v.toFixed(2) + '×' },
     { key: 'arrowSpeed', label: 'Arrow speed', min: 1, max: 6, step: 0.25, fmt: v => v.toFixed(2) + ' sq/s' },
@@ -78,8 +78,15 @@ const CSS = `
   padding: 6px 8px; cursor: pointer; min-height: 30px; }
 .sb button:active { background: var(--slate-hi); }
 .sb button[aria-pressed="true"] { background: var(--slate-hi); }
-.sb section { border-top: 1px solid var(--slate); padding: 10px 0 6px; }
-.sb h3 { margin: 0 0 6px; font: 400 12px/1 var(--font-display); letter-spacing: .08em; color: var(--ink); }
+.sb details { border-top: 1px solid var(--slate); padding: 0 0 2px; }
+.sb summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 10px 0; cursor: pointer;
+  font: 400 12px/1 var(--font-display); letter-spacing: .08em; color: var(--ink); }
+.sb summary::-webkit-details-marker { display: none; }
+.sb summary::before { content: '▸'; width: 10px; color: var(--ink-dim); }
+.sb details[open] > summary::before { content: '▾'; }
+.sb summary .dot { width: 6px; height: 6px; border-radius: 50%; background: #ffd36a; }
+.sb summary .dot[hidden] { display: none; }
+.sb details > :last-child { margin-bottom: 8px; }
 .sb .note { color: var(--ink-dim); font-size: 11px; margin: -2px 0 6px; }
 .sb .row { display: grid; grid-template-columns: 1fr auto 26px; align-items: center; gap: 4px 8px; margin: 6px 0; }
 .sb .row label { color: var(--ink); font-size: 12px; }
@@ -127,8 +134,17 @@ export function createSandboxPanel(tune, defaults, hooks) {
   const out = el('textarea', { readOnly: true, hidden: true });
   panel.append(out);
 
+  // Each group is a collapsible submenu (Jordan, 2026-11-30); which are open is kept per browser. A dot marks a closed
+  // group that holds changed values.
+  const OPEN_STORE = STORE + '.open';
+  let opened; try { opened = JSON.parse(localStorage.getItem(OPEN_STORE) || 'null'); } catch {}
+  opened ??= Object.fromEntries(LEVERS.map(g => [g.group, !!g.open]));
   for (const g of LEVERS) {
-    const sec = el('section', {}, el('h3', { textContent: g.group }));
+    const dot = el('span', { className: 'dot', hidden: true, title: 'Has changed values' });
+    const sec = el('details', { open: !!opened[g.group] }, el('summary', {}, el('span', { textContent: g.group }), dot));
+    sec.addEventListener('toggle', () => { opened[g.group] = sec.open; try { localStorage.setItem(OPEN_STORE, JSON.stringify(opened)); } catch {} });
+    const keys = g.items.filter(it => it.key).map(it => it.key);
+    refresh.push(() => { dot.hidden = !keys.some(k => tune[k] !== defaults[k]); });
     if (g.note) sec.append(el('div', { className: 'note', textContent: g.note }));
     for (const it of g.items) {
       if (it.action) {
@@ -200,6 +216,7 @@ export function createSandboxPanel(tune, defaults, hooks) {
   }, true);
   // keep the game's keys and swipes from reacting to the panel's own controls
   for (const t of ['keydown', 'keyup']) panel.addEventListener(t, e => e.stopPropagation());
+  for (const f of refresh) f();
   document.body.append(toggleBtn, panel);
   hooks.apply();
   return {
