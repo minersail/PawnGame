@@ -328,5 +328,20 @@ const deathMenu = run(`(() => { use('First Steps'); let called = 0; const keep =
   const p = pose(0); killPlayerBy(null, 0, p, null, 0, arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], 0));
   step(DEATH_MENU - 0.05); const early = called; step(DEATH_MENU + 0.05); onDeathMenu = keep; return { early, called }; })()`);
 check('death: the pause menu opens after the death animation (DEATH_MENU), not straight away', deathMenu.early === 0 && deathMenu.called === 1, JSON.stringify(deathMenu));
+// ---- badges (design/badges.md) ----
+const badges = run(`(() => { globalThis.showBanner = () => {}; for (const k in badgeStore) delete badgeStore[k];
+  const win = (opts) => { use('First Steps'); step(0); Object.assign(state, { taken: opts.kills, chipCount: 0 }); if (opts.hurt) { state.hp -= 1; step(0.5); }
+    state.sq = LV.goal.sq.slice(); state.act = null; state.dead = null; checkGoal(opts.at); return { got: state.badgeResult.list.filter(b => b.state === 'got').map(b => b.key).join(), bonus: state.badgeResult.bonus, chips: state.chipCount }; };
+  const out = { lockedBefore: !hardOpen(LEVELS[0]) };
+  out.a = win({ kills: 2, hurt: true, at: 30 });            // just a clear: hurt, 2 of 3, too slow
+  out.unlocked = hardOpen(LEVELS[0]);
+  out.b = win({ kills: 3, hurt: false, at: 10 });           // everything; Clear already paid
+  out.c = win({ kills: 3, hurt: false, at: 10 });           // again: no bonus
+  out.timer = (() => { use('Turn the Blade'); state.freshLevel = true; startLevel(0); const a = state.runStart; step(INTRO_ZOOM / 2); const b = state.runStart; step(INTRO_ZOOM + 0.1); return [a, b, state.runStart]; })();
+  out.all = Object.keys(SWIFT).length === 4 && ['First Steps', 'Double Step', 'Turn the Blade', 'Combinations'].every(n => hasBadges(LEVELS.find(L => L.name === n))) && !hasBadges(LEVELS.find(L => L.sandbox)) && !hasBadges(LEVELS[4]);
+  return out; })()`);
+check('badges: Hard locked until a Normal clear; Clear pays 5 once; Flawless, Sweep and Swift pay 10, 10, 15 the first time; the clock starts after the intro zoom; tutorials only',
+  badges.lockedBefore && badges.a.got === 'clear' && badges.a.bonus === 5 && badges.unlocked && badges.b.got === 'clear,flawless,sweep,swift' && badges.b.bonus === 35 && badges.b.chips === 0
+  && badges.c.bonus === 0 && badges.timer[0] === null && badges.timer[1] === null && badges.timer[2] > 0 && badges.all, JSON.stringify(badges));
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);

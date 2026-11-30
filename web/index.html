@@ -221,6 +221,31 @@
   .ledger .buy.no { background: #14301c; color: #6fa070; box-shadow: 0 3px 0 #22140e; }
   .ledger .buy.max { background: transparent; border-color: transparent; box-shadow: none; color: #a88660; font-size: 11px; letter-spacing: .15em; }
   .ledger.felt .btn.go { margin-top: 14px; }
+  /* Badges (placeholder glyphs until the art thread's icons): the HUD tracker, the win screen's list, level select pips */
+  .badges { display: flex; gap: 6px; justify-content: flex-end; font: 400 12px var(--font-mono); }
+  .badges[hidden], .label[hidden] { display: none; }
+  .bdg { display: inline-flex; align-items: center; gap: 3px; color: #f2dc6b; position: relative; }
+  .bdg .g { display: inline-grid; place-items: center; width: 18px; height: 18px; background: #3d2516; border: 1px solid #c9a227; font-size: 11px; line-height: 1; }
+  .bdg .t { color: var(--ink); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .bdg.lost { color: #56463a; }
+  .bdg.lost .g { border-color: #3a2f2a; background: #1b1410; }
+  .bdg.lost .t { color: #56463a; }
+  .bdg.lost-now .g { animation: badge-crack 0.4s steps(4); }
+  @keyframes badge-crack { 0% { transform: scale(1); background: #a8443a; } 40% { transform: scale(1.4) rotate(-8deg); } 100% { transform: scale(1); } }
+  .bdg.done::after { content: '\2714'; position: absolute; top: -6px; left: 12px; font-size: 9px; color: #9fd0a2; }
+  .banner .badge-list { display: flex; flex-direction: column; gap: 6px; min-width: 220px; padding: 10px 14px; background: color-mix(in srgb, #3d2516 92%, transparent);
+    border: 3px solid #22140e; box-shadow: inset 0 0 0 2px #5e3b22; }
+  .banner .badge-list[hidden] { display: none; }
+  .banner .badge-list .bdg { justify-content: space-between; gap: 10px; font: 400 13px var(--font-display); letter-spacing: .08em; }
+  .banner .badge-list .bdg .nm { flex: 1; text-transform: uppercase; }
+  .banner .badge-list .bdg .plus { color: #f2dc6b; font: 400 12px var(--font-mono); }
+  .banner .badge-list .bdg.new { opacity: 0; animation: badge-in 0.3s steps(4) forwards; }
+  @keyframes badge-in { 0% { opacity: 1; transform: scale(0.4); } 70% { opacity: 1; transform: scale(1.15); } 100% { opacity: 1; transform: scale(1); } }
+  .ledger .row .bp { display: flex; gap: 3px; }
+  .ledger .row .bp i { width: 8px; height: 8px; background: #2c1a10; border: 1px solid #5e3b22; }
+  .ledger .row .bp i.on { background: #f2dc6b; border-color: #c9a227; }
+  .ledger .row:disabled { opacity: 0.5; cursor: default; }
+  .ledger .seg button:disabled { opacity: 0.45; cursor: default; }
   /* Loading screen between levels (art thread, 2026-11-29, Jordan picked "hopping pawn"): the level number and name,
      and a pixel pawn hopping along four board squares. CSS only (transform and opacity), so it keeps moving while the
      level bakes on the main thread. */
@@ -274,11 +299,14 @@
   <span id="stamina" class="stat">◆◆◆</span>
   <span class="label">Chips</span>
   <span id="chips" class="stat" title="This level / banked">0</span>
+  <span class="label" id="badges-label" hidden>Badges</span>
+  <span id="badges" class="badges" hidden></span>
 </div>
 
 <div id="flash" class="flash" hidden></div>
 <div id="banner" class="banner" hidden>
   <div class="banner-title" id="banner-title">Cut down</div>
+  <div class="badge-list" id="banner-badges" hidden></div>
   <div class="row">
     <button type="button" id="next">Next level</button>
     <button type="button" id="restart">Replay <kbd>R</kbd></button>
