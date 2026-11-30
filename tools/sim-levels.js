@@ -233,6 +233,9 @@ const leap = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [6,
   return { modes: modes.join('>'), hp: state.hp, you: state.sq.join(), knight: e.sq.join(), stunned: state.pStunUntil > 0, tell: KNIGHT_TELL }; })()`);
 check('knight: tell, then a leap along the L to the free square nearest you; on its path you take 1, are knocked aside and stunned',
   /ktell>leap>swing/.test(leap.modes) && leap.hp === 4 && leap.you !== '6,5' && leap.you.endsWith(',5') && ['5,5', '7,5'].includes(leap.knight) && leap.knight !== leap.you && leap.stunned, JSON.stringify(leap));
+const onYou = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [7, 5]; state.phi = phiOf([0, -1]);
+  runFor(e, 0, 0.8 + 0.45 + 0.05); return { hp: state.hp, you: state.sq.join(), knight: e.sq.join() }; })()`);
+check("knight: it lands on the player's square when it can, and shoves the player off it", onYou.knight === '7,5' && onYou.you !== '7,5' && onYou.hp === 4, JSON.stringify(onYou));
 const leapDash = run(`(() => { const e = placeKnight([6, 3], [0, 1]); state.sq = [6, 5]; state.phi = phiOf([0, -1]);
   runFor(e, 0, 0.8 + 0.45 + 0.1, t => { if (e.mode === 'leap' && !state.act) { state.act = { kind: 'dash', dir: [0, -1], t0: t - 0.05 }; } if (state.act?.kind === 'dash') state.act.t0 = t - 0.05; });
   return { hp: state.hp }; })()`);
@@ -260,11 +263,11 @@ check('knight: the rider strikes on the side the player is on', sideOf([5, 6]) =
 const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = [6, 9]; state.taken = 0;
   const w1 = wound(e, 'a', 1), m1 = e.mounted, w2 = wound(e, 'b', 1), m2 = e.mounted;
   runFor(e, 1, 1 + RIDER_FALL + 0.1); const r = enemies.find(x => x.def?.rider);
-  const out = { w1, m1, w2, m2, rider: r ? { mode: r.mode, sq: r.sq.join(), still: r.def.still, dir: r.dir.join() } : null };
+  const out = { w1, m1, w2, m2, rider: r ? { type: r.type, mode: r.mode, sq: r.sq.join(), still: r.def.still, dir: r.dir.join() } : null };
   e.mode = 'idle'; e.rested = 0; e.t0 = 2; runFor(e, 2, 2.05); out.tellPace = KNIGHT_TELL * knightPace(e);
   out.w3 = wound(e, 'c', 3); out.w4 = wound(e, 'd', 3); return out; })()`);
-check('knight: the 2nd hit knocks the rider off; it gets up beside the knight as a marching pawn; unseated it tells at 75%; the 4th hit kills',
-  !unseat.w1 && unseat.m1 && !unseat.w2 && !unseat.m2 && unseat.rider && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w3 && unseat.w4, JSON.stringify(unseat));
+check('knight: the 2nd hit knocks the rider off; it gets up beside the knight as a marching spear pawn; unseated it tells at 75%; the 4th hit kills',
+  !unseat.w1 && unseat.m1 && !unseat.w2 && !unseat.m2 && unseat.rider && unseat.rider.type === 'spear' && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w3 && unseat.w4, JSON.stringify(unseat));
 }
 // ---- poker chips (design/combinations-and-chips.md) ----
 const chips = run(`(() => { use('Sandbox'); SANDBOX_ON = false; applyTune(); clearEnemies(); state.phase = 'play'; state.dead = null; state.act = null;

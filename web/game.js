@@ -214,8 +214,8 @@ let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
 const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight'];
-const POOL = TYPES.flatMap(type =>   // (a knight's rider becomes a pawn once it is knocked off, so each knight brings a pawn)
-  Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type || type === 'pawn' && e.type === 'knight').length))).fill(type));
+const POOL = TYPES.flatMap(type =>   // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one)
+  Array(Math.max(0, ...BAKED.map(L => L.pool?.[type] ?? L.enemies.filter(e => e.type === type || type === 'spear' && e.type === 'knight').length))).fill(type));
 const ENEMIES = POOL.length;
 const inBoard = (x, z) => LV.has.has(x + ',' + z);
 const isGoal = (x, z) => x === LV.goal.sq[0] && z === LV.goal.sq[1];
@@ -254,11 +254,14 @@ const KNIGHT_MOVES = [[1, -2], [-1, -2], [2, -1], [-2, -1], [2, 1], [-2, 1], [1,
 // The rider's spear (Jordan, 2026-11-30: the sword couldn't reach) sweeps one side, the side the player is on (straight
 // ahead or behind: either). Its geometry decides what it hits (Jordan); these are the squares a pawn standing on them gets
 // hit on (tools/sim-levels.js checks them against the sweep), in the knight's frame (x right, -z ahead) for side +1: the
-// three beside it, plus two out level with it and two out one back (the grip sits behind the knight's centre).
-const RIDER_SQUARES = [[1, -1], [1, 0], [1, 1], [2, 0], [2, 1]];
+// three beside it, plus the one two out level with it.
+const RIDER_SQUARES = [[1, -1], [1, 0], [1, 1], [2, 0]];
 const RIDER_PIVOT = [0, 1.02, 0.6];   // the rider's seat (boss-art KNIGHT.saddle)
 const RIDER_GRIP = side => [side * 0.24, 1.44, 0.6];   // boss-art riderGrip: the spear turns about the vertical through it
-const SPEAR_REACH = 2.25, SPEAR_PITCH = 0.2, SPEAR_AIM = { rest: 0.3, front: 1.1, back: -0.62 };   // boss-art RIDER_SPEAR
+// (Jordan, 2026-11-30: four squares, the three beside it and the one two out level with it. The art's spear reaches 2.25
+// from the grip and sweeps to -0.62; shortened to 2.2 (drawn to match) and stopped at -0.45 it takes exactly those four,
+// with the length anywhere from 2.16 to 2.24, which sim-levels checks)
+let SPEAR_REACH = 2.2; const SPEAR_ART_REACH = 2.25, SPEAR_PITCH = 0.2, SPEAR_AIM = { rest: 0.3, front: 1.1, back: -0.45 };
 const KNIGHT_TOP = 2.1, RIDER_FALL = 0.35;
 const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : 1, maxHp = e => maxHpOf(e.type);
 // The pawn brute: a bigger pawn with a warhammer, on one square. Its swing sweeps every square round it but the one
@@ -1056,11 +1059,26 @@ const swingLength = e => e.boss ? BRUTE_SWING : ENEMY_SWING;
 // ---- the knight ----
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 const knightPace = e => e.mounted ? 1 : KNIGHT_FAST;
-// Where it may land: a chess move onto a walkable square with no piece on it (the player counts), nearest the player first
+// Where it may land: a chess move onto a walkable square no enemy holds, nearest the player first; the player's own
+// square most of all (Jordan, 2026-11-30: it lands on you and knocks you off it)
 function knightDests(e) {
-  const busy = enemySquares(e), you = new Set(playerSquares()), d2 = q => (q[0] - state.sq[0]) ** 2 + (q[1] - state.sq[1]) ** 2;
+  const busy = enemySquares(e), d2 = q => (q[0] - state.sq[0]) ** 2 + (q[1] - state.sq[1]) ** 2;
   return KNIGHT_MOVES.map(([a, b]) => [e.sq[0] + a, e.sq[1] + b])
-    .filter(q => walkable(...q) && !busy.has(sqKey(...q)) && !you.has(sqKey(...q))).sort((p, q) => d2(p) - d2(q));
+    .filter(q => walkable(...q) && !busy.has(sqKey(...q))).sort((p, q) => d2(p) - d2(q));
+}
+// The player on the knight's landing square is shoved off it: aside of the way it came in if it can, else to any free
+// square round it (it always moves; with none free it stays, PLACEHOLDER)
+function displacePlayer(e, now) {
+  knockAside(e.minor, now);
+  if (!same(state.sq, e.sq)) return;
+  const busy = enemySquares(e), ring = [[e.minor[0], e.minor[1]], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+  const d = ring.find(([a, b]) => walkable(e.sq[0] + a, e.sq[1] + b) && !busy.has(sqKey(e.sq[0] + a, e.sq[1] + b)));
+  if (!d) return;
+  const q = [e.sq[0] + d[0], e.sq[1] + d[1]], a = state.act;
+  if (a && (a.kind === 'swing' || a.kind === 'parry')) state.phi += turnOf(a);
+  state.act = null; state.carry = null;
+  state.knock = { dx: (state.sq[0] - q[0]) * SQ, dz: (state.sq[1] - q[1]) * SQ, t0: now, dur: 0.18 };
+  state.sq = q;
 }
 // The L's two legs: 2 squares along `major`, then 1 along `minor`
 function knightLegs(from, to) {
@@ -1073,7 +1091,7 @@ function knightPath(e, k) {
   return [e.from[0] + a * e.major[0] + b * e.minor[0], e.from[1] + a * e.major[1] + b * e.minor[1]];
 }
 // The second hit knocks the rider off: it falls onto a free square beside the knight (straight sides first) and gets
-// up as a marching pawn facing away (PLACEHOLDER), once its fall is over
+// up as a marching spear pawn facing away (PLACEHOLDER), once its fall is over
 function unseat(e, now) {
   e.mounted = false;
   const busy = occupied(), ring = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
@@ -1084,11 +1102,11 @@ function unseat(e, now) {
 function riderGetsUp(e, now) {
   const f = e.riderFall; f.done = true;
   if (!f.sq) return;   // nowhere to land: it is lost (PLACEHOLDER)
-  const r = enemies.find(x => x.type === 'pawn' && x.mode === 'off' && !x.cut && !x.def?.after);
+  const r = enemies.find(x => x.type === 'spear' && x.mode === 'off' && !x.cut && !x.def?.after);   // a spear pawn (Jordan)
   if (!r) return;
   const dx = f.sq[0] - e.sq[0], dz = f.sq[1] - e.sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
-  r.def = { type: 'pawn', sq: f.sq.slice(), dir, still: false, rider: true };
+  r.def = { type: 'spear', sq: f.sq.slice(), dir, still: false, rider: true };
   Object.assign(r, { mode: 'drop', sq: f.sq.slice(), dir, t0: now - 0.4, wait: ewait(0.4, 1), stunUntil: 0, rested: now + 0.6, stuckSince: null, dirty: true, hp: 1, hitBy: null });
 }
 function stepKnight(e, now) {
@@ -1098,7 +1116,7 @@ function stepKnight(e, now) {
   if (e.mode === 'drop' && now - e.t0 >= 0.75) Object.assign(e, { mode: 'idle', t0: now, rested: now + KNIGHT_REST * pace });
   if (e.mode === 'leap' && now - e.t0 >= KNIGHT_LEAP) {
     Object.assign(e, { sq: e.land.slice(), dir: e.minor.slice(), t0: now });
-    if (same(state.sq, e.sq) && !state.dead) knockAside(e.minor, now);   // the player stepped onto its landing
+    if (same(state.sq, e.sq) && !state.dead) displacePlayer(e, now);   // the player is still on its landing square
     if (e.mounted) {   // the rider strikes on the side the player is on
       const lat = (state.sq[0] - e.sq[0]) * -e.dir[1] + (state.sq[1] - e.sq[1]) * e.dir[0];   // > 0: on its right
       Object.assign(e, { mode: 'swing', side: lat > 0 ? 1 : lat < 0 ? -1 : Math.random() < 0.5 ? 1 : -1, struck: false, blocked: false });
@@ -1628,7 +1646,7 @@ function riderSwing(t) {
   if (a < 0.4) return { aim: front + (back - front) * ease(a / 0.4), slashing: true };
   return { aim: back + (rest - back) * ease((a - 0.4) / 0.6), slashing: false };
 }
-const KNIGHT_TS = []; for (let t = 0.45; t <= SPEAR_REACH + 1e-6; t += 0.15) KNIGHT_TS.push(t);   // contact along the spear from the grip
+const knightTs = () => { const ts = []; for (let t = 0.45; t <= SPEAR_REACH + 1e-6; t += 0.1) ts.push(t); return ts; };   // contact along the spear from the grip
 function knightPose(e, now) {
   let [x, z] = toRender(e.sq), y = 0, phi = phiOf(e.dir), pitch = 0, roll = 0, aim = SPEAR_AIM.rest, slashing = false;
   const u = now - e.t0, pace = knightPace(e);
@@ -1656,7 +1674,7 @@ function knightPose(e, now) {
   // chest height out at the squares). The geometry decides what it hits (Jordan, 2026-11-30), and RIDER_SQUARES marks
   // every square it reaches
   const bladeAt = t => add([x, y, z], mv(A, [grip[0] + out[0] * t, 0.75, grip[2] + out[2] * t]));
-  return { x, y, z, A, grip: RIDER_PIVOT, swordA: I3, spearA, side, slashing: slashing && !e.blocked, phi, now, sdf: knightSDF, weapon: KNIGHT_TS, weaponR: 0.12, bladeAt };
+  return { x, y, z, A, grip: RIDER_PIVOT, swordA: I3, spearA, side, slashing: slashing && !e.blocked, phi, now, sdf: knightSDF, weapon: knightTs(), weaponR: 0.12, bladeAt };
 }
 // The unseated rider (the knight's weapon part): it tips over sideways and drops from the saddle onto its square over
 // RIDER_FALL s (the art thread's knock-off), then is gone; a pawn takes its place there
@@ -2637,7 +2655,7 @@ function start() {
           if (!e.mounted) { if (!riderOff(e, p.now, rig)) rig.set(sword, ...HIDDEN); } else rig.child(sword, body, I3, swordAt, swordAt);
           for (const sd of [1, -1]) {
             const g = add(EREST(e.i), RIDER_GRIP(sd)), part = `${body}spear${sd > 0 ? 'R' : 'L'}`;
-            if (e.mounted && (ep.side ?? 1) === sd) rig.child(part, body, ep.spearA, g, g); else rig.set(part, ...HIDDEN);
+            if (e.mounted && (ep.side ?? 1) === sd) rig.child(part, body, K.M.mul(ep.spearA, uniform(SPEAR_REACH / SPEAR_ART_REACH)), g, g); else rig.set(part, ...HIDDEN);
           }
         } else if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
         else if (armed) rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
