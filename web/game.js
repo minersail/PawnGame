@@ -155,6 +155,7 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
       else if (c === 'N') L.enemies.push({ type: 'knight', sq: [x, z], dir: DOWN, still: true });    // the knight boss, facing down
       else if (c === 'I') L.enemies.push({ type: 'bishop', sq: [x, z], dir: DOWN, still: true });    // the bishop boss
       else if (c === 'T') L.enemies.push({ type: 'rook', sq: [x, z], dir: DOWN, still: true });      // the rook boss (a tower: R is an archer)
+      else if (c === 'Q') L.enemies.push({ type: 'queen', sq: [x, z], dir: DOWN, still: true });     // the queen boss
     });
     L.grid.push(g);
   });
@@ -188,9 +189,13 @@ LEVELS.push(fromMap('The Long Diagonal', Array.from({ length: 10 }, (_, z) => z 
 // the oil to burn. PLACEHOLDER: its name and layout
 LEVELS.push(fromMap('Boiling Point', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '...T......' : z === 3 ? 'r.........' : z === 4 ? '........d.' : z === 5 ? '.d........' : z === 6 ? '.........l' : z === 9 ? '.....@....' : '..........'), 5,
   { intro: ['The rook slides in straight lines, spilling burning oil. If it sees you down a row or column, it charges through you.', 'Hit it and oil erupts all round it. Five hits bring it down.'] }));
+// The queen boss's demo stage (Jordan, 2026-12-24): two guards block two of its sightlines, and the start is out of its sight.
+// PLACEHOLDER: its name and layout
+LEVELS.push(fromMap("Queen's Riposte", ['.....G....', '..........', '...Q......', '..........', '..........', '......d...', '...d......', '..........', '..........', '......@...'], 3,
+  { guard: [[6, 5], [3, 6]], intro: ['The queen sees along every row, column and diagonal until a piece blocks it. Come within a square of her sight and she flies past you, then swings.', 'Parry the swing for a long opening. Eight hits bring her down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1,
-    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1 } } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1,
+    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1 } } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -238,7 +243,7 @@ let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook'];
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook', 'queen'];
 // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one, steel with a steel knight).
 // Steel variants get slots of their own, baked in the steel ramp: POOL_STEEL[i] says which.
 const slotsFor = (L, type, steel) => L.pool ? (steel ? L.pool.steel?.[type] : L.pool[type]) ?? 0
@@ -322,7 +327,17 @@ const ROOK_MAX = ROOKS ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(
 // that takes a cut and stands flinches, and its heart meter shows.
 const STEEL_CHIPS = 2;
 const STEEL = { hp: 2, move: 0.8, wind: 0.9, damage: 2 }, STEEL_HEARTS = 4, FLINCH = 0.25;   // extra hearts baked per steel slot (the HP lever's top)
-const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
+// The queen boss (Jordan, 2026-12-24): 8 HP. She sees as a chess queen does, every way until a piece or wall blocks it, and
+// those squares are always marked. She holds still until the player is within one square of a marked one; then she flies down that line
+// to just past the player, swings her sword in a large arc at them (1 damage), pauses for a second and flies off a random way. She never
+// goes over a piece. Faster from 4 HP; from 2 HP she flies past and swings twice before the pause. A parried swing's
+// stun comes first and the whole pause after it, so neither eats the other. (P): a placeholder with a Sandbox lever.
+const QUEEN_HP = 8, QUEEN_FAST_HP = 4, QUEEN_TWICE_HP = 2, QUEEN_TOP = 2.5, QUEEN_ARC = 2.6;   // the blade sweeps ±149° about the player's way, as the brute's hammer
+let QUEEN_PAUSE = 1, QUEEN_TELL = 0.2, QUEEN_SQ = 0.09, QUEEN_WINDUP = 0.45, QUEEN_REST = 0.8, QUEEN_FAST = 0.65;   // the pause; then (P) the lean before she flies, seconds a square, the swing's tell, the rest after flying off, and her times from 4 HP
+const QUEEN_TRAIL = 2.4;   // radians her blade's arc trails it, in the danger marks' red (PLACEHOLDER look)
+const QUEEN_SLASH = 0.26, QUEEN_RECOVER = 0.2, QUEEN_HAND = [0.26, 0.8, -0.24], QUEEN_BLADE = 1.62;   // PLACEHOLDER
+const QUEEN_MAX = POOL.includes('queen') ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'queen')).map(L => L.w + L.h - 2 + 2 * (Math.min(L.w, L.h) - 1))) : 0;   // the most squares she can see: her danger pips
+const maxHpOf = type => type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
 const heartsOf = (type, steel) => maxHpOf(type) + (steel ? STEEL_HEARTS : 0);
 const tellK = e => e?.steel ? STEEL.wind : 1, paceOf = e => e?.steel ? STEEL.move : 1, dmgK = e => e?.steel ? STEEL.damage : 1;
 const windupOf = e => ENEMY_WINDUP * tellK(e);   // an enemy's swing wind-up
@@ -498,6 +513,7 @@ const PK = 0.5;
 const EREST = i => [30 + 3 * i, 0, 40];
 // Squares an enemy threatens, in its own frame (x right, -z ahead): a pawn's front three, the brute's seven
 const threatOffsets = type => type === 'knight' ? KNIGHT_MOVES
+  : type === 'queen' ? Array.from({ length: QUEEN_MAX }, (_, k) => [0.3 * Math.floor(k / 13), -1 - k % 13])   // baked in short rows; each placed on its own square
   : type === 'rook' ? Array.from({ length: ROOK_MAX }, (_, k) => [0, -1 - k])
   : type === 'bishop' ? Array.from({ length: DIAG_MAX }, (_, k) => [0, -1 - k])   // baked in a row; each pip is placed on its own square
   : type === 'brute'
@@ -530,7 +546,7 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5, bishop: 5, rook: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5, bishop: 5, rook: 5, queen: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
@@ -564,7 +580,7 @@ function sculptPawn(S, ramp, tag, fine, [x, y, z] = [0, 0, 0], k = 1) {
   S.ball([x, y + 2.55 * PK * k, z], 0.55 * PK * k, ramp, { res: r[1] * k, tag });
 }
 
-const HANDOF = e => e?.type === 'knight' ? RIDER_PIVOT : e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
+const HANDOF = e => e?.type === 'queen' ? QUEEN_HAND : e?.type === 'knight' ? RIDER_PIVOT : e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
 const hasWeapon = type => !['checker', 'bishop', 'rook'].includes(type);   // these have no weapon part
 
 // A sword with its grip at [hx, hy, hz], blade straight up
@@ -639,7 +655,7 @@ function bakeWorld() {
   // Blob shadows first (thin dark discs just above the board), so nothing bakes a shadow onto them
   S.lathe([0, 0.005, 0], 0.01, 0.42, { r: [6, 6] }, { res: 0.05, tag: 'shadow' });
   S.bake();
-  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : POOL[i] === 'knight' ? 1.5 : POOL[i] === 'bishop' || POOL[i] === 'rook' ? 1.35 : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
+  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : POOL[i] === 'knight' ? 1.5 : ['bishop', 'rook', 'queen'].includes(POOL[i]) ? 1.35 : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
   // Danger marks: a small red pip on each square an enemy threatens (baked facing -z, turned by the rig): a pawn's
   // front three; the brute's seven (all but straight behind)
   for (let i = 0; i < ENEMIES; i++) {
@@ -670,6 +686,8 @@ function bakeWorld() {
       continue;
     }
     if (POOL[i] === 'rook') { BOSS.sculptRook(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptRookOil(S, EREST(i), `e${i}oil`); S.bake(); continue; }
+    if (POOL[i] === 'queen') { BOSS.sculptQueen(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptQueenSword(S, rm, add(EREST(i), QUEEN_HAND), `e${i}sword`, QUEEN_BLADE); S.bake();
+      FX.sculptSwingArcCells(S, GHOST_REST(i, 0), `e${i}arc`, ARC_GROUPS, { r0: 0.55, r1: 1.95, span: QUEEN_TRAIL, tones: [17, 18, 18] }); S.bake(); continue; }
     if (POOL[i] === 'bishop') {
       BOSS.sculptBishop(S, rm, EREST(i), [0, 0, -1], `e${i}`); S.bake();
       for (let k = 0; k <= DIAG_MAX; k++) { BOSS.sculptBishopGhost(S, rm, GHOST_REST(i, k), `e${i}ghost${k}`); S.bake(); }
@@ -692,7 +710,7 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : POOL[i] === 'bishop' ? BISHOP_TOP + 0.15 : POOL[i] === 'rook' ? ROOK_TOP + 0.15 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : POOL[i] === 'bishop' ? BISHOP_TOP + 0.15 : POOL[i] === 'rook' ? ROOK_TOP + 0.15 : POOL[i] === 'queen' ? QUEEN_TOP + 0.15 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
@@ -994,6 +1012,7 @@ function enemyClaims(e) {
   if (e.mode === 'charge') for (let k = 1; k <= e.chargeN; k++) out.push(sqKey(e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]));
   if (e.mode === 'jump') out.push(sqKey(e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]));
   if (e.mode === 'leap' || e.mode === 'mirage' || e.mode === 'slide') out.push(sqKey(...e.land));
+  if (e.mode === 'lunge' || e.mode === 'flee') for (const q of e.path) out.push(sqKey(...q));   // the queen's way, so nothing steps into it
   return out;
 }
 
@@ -1067,7 +1086,7 @@ function spawnEnemy(type, still, now, steel = false) {
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' || type === 'bishop' || type === 'rook' ? true : still };
+  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' || type === 'bishop' || type === 'rook' || type === 'queen' ? true : still };
   Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
   return true;
 }
@@ -1352,11 +1371,91 @@ function stepRook(e, now) {
   }
   return true;
 }
+// ---- the queen ----
+const WAYS8 = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+const cheb = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+// The squares she sees one way: up to a wall, box, pit, the goal, the edge or a piece (the player doesn't hide what is behind
+// them: PLACEHOLDER). `busy`: the other enemies' squares
+function queenLine(e, d, busy = enemySquares(e)) {
+  const out = [];
+  for (let q = [e.sq[0] + d[0], e.sq[1] + d[1]]; walkable(...q) && !busy.has(sqKey(...q)); q = [q[0] + d[0], q[1] + d[1]]) out.push(q);
+  return out;
+}
+const queenSight = e => { const busy = enemySquares(e); return WAYS8.flatMap(d => queenLine(e, d, busy)); };
+// Her attack, if the player is within one square of what she sees: the way, and the squares she flies over, the last of them next to
+// the player and past them where there is room (else short of them; with none, she swings from where she stands)
+function queenPlan(e) {
+  const busy = enemySquares(e), you = new Set(playerSquares()), all = [];
+  for (const d of WAYS8) {
+    const line = queenLine(e, d, busy);
+    if (!line.some(q => cheb(q, state.sq) <= 1)) continue;
+    const n = line.findLastIndex(q => cheb(q, state.sq) === 1 && !you.has(sqKey(...q))) + 1;
+    if (!n && cheb(e.sq, state.sq) > 1) continue;
+    const l = n ? line[n - 1] : e.sq, past = n && (l[0] - state.sq[0]) * d[0] + (l[1] - state.sq[1]) * d[1] > 0;
+    all.push({ d, path: line.slice(0, n), score: (past ? 2 : 0) + (line.some(q => same(q, state.sq)) ? 1 : 0) });
+  }
+  const top = Math.max(...all.map(o => o.score));
+  return anyOf(all.filter(o => o.score === top));
+}
+// Flying off: a random way, a random distance, 2 squares or more where there is room; never through the player
+function queenFlee(e) {
+  const busy = enemySquares(e), you = new Set(playerSquares());
+  const ways = WAYS8.map(d => { const line = queenLine(e, d, busy), k = line.findIndex(q => you.has(sqKey(...q))); return { d, line: k < 0 ? line : line.slice(0, k) }; }).filter(w => w.line.length);
+  const far = ways.filter(w => w.line.length >= 2), w = anyOf(far.length ? far : ways);
+  if (!w) return null;
+  const n = Math.min(w.line.length, 2) + Math.floor(Math.random() * Math.max(1, w.line.length - 1));
+  return { d: w.d, path: w.line.slice(0, n) };
+}
+const queenSwing = e => (QUEEN_WINDUP * tellK(e) + QUEEN_SLASH + QUEEN_RECOVER) * e.quick;
+const queenFlight = e => Math.max(0.12, e.path.length * QUEEN_SQ * e.quick);
+// e.quick: her pace, fixed as each move starts; e.left: swings still to make before she pauses
+function stepQueen(e, now) {
+  if (e.mode === 'off' || e.mode === 'dying') return false;
+  const quick = e.hp <= QUEEN_FAST_HP ? QUEEN_FAST : 1;
+  const swing = () => Object.assign(e, { mode: 'swing', t0: now, quick, swung: true, side: Math.random() < 0.5 ? 1 : -1, struck: false, blocked: false, turnFrom: e.face, face: phiOf([state.sq[0] - e.sq[0], state.sq[1] - e.sq[1]]) });
+  const tell = o => Object.assign(e, { mode: 'queenTell', t0: now, quick, turnFrom: e.face, face: o.path.length ? phiOf(o.d) : phiOf([state.sq[0] - e.sq[0], state.sq[1] - e.sq[1]]) });
+  if (e.mode === 'drop') { Object.assign(e, { face: phiOf(e.dir), quick: 1, left: 0, path: [], blocked: false }); if (now - e.t0 >= 0.75) Object.assign(e, { mode: 'idle', t0: now }); return true; }
+  if (e.mode === 'queenTell' && now - e.t0 >= QUEEN_TELL * tellK(e) * e.quick) {   // where the player is now, not where they were
+    const o = queenPlan(e);
+    if (!o) Object.assign(e, { mode: e.swung ? 'poise' : 'idle', t0: now });
+    else if (!o.path.length) swing();
+    else {
+      const at = o.path.findIndex(q => same(q, state.sq)), busy = enemySquares(e), side = [[-o.d[1], o.d[0]], [o.d[1], -o.d[0]]];
+      const open = side.find(s => at >= 0 && walkable(state.sq[0] + s[0], state.sq[1] + s[1]) && !busy.has(sqKey(state.sq[0] + s[0], state.sq[1] + s[1]))) ?? side[0];
+      Object.assign(e, { mode: 'lunge', t0: now, quick, aim: o.d, path: o.path, turnFrom: e.face, face: phiOf(o.d), swerve: at < 0 ? null : { k: at + 1, way: norm([open[0], 0, open[1]]) } });
+    }
+  }
+  if ((e.mode === 'lunge' || e.mode === 'flee') && now - e.t0 >= queenFlight(e)) {
+    e.sq = e.path[e.path.length - 1].slice(); e.minor = [e.aim[0], e.aim[0] ? 0 : e.aim[1]];
+    if (same(state.sq, e.sq)) displacePlayer(e, now);
+    if (e.mode === 'lunge') swing(); else Object.assign(e, { mode: 'idle', t0: now, rested: now + QUEEN_REST * paceOf(e) * quick });
+  }
+  if (e.mode === 'swing') {
+    if (e.blocked) Object.assign(e, { mode: 'poise', t0: e.stunUntil, left: 0 });   // the stun first, then the whole pause (Jordan, 2026-12-24); PLACEHOLDER: it ends a double
+    else if (now - e.t0 >= queenSwing(e)) {
+      e.left--;
+      const again = e.left > 0 && !state.dead && queenPlan(e);
+      if (again) tell(again); else Object.assign(e, { mode: 'poise', t0: now });
+    }
+  }
+  if (e.mode === 'poise' && now - e.t0 >= QUEEN_PAUSE && !(SANDBOX_ON && tune.freeze)) {
+    const o = queenFlee(e); e.blocked = false;
+    if (o) Object.assign(e, { mode: 'flee', t0: now, quick, aim: o.d, path: o.path, turnFrom: e.face, face: phiOf(o.d), swerve: null });
+    else Object.assign(e, { mode: 'idle', t0: now, rested: now + QUEEN_REST * paceOf(e) * quick });
+  }
+  if (e.mode === 'idle') {
+    if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze) { e.rested = Math.max(e.rested ?? 0, now + 0.3); return true; }
+    if (state.dead || state.phase === 'won' || now < (e.rested ?? 0)) return true;
+    const o = queenPlan(e);
+    if (o) { e.left = e.hp <= QUEEN_TWICE_HP ? 2 : 1; e.swung = false; tell(o); }
+  }
+  return true;
+}
 // ---- hot oil ----
 // state.oil: { sq, t0, k (its drawn slot) }, one a square (fresh oil replaces old); state.lobs: { from, to, t0, k }
 const oilAge = (o, now) => now - o.t0;
 const oilBurns = (o, now) => oilAge(o, now) < OIL_BURN, oilSlick = (o, now) => !oilBurns(o, now) && oilAge(o, now) < OIL_BURN + OIL_SLICK;
-const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'ktell', 'boltTell', 'mirageTell'];   // modes with a piece on its square, not in the air or rushing
+const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'ktell', 'boltTell', 'mirageTell', 'queenTell', 'poise'];   // modes with a piece on its square, not in the air or rushing
 // An enemy's hop off a slick square is slowed as the player's is (hopLength); PLACEHOLDER: charges, jumps and leaps aren't
 const slowOff = (e, now) => { const o = oilAt(e.sq); return o && oilSlick(o, now) ? OIL_SLOW : 1; };
 const oilAt = sq => state.oil?.find(o => same(o.sq, sq));
@@ -1414,6 +1513,7 @@ function stepEnemies(now) {
     if (e.type === 'knight' && stepKnight(e, now)) continue;
     if (e.type === 'bishop' && stepBishop(e, now)) continue;
     if (e.type === 'rook' && stepRook(e, now)) continue;
+    if (e.type === 'queen' && stepQueen(e, now)) continue;
 
     if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
     if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW * tellK(e)) {   // the arrow leaves the string
@@ -1498,7 +1598,7 @@ function arrowBlade(a, now) {
   return { x, y: ARROW_Y, z, A: I3, grip: [0, 0, 0], swordA: K.M.rot([a.dir[1], 0, -a.dir[0]], Math.PI / 2), now };
 }
 const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), -ART.ARROW.tip);
-const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap', 'boltTell', 'mirageTell', 'mirage', 'slideTell', 'slide'];
+const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap', 'boltTell', 'mirageTell', 'mirage', 'slideTell', 'slide', 'queenTell', 'lunge', 'poise', 'flee'];
 // Fly each arrow from prevNow to now in sub-steps: off the board it is gone; an archer's arrow meets the player's
 // shield (a parry sends it back the way the player faces after the parry, twice as fast) or the player (1 damage);
 // a parried arrow cuts down the first enemy it meets.
@@ -1574,7 +1674,7 @@ const BADGES = [{ key: 'clear', name: 'Clear', bonus: 5 }, { key: 'flawless', na
 const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 },
   'Combinations': { normal: 20, hard: 26 }, 'The Arena': { normal: 56, hard: 120 }, 'The Gauntlet': { normal: 30, hard: 38 },
   'Crate Rooms': { normal: 50, hard: 62 }, 'Islands': { normal: 40, hard: 50 }, 'Spike Courtyard': { normal: 28, hard: 57 },
-  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 30, hard: 45 }, 'Boiling Point': { normal: 40, hard: 60 } };   // (the last two: guesses until they are played)
+  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 30, hard: 45 }, 'Boiling Point': { normal: 40, hard: 60 }, "Queen's Riposte": { normal: 45, hard: 70 } };   // (the last three: guesses until they are played)
 const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';
@@ -1807,6 +1907,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET,
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
   rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
+  queenPause: QUEEN_PAUSE, queenTell: QUEEN_TELL, queenSq: QUEEN_SQ, queenWindup: QUEEN_WINDUP, queenRest: QUEEN_REST, queenFast: QUEEN_FAST,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
 const tune = { ...TUNE_DEFAULTS };
 // The upgrade shop (design thread, 2026-11-30; design/shop-pause-steel.md): ten tracks of small steps, bought in order
@@ -1852,10 +1953,11 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun + 0.1 * u.stun;
-  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute });
+  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute, queen: t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
   BISHOP_REST = t.bishopRest; BISHOP_BOLT_TELL = t.boltTell * t.windup; BISHOP_BOLT_SPEED = t.boltSpeed;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
+  QUEEN_PAUSE = t.queenPause; QUEEN_TELL = t.queenTell * t.windup; QUEEN_SQ = t.queenSq; QUEEN_WINDUP = t.queenWindup * t.windup; QUEEN_REST = t.queenRest; QUEEN_FAST = t.queenFast;
   ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
   ROOK_LOBS = t.rookLobs; ROOK_RADIUS = t.rookRadius; OIL_BURN = t.oilBurn; OIL_SLICK = t.oilSlick; OIL_SLOW = t.oilSlow;
   Object.assign(STEEL, { hp: t.steelHp, move: t.steelMove, wind: t.steelWind });
@@ -2092,9 +2194,42 @@ function rookPose(e, now) {
   return { x: x + shake * d[1], y, z: z + shake * d[0], A, grip: [0, 0, 0], swordA: I3, slashing: false, phi: 0, now, sdf: rookSDF, weapon: [], weaponR: 0 };
 }
 function rookSDF([x, y, z]) { return Math.max(Math.hypot(x, z) - 0.47, Math.abs(y - ROOK_TOP / 2) - ROOK_TOP / 2); }
+// The queen: she leans into her flight and swerves round a player in the way; her swing coils back, sweeps right round and
+// unwinds; in her pause the sword drops and she sags, open. Parried, the blade springs up and she rocks back
+function queenPose(e, now) {
+  let [x, z] = toRender(e.sq), y = 0, pitch = 0, sweep = -0.35, lean = 0.3, slashing = false, sy = 1;
+  const u = Math.max(0, now - e.t0), q = e.quick ?? 1, to = e.face ?? phiOf(e.dir), by = wrapAngle(to - (e.turnFrom ?? to)), turn = s => to - by * (1 - ease(Math.min(1, u / s)));
+  let phi = to;
+  if (e.mode === 'drop') { if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); } }
+  else if (e.mode === 'queenTell') { const T = QUEEN_TELL * tellK(e) * q, w = Math.min(1, u / T); phi = turn(T); pitch = -0.22 * ease(w); sy = 1 - 0.06 * w; }
+  else if (e.mode === 'lunge' || e.mode === 'flee') {
+    const f = Math.min(1, u / queenFlight(e)), k = e.path.length * (e.mode === 'flee' ? easeOut(f) : ease(f)), s = e.swerve ? Math.max(0, 1 - Math.abs(k - e.swerve.k)) : 0, off = 0.75 * SQ * s * s * (3 - 2 * s);
+    x += e.aim[0] * SQ * k; z += e.aim[1] * SQ * k; if (off) { x += e.swerve.way[0] * off; z += e.swerve.way[2] * off; }
+    y = 0.3 * Math.sin(Math.PI * f); phi = turn(0.1); pitch = 0.34 * Math.sin(Math.PI * Math.min(1, f * 1.1)); sweep = -0.35 - 0.9 * f * (1 - f); lean = 0.3 + 0.9 * Math.sin(Math.PI * f);
+  } else if (e.mode === 'swing') {
+    const W = QUEEN_WINDUP * tellK(e) * q, S = QUEEN_SLASH * q, flat = Math.PI / 2, s0 = e.side * QUEEN_ARC;
+    phi = turn(0.6 * W);
+    if (u < W) { const w = ease(u / W); sweep += (s0 - sweep) * w; lean += (flat - lean) * w + 0.05 * Math.sin(u * 45) * w; sy = 1 - 0.08 * w; }
+    else if (u < W + S) { sweep = s0 * (1 - 2 * (u - W) / S); lean = flat; slashing = !e.blocked; pitch = 0.1; }
+    else { const w = ease(Math.min(1, (u - W - S) / (QUEEN_RECOVER * q))); sweep = -s0 + (-0.35 + s0) * w; lean = flat; }
+  } else if (e.mode === 'poise') {
+    const w = ease(Math.min(1, (now - (e.blocked ? e.blockedAt : e.t0)) / 0.25));
+    lean = Math.PI / 2 + 0.75 * w; pitch = 0.1 * w + 0.02 * Math.sin(now * 5); sy = 1 - 0.05 * w;
+  } else pitch = 0.015 * Math.sin(now * 2);
+  if (e.blocked) {
+    const k = Math.min(1, (now - e.blockedAt) / 0.45), jolt = Math.sin(Math.PI * k);
+    lean *= 1 - 0.7 * jolt; pitch -= 0.4 * jolt;
+  }
+  const [fx, fz] = facingVec(phi), fl = now - (e.flinchAt ?? -9), roll = fl >= 0 && fl < FLINCH ? 0.2 * Math.sin(Math.PI * fl / FLINCH) : 0;
+  const A = K.M.mul(K.M.rot([fx, 0, fz], roll), K.M.mul(K.M.rot([-fz, 0, fx], -pitch), K.M.mul(scaleY(sy), rotY(phi))));
+  return { x, y, z, A, grip: mv(rotY(sweep), QUEEN_HAND), swordA: K.M.mul(rotY(sweep), K.M.rot([1, 0, 0], -lean)), slashing, phi, now, sdf: queenSDF, weapon: QUEEN_TS, weaponR: BLADE_R };
+}
+const QUEEN_TS = []; for (let t = 0.1; t <= QUEEN_BLADE + 1e-6; t += 0.08) QUEEN_TS.push(t);
+function queenSDF([x, y, z]) { return Math.max(Math.hypot(x, z) - 0.45, Math.abs(y - QUEEN_TOP / 2) - QUEEN_TOP / 2); }
 // Enemy pose: position, matrix (about its bake spot) and its sword
 function enemyPose(e, now) {
   if (e.type === 'rook') return rookPose(e, now);
+  if (e.type === 'queen') return queenPose(e, now);
   if (e.type === 'knight') return knightPose(e, now);
   if (e.type === 'bishop') return bishopPose(e, now);
 
@@ -2521,7 +2656,7 @@ function wound(e, by, now) {
   e.hitBy = by;
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
-  if (e.hp > 0 && e.steel && now !== undefined) e.flinchAt = now;
+  if (e.hp > 0 && (e.steel || e.type === 'queen') && now !== undefined) e.flinchAt = now;
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.type === 'knight' && e.hp > 0 && now !== undefined && e.mode !== 'leap') knightFlee(e, now);
   if (e.type === 'rook' && e.hp > 0 && now !== undefined) rookErupts(e, now);   // PLACEHOLDER: the last hit doesn't erupt
@@ -3183,6 +3318,24 @@ function start() {
       if (q && pipSquare(...q)) { const [x, z] = toRender(q); rig.set(`e${e.i}dz${k}`, I3, add(EREST(e.i), [0, 0, -(k + 1) * SQ]), [x, 0, z]); } else rig.set(`e${e.i}dz${k}`, ...HIDDEN);
     }
   };
+  // The queen's danger pips: all she sees; while she swings, the squares round her the blade sweeps (all but the one straight behind)
+  const drawQueenPips = (e, now, rig) => {
+    const swing = e.mode === 'swing', f = swing && facingVec(e.face);
+    const show = !DANGER_MARKS || now < (e.stunUntil ?? 0) ? [] : ['idle', 'queenTell', 'poise'].includes(e.mode) ? queenSight(e)
+      : swing ? WAYS8.filter(d => (d[0] * f[0] + d[1] * f[1]) / Math.hypot(...d) > -0.99).map(d => [e.sq[0] + d[0], e.sq[1] + d[1]]).filter(q => pipSquare(...q)) : [];
+    threatOffsets('queen').forEach(([dx, dz], k) => {
+      if (k < show.length) { const [x, z] = toRender(show[k]); rig.set(`e${e.i}dz${k}`, I3, add(EREST(e.i), [dx * SQ, 0, dz * SQ]), [x, 0, z]); } else rig.set(`e${e.i}dz${k}`, ...HIDDEN);
+    });
+  };
+  // Her blade's arc: it grows behind the blade as it sweeps, then drops out, tail first, as the player's does; gone if parried
+  const drawQueenArc = (e, now, rig) => {
+    const q = e.quick ?? 1, S = QUEEN_SLASH * q, u = e.mode === 'swing' && !e.blocked ? now - e.t0 - QUEEN_WINDUP * tellK(e) * q : -1, on = u >= 0 && u < S + FX_T.arcOut;
+    const ep = on && enemyPose(e, Math.min(now, e.t0 + QUEEN_WINDUP * tellK(e) * q + S - 1e-4)), tip = on && bladePoint(ep, QUEEN_BLADE), swept = 2 * QUEEN_ARC * Math.min(1, u / S), out = (u - S) / FX_T.arcOut;
+    for (let g = 0; g < ARC_GROUPS; g++)
+      if (on && out < (g + 1) / ARC_GROUPS && swept >= QUEEN_TRAIL * (1 - (g + 1) / ARC_GROUPS))
+        rig.set(`e${e.i}arc${g}`, K.M.mul(rotY(Math.atan2(-(tip[0] - ep.x), -(tip[2] - ep.z))), e.side > 0 ? [-1, 0, 0, 0, 1, 0, 0, 0, 1] : I3), GHOST_REST(e.i, 0), [ep.x, tip[1], ep.z]);
+      else rig.set(`e${e.i}arc${g}`, ...HIDDEN);
+  };
   const drawBishopFx = (e, now, rig) => {
     drawPath(e, ['boltTell', 'mirageTell', 'mirage'].includes(e.mode), DIAG_MAX, rig);
     const r = e.mode === 'off' ? null : e.rush;
@@ -3289,7 +3442,7 @@ function start() {
         if (n < 2) continue;
         if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
         const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
-        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.35 : e.type === 'rook' ? ROOK_TOP + 0.45 : 1.85, ep.z]; }
+        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.35 : e.type === 'rook' ? ROOK_TOP + 0.45 : e.type === 'queen' ? QUEEN_TOP + 0.4 : 1.85, ep.z]; }
         for (let k = 0; k < n; k++) {
           const full = `e${e.i}heart${k}`, empty = full + 'x';
           if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
@@ -3313,6 +3466,7 @@ function start() {
         // Danger marks follow the enemy across the board, once it has landed and until it dies; a knight's 8 squares
         // light up in its tell, and the rider's (on the side it strikes) in its thrust
         if (e.type === 'bishop') drawBishopFx(e, p.now, rig);
+        else if (e.type === 'queen') { drawQueenPips(e, p.now, rig); drawQueenArc(e, p.now, rig); }
         else if (e.type === 'rook') {
           drawPath(e, e.mode === 'slide' || e.mode === 'slideTell', ROOK_MAX, rig);
           if (LIVE.includes(e.mode)) {   // the oil in its top simmers, and boils up as it erupts

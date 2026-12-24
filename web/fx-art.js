@@ -56,12 +56,12 @@ export function sculptParryBurst(S, c, tag, s = 1) {
 
 // The swing arc cut into small cells, each in one of `groups` dissolve groups (tag + group number). Hiding the groups
 // one by one dissolves it in a pixel dither, the tail first (group from position along the span plus a hash).
-export function sculptSwingArcCells(S, [x, y, z], tag, groups = 5, { r0 = ARC.r0, r1 = ARC.r1, span = ARC.span } = {}) {
+export function sculptSwingArcCells(S, [x, y, z], tag, groups = 5, { r0 = ARC.r0, r1 = ARC.r1, span = ARC.span, tones = [3, 4, 5] } = {}) {
   const na = 36, nr = 3, rad = (u, j) => { const ri = r0 + (r1 - 0.06 - r0) * Math.pow(u, 0.7); return ri + (r1 - ri) * j / nr; };
   const pt = (u, r) => [Math.sin(span * u) * r, -Math.cos(span * u) * r];
-  const mat = { r: [4], em: true, rf: (px, py, pz) => {
+  const mat = { r: [tones[1]], em: true, rf: (px, py, pz) => {
     const dx = px - x, dz = pz - z, u = Math.atan2(dx, -dz) / span, r = Math.hypot(dx, dz);
-    return r > r1 - 0.06 ? [5] : u < 0.35 ? [4] : [3];
+    return [r > r1 - 0.06 ? tones[2] : u < 0.35 ? tones[1] : tones[0]];
   } };
   for (let i = 0; i < na; i++) for (let j = 0; j < nr; j++) {
     const u0 = i / na, u1 = (i + 1) / na, um = (u0 + u1) / 2;

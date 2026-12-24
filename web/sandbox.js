@@ -66,6 +66,13 @@ export const LEVERS = [
     { key: 'oilBurn', label: 'Oil burns for', min: 0, max: 6, step: 0.25, fmt: v => v.toFixed(2) + ' s' },
     { key: 'oilSlick', label: 'Oil is slick for', min: 0, max: 10, step: 0.25, fmt: v => v.toFixed(2) + ' s' },
     { key: 'oilSlow', label: 'Hop time off slick oil', min: 1, max: 4, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
+  { group: 'Queen', note: 'Placeholders, but for the pause', items: [
+    { key: 'queenPause', label: 'Pause after her swing', min: 0, max: 3, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'queenTell', label: 'Tell before she flies', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'queenSq', label: 'Flight, per square', min: 0.02, max: 0.3, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'queenWindup', label: 'Swing tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'queenRest', label: 'Rest after flying off', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'queenFast', label: 'Her times from 4 HP', min: 0.3, max: 1, step: 0.05, fmt: v => v.toFixed(2) + '×' }] },
   { group: 'Steel variants', note: 'Every enemy has one (the Hard tier); double damage, double chips', items: [
     { key: 'steelHp', label: 'Extra hit points', min: 0, max: 4, step: 1, fmt: v => '+' + v },
     { key: 'steelMove', label: 'Waits between moves', min: 0.3, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' },
@@ -89,7 +96,7 @@ export const LEVERS = [
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
 const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
-  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)']];
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));

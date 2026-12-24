@@ -16,6 +16,7 @@ export const ICONS = {
   pit:    ['.........', '#########', '#.......#', '#.+++++.#', '#.+++++.#', '#.......#', '#########', '.........', '.........'],
   rook:   ['.##.#.##.', '.#######.', '..#+++#..', '..#####..', '..#####..', '..#####..', '.#######.', '#########', '.........'],
   oil:    ['....+....', '...++....', '...+++...', '..++#++..', '..+###+..', '...+#+...', '.........', '.#######.', '#########'],
+  queen:  ['#...#...#', '##.###.##', '#########', '.#######.', '..#+++#..', '...###...', '..#####..', '.#######.', '.........'],
   bishop: ['....#....', '...###...', '..##+#...', '..#+###..', '...###...', '...###...', '..#####..', '.#######.', '.........'],
   bolt:   ['.......##', '......###', '.....###.', '....###..', '...##....', '..+......', '.+.......', '+........', '.........'],
   knight: ['...##....', '..####...', '.######..', '.###.###.', '..###....', '..####...', '.######..', '#########', '.........'],
@@ -57,6 +58,10 @@ export const CARDS = {
   'Boiling Point': [
     { icon: 'rook', label: 'Rook', text: 'It slides in straight lines, spilling hot oil. If it sees you down a row or column, it charges through you.' },
     { icon: 'oil', label: 'Oil', text: 'It burns, then turns slick and slows your hops. Hit the rook and oil erupts all round it. Oil and rook hurt enemies too.' },
+  ],
+  "Queen's Riposte": [
+    { icon: 'queen', label: 'Queen', text: 'She sees along every row, column and diagonal until a piece blocks it. Come within a square of her sight and she flies past you, then swings.' },
+    { icon: 'parry', label: 'Riposte', text: 'Parry her swing to stun her, then hit back while she recovers. She gets faster as she weakens.' },
   ],
 };
 export function iconSVG(name, ink, accent, s = 4) {

@@ -125,6 +125,10 @@ The Long Diagonal (level 12) is its demo stage. 3 HP. **Bolt:** a tell, then a f
 
 Boiling Point (level 13) is its demo stage. 5 HP. At intervals it slides a random way in a straight line, a random distance, spilling hot oil on its path; when it sees the player down a row or column it charges at and through them instead. A direct hit is 2 damage. Hit, it splatters oil on the 8 squares round it and lobs more onto random squares within a radius. It runs down any piece in its way for 1 HP. Oil burns for 2 s (1 HP for each second of contact), is slick for 4 s (hops off it are slower), then sinks away; it affects enemies as it does the player, but not rooks. Speeds, tells, rests, the lobs and how much oil slows are placeholders, with levers in the Sandbox's *Rook and oil* group.
 
+### The queen boss
+
+Queen's Riposte (level 14) is her demo stage. 8 HP. She sees as a chess queen does, every way until a piece or wall blocks it; those squares are always marked. She holds still until the player is within one square of a marked one, then flies down that line to just past the player, swings her sword in a large arc (1 damage, every square round her but the one straight behind), pauses for 1 s and flies off a random way. She never goes over a piece. She is faster from 4 HP, and from 2 HP flies past and swings twice before the pause. A parry stops the swing: its stun comes first and the whole pause after it. Placeholders, with Sandbox levers: the 0.2 s lean before she flies, 0.09 s a square, the swing's 0.45 s tell, 0.8 s rest after flying off, her times ×0.65 from 4 HP. Also placeholders: a parry ends a double; the player doesn't block her sight; flying through the player does no harm.
+
 ### The archer
 
 - **Behaviour.** A pawn with a bow (`sculptBow`, in its left hand) and no sword; one cut kills it. It looks straight ahead only: when the player is within 4 squares in its lane, shown by 4 danger pips, it draws for 0.6 s and looses an arrow, then rests 1.4 s. All placeholders.

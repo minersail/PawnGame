@@ -200,3 +200,26 @@ export function sculptOilBlob(S, [x, y, z], tag) {
   S.ball([x + 0.14, y - 0.12, z + 0.05], 0.06, { r: [40, 41], em: true }, { res: 0.025, tag });
   S.ball([x - 0.1, y - 0.18, z - 0.03], 0.045, { r: [29, 40], em: true }, { res: 0.025, tag });
 }
+
+// The queen boss (2026-12-24): a Staunton queen in the mob's one ramp, the tallest and slimmest of the pieces (about 2.5): a
+// stepped base, a long drawn-in stem, two collars and a flared coronet with a ring of points, a dome and a ball inside it.
+export function sculptQueen(S, ramp, [x, y, z], tag) {
+  const up = u => [x, y + u, z], B = 0.56, lit = tone(ramp, 0.5, 1);
+  S.lathe([x, y, z], 0.16, [B, B * 0.98], tone(ramp, 0, 0.75), { res: 0.045, tag });                         // foot
+  S.lathe(up(0.16), 0.18, t => B * (0.92 - 0.24 * t * t), tone(ramp, 0, 0.75), { res: 0.045, tag });         // step
+  S.lathe(up(0.32), 1.3, t => 0.155 + 0.23 * Math.pow(1 - t, 2.6), ramp, { res: 0.04, tag });                // stem
+  S.lathe(up(1.54), 0.07, [0.34, 0.32], lit, { res: 0.035, tag });                                           // collars
+  S.lathe(up(1.64), 0.05, [0.25, 0.24], lit, { res: 0.03, tag });
+  S.lathe(up(1.69), 0.44, t => 0.17 + 0.21 * Math.pow(t, 1.6), ramp, { res: 0.03, tag });                    // coronet
+  for (let k = 0; k < 8; k++) { const a = (k + 0.5) * Math.PI / 4; S.ball([x + 0.35 * Math.cos(a), y + 2.17, z + 0.35 * Math.sin(a)], 0.085, lit, { res: 0.026, tag }); }   // its points
+  S.lathe(up(2.1), 0.2, t => 0.27 * Math.sqrt(Math.max(0, 1 - t * t)), tone(ramp, 0, 0.6), { res: 0.03, tag });   // dome
+  S.ball(up(2.38), 0.1, lit, { res: 0.026, tag });
+}
+// Her sword, upright from the hand at `at`: a long, slim, straight blade, `len` from the grip to its tip
+export function sculptQueenSword(S, ramp, at, tag, len) {
+  const w = 0.075, blade = [[-w, 0.1], [w, 0.1], [w * 0.75, len - 0.2], [0, len], [-w * 0.75, len - 0.2]];
+  S.extrude([blade], at, 0.035, tone(ramp, 0.5, 1), { res: 0.022, tag });
+  S.extrude([[[-0.2, 0.05], [0.2, 0.05], [0.17, 0.12], [-0.17, 0.12]]], at, 0.08, tone(ramp, 0, 0.6), { res: 0.022, tag });   // guard
+  S.lathe([at[0], at[1] - 0.18, at[2]], 0.24, 0.035, tone(ramp, 0, 0.4), { res: 0.02, tag });                    // grip
+  S.ball([at[0], at[1] - 0.2, at[2]], 0.055, tone(ramp, 0.5, 1), { res: 0.02, tag });                             // pommel
+}
