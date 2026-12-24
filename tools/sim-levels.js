@@ -20,7 +20,7 @@ const levels = run(`LEVELS.slice(5, 10).map(L => ({ name: L.name, w: L.w, h: L.h
   enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
 for (const L of levels) console.log('     ', JSON.stringify(L));
 const KN = run('KNIGHT_ON');
-check("Combinations, five new levels, The Knight's Ride (once on) and the Sandbox", run('LEVELS.length') === (KN ? 12 : 11) && run('LEVELS[LEVELS.length - 1].sandbox') === true && (!KN || run('LEVELS[10].name') === "The Knight's Ride") && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
+check("Combinations, five new levels, The Knight's Ride (once on), The Long Diagonal and the Sandbox", run('LEVELS.length') === (KN ? 13 : 12) && run('LEVELS[LEVELS.length - 2].name') === 'The Long Diagonal' && run('LEVELS[LEVELS.length - 1].sandbox') === true && (!KN || run('LEVELS[10].name') === "The Knight's Ride") && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
 check('every enemy in every level fits its pool', run(`LEVELS.every(L => TYPES.every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
 check('kills (with the new mobs): 2, 5, 4, 5, 6', levels.map(L => L.kills).join() === '2,5,4,5,6');
 check('Spike Courtyard: 44 spikes, the brute and the four squares beside it plain', run(`(() => { const L = LEVELS.find(L => L.name === 'Spike Courtyard'); return L.spikes.length === 44 && !L.spikes.some(s => Math.abs(s.sq[0] - 4) + Math.abs(s.sq[1] - 4) <= 1); })()`));
@@ -272,6 +272,43 @@ const unseat = run(`(() => { const e = placeKnight([6, 5], [0, -1]); state.sq = 
 check('knight: 6 HP; a hit sends it leaping away (no ram); the 3rd hit knocks the rider off, who gets up as a marching spear pawn; unseated it tells at 75%; the 6th hit kills',
   !unseat.w1 && unseat.flee && !unseat.w2 && unseat.m2 && !unseat.w3 && !unseat.m3 && unseat.hurt === 0 && unseat.rider && unseat.rider.type === 'spear' && !unseat.rider.still && Math.abs(unseat.tellPace - 0.6) < 1e-9 && !unseat.w4 && !unseat.w5 && unseat.w6, JSON.stringify(unseat));
 }
+// ---- the bishop (Jordan, 2026-12-24) ----
+run(`this.placeBishop = function (sq, you) { const e = place('bishop', sq, [0, 1], true); Object.assign(e, { hp: BISHOP_HP, rush: null, aim: null, line: null, dashAt: 1e9 });
+  state.sq = you.slice(); state.phi = 0; arrows.length = 0; return e; };
+this.runBishop = function (e, t0, t1, each, dt = 1 / 30) { let prev = t0;
+  for (let t = t0; t < t1; t += dt) { if (each) each(t); step(t); checkEnemyHits(prev, t, null, null); stepArrows(prev, t, null, null); prev = t; } };`);
+const bolt = run(`(() => { const e = placeBishop([3, 3], [8, 8]); const modes = []; let fired = null, gone = null, far = 0;
+  runBishop(e, 0, 1.6, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); if (arrows.length && fired === null) fired = t; if (arrows[0]) far = arrows[0].sq[0]; if (fired !== null && !arrows.length && gone === null) gone = t; });
+  return { modes: modes.join('>'), hp: state.hp, fired, gone, sq: e.sq.join() }; })()`);
+check('bishop: after a short tell it fires a bolt down the diagonal: 1 damage', bolt.hp === 4 && /boltTell>idle/.test(bolt.modes) && Math.abs(bolt.fired - 0.55) < 0.05 && bolt.sq === '3,3', JSON.stringify(bolt));
+// the squares each attack hits, against its danger pips, one player square at a time
+const boltMap = run(`(() => { const hits = []; for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) { if (x === 3 && z === 3) continue;
+  const e = placeBishop([3, 3], [x, z]); Object.assign(e, { aim: [1, 1] }); fireBolt(e, 0); runBishop(e, 0, 1.4, () => { e.mode = 'idle'; e.rested = 99; }); if (state.hp < 5) hits.push(x + ',' + z); }
+  return { hits: hits.join(' '), marked: diagonalLine(placeBishop([3, 3], [0, 0]), [1, 1]).map(q => q.join()).join(' ') }; })()`);
+check('bishop: the bolt runs to the end of the diagonal and hits exactly the marked squares', boltMap.hits === boltMap.marked && boltMap.marked.endsWith('13,13'), JSON.stringify(boltMap));
+const dashMap = run(`(() => { const hits = [], hps = new Set(); for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) { if (x === 3 && z === 3) continue;
+  for (const dt of [1 / 30, 1 / 60, 1 / 12]) { const e = placeBishop([3, 3], [x, z]), line = diagonalLine(e, [1, 1]).slice(0, 7); startMirage(e, { d: [1, 1], n: 7, end: [10, 10], path: line }, 0);
+    runBishop(e, 0, 0.7, null, dt); if (state.hp < 5) { hits.push(x + ',' + z); hps.add(state.hp); } } }
+  return { hits: [...new Set(hits)].join(' '), n: hits.length, hps: [...hps].join() }; })()`);
+check('bishop: the dash hits every square on its path and no other, 2 damage once, at 12, 30 and 60 fps', dashMap.hits === '4,4 5,5 6,6 7,7 8,8 9,9 10,10' && dashMap.n === 21 && dashMap.hps === '3', JSON.stringify(dashMap));
+const shove = run(`(() => { const e = placeBishop([3, 3], [10, 10]); startMirage(e, { d: [1, 1], n: 7, end: [10, 10], path: diagonalLine(e, [1, 1]).slice(0, 7) }, 0); runBishop(e, 0, 0.7);
+  return { you: state.sq.join(), bishop: e.sq.join(), hp: state.hp }; })()`);
+check('bishop: a player on the landing square is hit and shoved off it', shove.bishop === '10,10' && shove.you !== '10,10' && shove.hp === 3, JSON.stringify(shove));
+const dashThru = run(`(() => { const e = placeBishop([3, 3], [6, 6]); startMirage(e, { d: [1, 1], n: 7, end: [10, 10], path: diagonalLine(e, [1, 1]).slice(0, 7) }, 0);
+  runBishop(e, 0, 0.7, t => { state.act = { kind: 'dash', dir: [0, 1], t0: t - 0.05 }; }); return state.hp; })()`);
+check('bishop: a player dashing is safe from its dash', dashThru === 5, String(dashThru));
+const picks = run(`(() => { const out = { thru: 0, tell: 0, clear: 0, instant: 0, n: 200 };
+  for (let i = 0; i < out.n; i++) { let e = placeBishop([6, 6], [8, 8]); e.dashAt = 0; step(0); if (e.mode === 'mirageTell' && e.line.some(q => same(q, [8, 8])) && !same(e.line[e.line.length - 1], [8, 8])) out.thru++;
+    e = placeBishop([6, 6], [6, 7]); e.dashAt = 1e9; const dead = wound(e, 'a', 1); if (!dead && e.mode === 'mirage' && e.rush.t0 === 1 && e.dashAt === 1 + BISHOP_DASH_COOLDOWN) out.instant++;
+    e = placeBishop([6, 6], [7, 7]); wound(e, 'a', 1); if (!e.line.some(q => same(q, [7, 7]))) out.clear++; }
+  return out; })()`);
+check('bishop: the dash it chooses goes through the player and past; a hit sets one off at once, on cooldown or not, and not through the player', picks.thru === 200 && picks.instant === 200 && picks.clear === 200, JSON.stringify(picks));
+const hp3 = run(`(() => { const e = placeBishop([6, 6], [6, 7]); const a = wound(e, 'a', 1); runBishop(e, 1, 2); const b = wound(e, 'b', 2); runBishop(e, 2, 3); const mode = e.mode; return [a, b, wound(e, 'c', 3)].join(); })()`);
+check('bishop: three hits bring it down', hp3 === 'false,false,true', hp3);
+const boltParry = run(`(() => { const out = {}; for (const side of [1, -1]) { let s = ''; for (let at = 0; at < 0.9; at += 0.05) { const e = placeBishop([3, 3], [6, 6]); e.aim = [1, 1]; fireBolt(e, 0.6); let hit = false;
+    state.act = null; state.phi = 0; runBishop(e, 0.6, 1.6, t => { if (e.mode === 'idle') e.rested = 99; if (!state.act && t >= 0.6 - 0.45 + at && !hit) { state.act = { kind: 'parry', side, q: 1, t0: 0.15 + at }; hit = true; } });
+    s += e.hp < 3 ? 'B' : state.hp < 5 ? '.' : '-'; } out[side] = s; } return out; })()`);
+check('bishop: a well-timed parry toward the bolt sends it back into the bishop', /BBB/.test(boltParry[1]), JSON.stringify(boltParry));
 const pips = run(`(() => { use('Crate Rooms'); const a = [pipSquare(0, 0), !pipSquare(3, 0), !pipSquare(-1, 0), !pipSquare(0, 3)];
   use('Islands'); a.push(!pipSquare(3, 0), pipSquare(2, 0)); return a; })()`);
 check('danger pips show only on board squares: not off it, in a wall, half wall or pit', pips.every(Boolean), JSON.stringify(pips));

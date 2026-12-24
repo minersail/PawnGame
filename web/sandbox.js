@@ -49,6 +49,13 @@ export const LEVERS = [
     { key: 'checkerStun', label: 'Checker stun on you', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
     { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
+  { group: 'Bishop', note: 'Placeholders', items: [
+    { key: 'bishopRest', label: 'Rest between attacks', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'boltTell', label: 'Bolt tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'boltSpeed', label: 'Bolt speed', min: 2, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' sq/s' },
+    { key: 'mirageTell', label: 'Dash tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'mirageSq', label: 'Dash, per square', min: 0.02, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' s' },
+    { key: 'mirageCooldown', label: 'Dash cooldown', min: 1, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' }] },
   { group: 'Steel variants', note: 'Every enemy has one (the Hard tier); double damage, double chips', items: [
     { key: 'steelHp', label: 'Extra hit points', min: 0, max: 4, step: 1, fmt: v => '+' + v },
     { key: 'steelMove', label: 'Waits between moves', min: 0.3, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + '×' },
@@ -56,7 +63,7 @@ export const LEVERS = [
   { group: 'Chips', note: 'Placeholders from the design thread: drops per kill, and how long a dropped chip lasts', items: [
     { key: 'chipPawn', label: 'Pawn, spear, archer', min: 0, max: 5, step: 1, fmt: v => v + '' },
     { key: 'chipArmored', label: 'Armored pawn', min: 0, max: 8, step: 1, fmt: v => v + '' },
-    { key: 'chipBrute', label: 'Brute, knight', min: 0, max: 12, step: 1, fmt: v => v + '' },
+    { key: 'chipBrute', label: 'Brute, knight, bishop', min: 0, max: 12, step: 1, fmt: v => v + '' },
     { key: 'chipChecker', label: 'Checker: 1 chip every', min: 1, max: 4, step: 1, fmt: v => v === 1 ? 'kill' : v + ' kills' },
     { key: 'chipFade', label: 'Chip lasts', min: 2, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' },
     { key: 'chipMagnet', label: 'Magnet reach', min: 0, max: 2, step: 0.125, fmt: v => v.toFixed(2) + ' sq' }] },
@@ -72,7 +79,7 @@ export const LEVERS = [
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
 const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
-  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)']];
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)'], ['bishop', true, 'Bishop (boss)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));

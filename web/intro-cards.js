@@ -14,6 +14,8 @@ export const ICONS = {
   spikes: ['.........', '..#...#..', '..#...#..', '.###.###.', '.###.###.', '#########', '#########', '.........', '.........'],
   box:    ['.........', '.#######.', '.#+++++#.', '.#######.', '.#..#..#.', '.#..#..#.', '.#######.', '.........', '.........'],
   pit:    ['.........', '#########', '#.......#', '#.+++++.#', '#.+++++.#', '#.......#', '#########', '.........', '.........'],
+  bishop: ['....#....', '...###...', '..##+#...', '..#+###..', '...###...', '...###...', '..#####..', '.#######.', '.........'],
+  bolt:   ['.......##', '......###', '.....###.', '....###..', '...##....', '..+......', '.+.......', '+........', '.........'],
   knight: ['...##....', '..####...', '.######..', '.###.###.', '..###....', '..####...', '.######..', '#########', '.........'],
 };
 export const CARDS = {
@@ -45,6 +47,10 @@ export const CARDS = {
   "The Knight's Ride": [
     { icon: 'knight', label: 'Knight', text: 'The knight leaps in an L, over anything. Danger pips show where it can land and where its rider\'s spear reaches.' },
     { icon: 'stun', label: 'Rider', text: 'Two hits knock its rider off. Four bring it down.' },
+  ],
+  'The Long Diagonal': [
+    { icon: 'bolt', label: 'Bolt', text: 'The bishop fires down a whole diagonal. Danger pips show which one.' },
+    { icon: 'bishop', label: 'Mirage dash', text: 'It rushes along a diagonal and cuts every square on the way. Hit it and it dashes at once.' },
   ],
 };
 export function iconSVG(name, ink, accent, s = 4) {

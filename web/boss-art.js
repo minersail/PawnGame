@@ -115,3 +115,43 @@ export function sculptRiderSpear(S, ramp, at, F, tag, { side = 1, aim = 0.5 } = 
   S.lathe(along(len - 0.03), 0.05, [0.042, 0.042], tone(ramp, 0.25, 0.5), { res: 0.015, ax, tag });
   return { tip: along(len + 0.3), grip: g };
 }
+
+// The bishop boss (2026-12-24): a Staunton bishop in the mob's one ramp: a stepped base, a long concave stem, two collars and
+// a pointed mitre with its slanting cut, and the ball on top. About 2.3 tall (the knight is 2.1, a pawn 1.55). The cut is painted, a
+// dark line under a lit lip, right round the mitre, so it reads from every side at the game's pixel size.
+export const BISHOP = { base: 0.56, stem: 1.36, mitre: 0.66 };
+const mitreProfile = t => 0.17 + 0.13 * Math.sin(Math.PI * Math.min(1, t / 0.62) * 0.5) - (t > 0.35 ? 0.24 * Math.pow((t - 0.35) / 0.65, 1.7) : 0);
+export function sculptBishop(S, ramp, at, F, tag) {
+  const f = frame(at, F), up = u => f.p(0, u, 0), B = BISHOP.base;
+  S.lathe(at, 0.16, [B, B * 0.98], tone(ramp, 0, 0.75), { res: 0.045, tag });                                       // foot
+  S.lathe(up(0.16), 0.16, t => B * (0.92 - 0.2 * t * t), tone(ramp, 0, 0.75), { res: 0.045, tag });                  // step
+  S.lathe(up(0.3), BISHOP.stem - 0.3, t => 0.17 + 0.23 * Math.pow(1 - t, 2.4), ramp, { res: 0.04, tag });            // stem
+  S.lathe(up(BISHOP.stem - 0.08), 0.07, [0.34, 0.32], tone(ramp, 0.25, 1), { res: 0.035, tag });                      // collars
+  S.lathe(up(BISHOP.stem + 0.02), 0.05, [0.25, 0.24], tone(ramp, 0.25, 1), { res: 0.03, tag });
+  const m0 = BISHOP.stem + 0.07, a = 0.7, c = up(m0 + 0.34), dark = tone(ramp, 0, 0).r, lit = tone(ramp, 1, 1).r;
+  const cut = { r: ramp.r, rf: (x, y, z) => {
+    const side = (x - c[0]) * f.R[0] + (z - c[2]) * f.R[2], s = (y - c[1]) * Math.cos(a) - side * Math.sin(a);
+    return Math.abs(s) < 0.035 ? dark : s > 0 && s < 0.085 ? lit : null;
+  } };
+  S.lathe(up(m0), BISHOP.mitre, mitreProfile, cut, { res: 0.028, tag });                                              // mitre
+  S.ball(up(m0 + BISHOP.mitre + 0.05), 0.085, tone(ramp, 0.5, 1), { res: 0.028, tag });                                // finial
+}
+// An afterimage of its dash: the same outline, flat-painted in the ramp's lighter tones and coarse, so a row of them is cheap
+export function sculptBishopGhost(S, ramp, at, tag) {
+  const flat = { ...tone(ramp, 0.75, 1), em: true }, up = u => [at[0], at[1] + u, at[2]], res = 0.075;
+  S.lathe(at, 0.32, t => BISHOP.base * (1 - 0.28 * t * t), flat, { res, tag });
+  S.lathe(up(0.3), BISHOP.stem - 0.3, t => 0.17 + 0.23 * Math.pow(1 - t, 2.4), flat, { res, tag });
+  S.lathe(up(BISHOP.stem - 0.08), 0.12, [0.34, 0.26], flat, { res, tag });
+  S.lathe(up(BISHOP.stem + 0.07), BISHOP.mitre, mitreProfile, flat, { res: 0.06, tag });
+}
+// The bishop's bolt, pointing along -z: a long four-sided shard of light, a white-hot core inside a gold edge, with motes
+// trailing it; cyan once parried, as a parried arrow is. PLACEHOLDER look (Jordan: we can design it).
+export function sculptBolt(S, [x, y, z], tag, reflected = false) {
+  const edge = { r: reflected ? [43, 44] : [40, 41], em: true }, core = { r: [42], em: true }, len = 0.52, w = 0.13;
+  const kite = k => [[0, len * k], [w * k, 0.05], [0, -len * 0.75 * k], [-w * k, 0.05]];
+  for (const ax of [[[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[0, 1, 0], [0, 0, -1], [1, 0, 0]]]) {
+    S.extrude([kite(1)], [x, y, z], 0.03, edge, { res: 0.024, ax, tag });
+    S.extrude([kite(0.6)], [x, y, z], 0.05, core, { res: 0.022, ax, tag });
+  }
+  for (let k = 1; k <= 3; k++) S.ball([x, y, z + 0.4 + 0.2 * k], 0.06 * (1 - 0.22 * k), k === 1 ? core : edge, { res: 0.018, tag });
+}

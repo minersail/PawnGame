@@ -117,6 +117,10 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 - **Stepped zoom.** The zoom-out toggle (and the opening zoom) steps through 3 in-between zooms over 0.3 s (`ZOOM_STEPS`, `ZOOM_STEP_DT`), each with its own pre-rendered board picture (the frame pass keeps several, by key), so zooming never renders the board live. The pictures bake when the level opens; the mouse wheel still eases, live until it settles.
 - **Levels now.** 1 First Steps (an L corridor, 3 pawns, 2 kills), 2 Double Step (5 × 9, a wall of 5 still pawns, 3 kills), 3 Turn the Blade (a plus, 2 archers, then a pawn, 3 kills), 4 The Arena (below; 8 kills: all seven pawns and the brute), 5 The Gauntlet (2 kills), 6 Crate Rooms (4), 7 Islands (3), 8 Spike Courtyard (brute + 2), 9 The Keep (brute + 3).
 
+### The bishop boss
+
+The Long Diagonal (level 12) is its demo stage. 3 HP. **Bolt:** a tell, then a fast projectile all the way down one diagonal, 1 damage. **Mirage dash:** it picks a square along a diagonal and rushes there, leaving afterimages and hitting every square on the way, 2 damage; it has a longer cooldown, and fires at once with no tell when the bishop is hit. Timings, the choice of diagonal, and what a parry does (the bolt goes straight back; the dash can't be parried) are placeholders, marked (P) or PLACEHOLDER in `web/game.js`, with levers in the Sandbox's *Bishop* group. Its sculpts are in `web/boss-art.js`.
+
 ### The archer
 
 - **Behaviour.** A pawn with a bow (`sculptBow`, in its left hand) and no sword; one cut kills it. It looks straight ahead only: when the player is within 4 squares in its lane, shown by 4 danger pips, it draws for 0.6 s and looses an arrow, then rests 1.4 s. All placeholders.
