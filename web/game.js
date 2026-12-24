@@ -154,6 +154,7 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
       else if (c === 'K') L.enemies.push({ type: 'armored', sq: [x, z], dir: DOWN, still: true });   // armored pawn, guarding, facing down
       else if (c === 'N') L.enemies.push({ type: 'knight', sq: [x, z], dir: DOWN, still: true });    // the knight boss, facing down
       else if (c === 'I') L.enemies.push({ type: 'bishop', sq: [x, z], dir: DOWN, still: true });    // the bishop boss
+      else if (c === 'T') L.enemies.push({ type: 'rook', sq: [x, z], dir: DOWN, still: true });      // the rook boss (a tower: R is an archer)
     });
     L.grid.push(g);
   });
@@ -183,9 +184,13 @@ if (KNIGHT_ON) LEVELS.push(fromMap("The Knight's Ride", Array.from({ length: 10 
 // The bishop boss's demo stage (Jordan, 2026-12-24): the same open 10×10 board and nothing else on it. PLACEHOLDER: its name and layout
 LEVELS.push(fromMap('The Long Diagonal', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '....I.....' : z === 9 ? '.....@....' : '..........'), 1,
   { intro: ['The bishop strikes along its diagonals: a fast bolt, or a dash that cuts every square on the way.', 'Hit it and it dashes at once. Three hits bring it down.'] }));
+// The rook boss's demo stage (Jordan, 2026-12-24), the same open board with four marching pawns for the rook to run down and
+// the oil to burn. PLACEHOLDER: its name and layout
+LEVELS.push(fromMap('Boiling Point', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '...T......' : z === 3 ? 'r.........' : z === 4 ? '........d.' : z === 5 ? '.d........' : z === 6 ? '.........l' : z === 9 ? '.....@....' : '..........'), 5,
+  { intro: ['The rook slides in straight lines, spilling burning oil. If it sees you down a row or column, it charges through you.', 'Hit it and oil erupts all round it. Five hits bring it down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1,
-    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1 } } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1,
+    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1 } } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -233,7 +238,7 @@ let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop'];
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook'];
 // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one, steel with a steel knight).
 // Steel variants get slots of their own, baked in the steel ramp: POOL_STEEL[i] says which.
 const slotsFor = (L, type, steel) => L.pool ? (steel ? L.pool.steel?.[type] : L.pool[type]) ?? 0
@@ -299,12 +304,25 @@ let BISHOP_DASH_TELL = 0.6, BISHOP_DASH_SQ = 0.045, BISHOP_DASH_COOLDOWN = 6;   
 const BISHOP_TOP = 2.3, BISHOP_GHOST_LIFE = 0.45;   // its height; seconds an afterimage lasts
 const DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const DIAG_MAX = POOL.includes('bishop') ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'bishop')).map(L => Math.min(L.w, L.h))) - 1 : 0;   // the longest diagonal baked for: its danger pips and afterimages
+// The rook boss (Jordan, 2026-12-24): 5 HP, hot oil in its top. At intervals it slides a random way in a straight line, a
+// random distance, spilling oil on its path; when it sees the player down a row or column it charges at and through them
+// instead. A direct hit is 2 damage. Hit, it splatters oil on the 8 squares round it and lobs more, volcano-style, onto
+// random squares within a radius. Oil burns for 2 s (1 HP for each second of contact), then is slick for 4 s (it slows
+// moves), then sinks into the ground. (P) = placeholder with a Sandbox lever.
+const ROOK_HP = 5, ROOK_DAMAGE = 2, ROOK_PAST = 2;   // PLACEHOLDER: a charge runs up to this many squares past the player
+let ROOK_REST = 1.4, ROOK_TELL = 0.45, ROOK_SLIDE_SQ = 0.16, ROOK_CHARGE_SQ = 0.09;   // (P) seconds between moves; the tell; seconds per square, wandering and charging
+let ROOK_LOBS = 6, ROOK_RADIUS = 4;   // (P) squares a hit lobs oil onto, and how far out
+let OIL_BURN = 2, OIL_SLICK = 4, OIL_SLOW = 1.75;   // seconds (Jordan); (P) a hop off a slick square takes this many times as long
+const OIL_FADE = 0.8, OIL_LOB = 0.8, OIL_LOB_H = 3.2, ROOK_TOP = 1.95, ROOK_ERUPT = 0.35;   // PLACEHOLDER: the sinking, a lob's flight and its height
+const ROOKS = POOL.filter(t => t === 'rook').length;
+const OIL_SLOTS = ROOKS ? 64 : 0, LOB_SLOTS = 12 * ROOKS;   // oil squares and lobs drawn at once, at most
+const ROOK_MAX = ROOKS ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'rook')).map(L => Math.max(L.w, L.h))) - 1 : 0;   // its longest slide: its danger pips
 // Steel variants (design thread, 2026-11-30; Jordan chose the steel pawn's rule for every enemy): +2 HP, waits between
 // moves ×0.8, tells (wind-ups, draws, aims, leap tells) ×0.9 and double damage (P, the Sandbox's levers). A steel enemy
 // that takes a cut and stands flinches, and its heart meter shows.
 const STEEL_CHIPS = 2;
 const STEEL = { hp: 2, move: 0.8, wind: 0.9, damage: 2 }, STEEL_HEARTS = 4, FLINCH = 0.25;   // extra hearts baked per steel slot (the HP lever's top)
-const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
+const maxHpOf = type => type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
 const heartsOf = (type, steel) => maxHpOf(type) + (steel ? STEEL_HEARTS : 0);
 const tellK = e => e?.steel ? STEEL.wind : 1, paceOf = e => e?.steel ? STEEL.move : 1, dmgK = e => e?.steel ? STEEL.damage : 1;
 const windupOf = e => ENEMY_WINDUP * tellK(e);   // an enemy's swing wind-up
@@ -480,6 +498,7 @@ const PK = 0.5;
 const EREST = i => [30 + 3 * i, 0, 40];
 // Squares an enemy threatens, in its own frame (x right, -z ahead): a pawn's front three, the brute's seven
 const threatOffsets = type => type === 'knight' ? KNIGHT_MOVES
+  : type === 'rook' ? Array.from({ length: ROOK_MAX }, (_, k) => [0, -1 - k])
   : type === 'bishop' ? Array.from({ length: DIAG_MAX }, (_, k) => [0, -1 - k])   // baked in a row; each pip is placed on its own square
   : type === 'brute'
   ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
@@ -511,7 +530,7 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5, bishop: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5, bishop: 5, rook: 5 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
@@ -530,6 +549,7 @@ const ARC_GROUPS = 5, DUST_N = 4;   // the arc dissolves in 5 dither groups (tai
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
 const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
 const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
+const OIL_REST = k => [30 + 2 * (k % 16), 0, 210 + 2 * Math.floor(k / 16)], FLAME_REST = k => [70 + 2 * (k % 16), 0, 210 + 2 * Math.floor(k / 16)], LOB_REST = k => [30 + 2 * k, 0, 204];   // oil, its flames, and lobs in the air
 const BOLT_REST = (k, reflected) => [30 + 3 * k, 0, reflected ? 102 : 96], GHOST_REST = (i, k) => [30 + 3 * k, 0, 190 + 3 * i];   // the bishop's bolts, and its afterimages
 const ARROW_REST = (k, reflected) => [30 + 2 * k, 0, reflected ? 90 : 80];   // arrows, each look on its own
 const KILLS_MAX = Math.max(0, ...BAKED.map(L => L.goal.kills));
@@ -545,7 +565,7 @@ function sculptPawn(S, ramp, tag, fine, [x, y, z] = [0, 0, 0], k = 1) {
 }
 
 const HANDOF = e => e?.type === 'knight' ? RIDER_PIVOT : e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
-const hasWeapon = type => type !== 'checker' && type !== 'bishop';   // a checker and a bishop have no weapon part
+const hasWeapon = type => !['checker', 'bishop', 'rook'].includes(type);   // these have no weapon part
 
 // A sword with its grip at [hx, hy, hz], blade straight up
 function sculptSword(S, [hx, hy, hz], c, tag, res) {
@@ -619,7 +639,7 @@ function bakeWorld() {
   // Blob shadows first (thin dark discs just above the board), so nothing bakes a shadow onto them
   S.lathe([0, 0.005, 0], 0.01, 0.42, { r: [6, 6] }, { res: 0.05, tag: 'shadow' });
   S.bake();
-  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : POOL[i] === 'knight' ? 1.5 : POOL[i] === 'bishop' ? 1.35 : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
+  for (let i = 0; i < ENEMIES; i++) { S.lathe(add(EREST(i), [0, 0.005, 0]), 0.01, 0.42 * (POOL[i] === 'brute' ? BRUTE_K : POOL[i] === 'knight' ? 1.5 : POOL[i] === 'bishop' || POOL[i] === 'rook' ? 1.35 : 1), { r: [6, 6] }, { res: 0.06, tag: `e${i}sh` }); S.bake(); }
   // Danger marks: a small red pip on each square an enemy threatens (baked facing -z, turned by the rig): a pawn's
   // front three; the brute's seven (all but straight behind)
   for (let i = 0; i < ENEMIES; i++) {
@@ -649,6 +669,7 @@ function bakeWorld() {
       for (const sd of [1, -1]) { BOSS.sculptRiderSpear(S, BOSS.riderRamp(rm), EREST(i), [0, 0, -1], `e${i}spear${sd > 0 ? 'R' : 'L'}`, { side: sd, aim: 0 }); S.bake(); }
       continue;
     }
+    if (POOL[i] === 'rook') { BOSS.sculptRook(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptRookOil(S, EREST(i), `e${i}oil`); S.bake(); continue; }
     if (POOL[i] === 'bishop') {
       BOSS.sculptBishop(S, rm, EREST(i), [0, 0, -1], `e${i}`); S.bake();
       for (let k = 0; k <= DIAG_MAX; k++) { BOSS.sculptBishopGhost(S, rm, GHOST_REST(i, k), `e${i}ghost${k}`); S.bake(); }
@@ -671,7 +692,7 @@ function bakeWorld() {
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : POOL[i] === 'bishop' ? BISHOP_TOP + 0.15 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : POOL[i] === 'bishop' ? BISHOP_TOP + 0.15 : POOL[i] === 'rook' ? ROOK_TOP + 0.15 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
@@ -702,6 +723,8 @@ function bakeWorld() {
   }
   // Arrows: each slot baked in both looks (an archer's, and the cyan one a parry sends back), swapped on a parry
   for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
+  for (let k = 0; k < OIL_SLOTS; k++) { BOSS.sculptOil(S, OIL_REST(k), `oil${k}`, k, SQ); S.bake(); BOSS.sculptOilFire(S, FLAME_REST(k), `oilf${k}`, k, SQ); S.bake(); }
+  for (let k = 0; k < LOB_SLOTS; k++) { BOSS.sculptOilBlob(S, LOB_REST(k), `lob${k}`); S.bake(); }
   for (let k = 0; k < BOLT_SLOTS; k++) for (const r of [false, true]) { BOSS.sculptBolt(S, BOLT_REST(k, r), `bolt${k}${r ? 'r' : ''}`, r); S.bake(); }
   // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
   ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
@@ -970,7 +993,7 @@ function enemyClaims(e) {
   if (e.mode === 'hop') out.push(sqKey(e.sq[0] + mv[0], e.sq[1] + mv[1]));
   if (e.mode === 'charge') for (let k = 1; k <= e.chargeN; k++) out.push(sqKey(e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]));
   if (e.mode === 'jump') out.push(sqKey(e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]));
-  if (e.mode === 'leap' || e.mode === 'mirage') out.push(sqKey(...e.land));
+  if (e.mode === 'leap' || e.mode === 'mirage' || e.mode === 'slide') out.push(sqKey(...e.land));
   return out;
 }
 
@@ -999,7 +1022,7 @@ function gainStamina(now) {
 // Start (or restart) the level: the player back on its start square, and each enemy dropping in where the level says
 // (or waiting for its kill count). While the level select or an intro card is up (state.hold), the enemies stay away.
 function respawn(now) {
-  Object.assign(state, { dead: null, act: null, hp: PLAYER_HP, hurtAt: now, stamina: STAMINA, staminaAt: null, restore: true, pStunUntil: 0, staggerUntil: 0, knock: null, carry: null });
+  Object.assign(state, { dead: null, act: null, hp: PLAYER_HP, hurtAt: now, stamina: STAMINA, staminaAt: null, restore: true, pStunUntil: 0, staggerUntil: 0, knock: null, carry: null, burn: 0 });
   clearQueue(); banner.hidden = true; showHp(); showStamina(); onLevelStart();
 }
 function startLevel(now) {
@@ -1007,6 +1030,7 @@ function startLevel(now) {
     hurtAt: -Infinity, stamina: STAMINA, staminaAt: null, taken: 0, restore: true, chips: [], chipCount: 0, checkerKills: 0,
     phase: EMPTY ? 'empty' : state.hold || 'play', levelAt: now, introUntil: 0 });
   state.boxes = LV.boxes.map((sq, k) => ({ k, sq, broken: false }));
+  clearOil();
   Object.assign(state, { runStart: null, runEnd: null, runHurt: false, lastHp: state.hp, badgeResult: null });
   onLevelStart();
   // a freshly loaded level opens zoomed out on the whole board, then eases in (a restart doesn't)
@@ -1043,11 +1067,12 @@ function spawnEnemy(type, still, now, steel = false) {
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' || type === 'bishop' ? true : still };
+  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' || type === 'bishop' || type === 'rook' ? true : still };
   Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
   return true;
 }
 function clearEnemies() {
+  clearOil();
   for (const e of enemies) {
     if (e.mode !== 'off' || e.cut) { e.dirty = true; if (e.cut) e.restore = true; }
     Object.assign(e, { mode: 'off', stunUntil: 0, rested: 0, stuckSince: null, def: null });
@@ -1091,7 +1116,7 @@ function enemySwingSide(e) {
 
 let ESPEED = 1;   // the sandbox's enemy speed: > 1 moves faster
 const ewait = (a, b) => rand(a, b) / ESPEED;
-const hopLength = e => e.type === 'checker' ? CHECKER_HOP / ESPEED : ENEMY_HOP;
+const hopLength = e => (e.type === 'checker' ? CHECKER_HOP / ESPEED : ENEMY_HOP) * (e.slow ?? 1);
 // A checker steps one square diagonally forward, onto the front diagonal nearer the player (or the other, if that one is
 // taken); with neither open it turns round (PLACEHOLDER: crowning into a king that moves both ways is for later)
 function checkerStep(e, now) {
@@ -1100,7 +1125,7 @@ function checkerStep(e, now) {
     .map(d => ({ d, sq: [e.sq[0] + d[0], e.sq[1] + d[1]] }))
     .sort((a, b) => Math.hypot(a.sq[0] - state.sq[0], a.sq[1] - state.sq[1]) - Math.hypot(b.sq[0] - state.sq[0], b.sq[1] - state.sq[1]));
   const go = diags.find(c => walkable(...c.sq) && !busy.has(sqKey(...c.sq)));
-  if (go) Object.assign(e, { mode: 'hop', t0: now, mv: go.d });
+  if (go) Object.assign(e, { mode: 'hop', t0: now, mv: go.d, slow: slowOff(e, now) });
   else if (diags.every(c => !inBoard(...c.sq) || solid(...c.sq))) Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), turnBy: Math.PI, dir: [-e.dir[0], -e.dir[1]] });
   else { e.t0 = now; e.wait = CHECKER_STEP / ESPEED / 2; }   // blocked by a piece for now: try again soon
 }
@@ -1219,20 +1244,21 @@ function bishopAim(e) {
   const off = d => Math.min(...diagonalLine(e, d).map(q => Math.hypot(q[0] - state.sq[0], q[1] - state.sq[1])));
   return DIAGONALS.filter(d => diagonalLine(e, d).length).map(d => ({ d, off: off(d), r: Math.random() })).sort((a, b) => a.off - b.off || a.r - b.r)[0]?.d ?? null;
 }
-// Every dash open to it: a diagonal and how many squares along it, ending on a free square (it passes over pits and pieces)
+// Every dash open to it: a diagonal and how many squares along it. It jumps over pits and pieces, but never lands on a
+// square anyone holds or is moving onto, the player included (Jordan, 2026-12-24)
 function mirageOptions(e) {
-  const busy = enemySquares(e);
+  const busy = occupied();
   return DIAGONALS.flatMap(d => { const line = diagonalLine(e, d);
     return line.map((q, k) => ({ d, n: k + 1, end: q, path: line.slice(0, k + 1), hits: line.slice(0, k + 1).some(s => same(s, state.sq)) })); })
     .filter(o => walkable(...o.end) && !busy.has(sqKey(...o.end)));
 }
 const anyOf = list => list[Math.floor(Math.random() * list.length)];
-// The dash it chooses to make (PLACEHOLDER): through the player and out the far side when it can, else 3 or more squares
+// The dash it chooses to make (PLACEHOLDER): through the player to a free square beyond when there is one, else 3 or more squares
 // down the diagonal nearest the player
 function mirageAttack(e) {
-  const all = mirageOptions(e), thru = all.filter(o => o.hits), past = thru.filter(o => !same(o.end, state.sq)), aim = bishopAim(e);
+  const all = mirageOptions(e), past = all.filter(o => o.hits), aim = bishopAim(e);
   const near = all.filter(o => aim && same(o.d, aim)), far = near.filter(o => o.n >= 3);
-  return anyOf([past, thru, far, near, all].find(l => l.length) ?? []);
+  return anyOf([past, far, near, all].find(l => l.length) ?? []);
 }
 // The dash a hit sets off (PLACEHOLDER): away, 4 or more squares from the player if it can, not through the player unless
 // that is its only way out. It still hits every square on its path.
@@ -1243,20 +1269,20 @@ function mirageEscape(e) {
 }
 function startMirage(e, o, now) {
   Object.assign(e, { mode: 'mirage', t0: now, aim: o.d, line: o.path, land: o.end, dashAt: now + BISHOP_DASH_COOLDOWN * paceOf(e),
-    rush: { from: e.sq.slice(), d: o.d, n: o.n, t0: now, struck: false, done: false } });
+    rush: { from: e.sq.slice(), d: o.d, n: o.n, t0: now, per: BISHOP_DASH_SQ, damage: BISHOP_DASH_DAMAGE, struck: false, done: false } });
 }
 // A hit bishop dashes at once, whatever its cooldown (Jordan, 2026-12-24)
 function bishopHit(e, now) { const o = mirageEscape(e); if (o) startMirage(e, o, now); }
-const mirageTime = e => e.rush.n * BISHOP_DASH_SQ;
+const rushTime = e => e.rush.n * e.rush.per;
 function stepBishop(e, now) {
   if (e.mode === 'off' || e.mode === 'dying') return false;
   const rest = { mode: 'idle', t0: now, rested: now + BISHOP_REST * paceOf(e) };
   if (e.mode === 'drop') e.rush = e.aim = e.line = null;   // a new life: nothing left over from the last
   if (e.mode === 'drop' && now - e.t0 >= 0.75) Object.assign(e, rest, { dashAt: now + BISHOP_DASH_COOLDOWN * paceOf(e) });
-  if (e.mode === 'mirage' && now - e.t0 >= mirageTime(e)) Object.assign(e, rest, { sq: e.land.slice() });
+  if (e.mode === 'mirage' && now - e.t0 >= rushTime(e)) Object.assign(e, rest, { sq: e.land.slice() });
   if (e.mode === 'boltTell' && now - e.t0 >= BISHOP_BOLT_TELL * tellK(e)) { fireBolt(e, now); Object.assign(e, rest); }
   if (e.mode === 'mirageTell' && now - e.t0 >= BISHOP_DASH_TELL * tellK(e)) {   // down the path it showed; a piece now on the landing square stops it short
-    const busy = enemySquares(e); let n = e.line.length;
+    const busy = occupied(); let n = e.line.length;
     while (n > 0 && (!walkable(...e.line[n - 1]) || busy.has(sqKey(...e.line[n - 1])))) n--;
     if (n) startMirage(e, { d: e.aim, n, end: e.line[n - 1], path: e.line.slice(0, n) }, now);
     else Object.assign(e, rest);
@@ -1278,10 +1304,116 @@ function fireBolt(e, now) {
   if (k === undefined) return;   // (never at these rests: a bolt is off the board long before the next)
   arrows.push({ k, bolt: true, sq: [e.sq[0] + 0.45 * e.aim[0], e.sq[1] + 0.45 * e.aim[1]], dir: e.aim.slice(), speed: BISHOP_BOLT_SPEED, reflected: false, t0: now, at: now, steel: !!e.steel });
 }
+// ---- the rook ----
+// The squares it can slide over one way: up to a wall, box, pit, the goal or the edge. Pieces don't stop it: it runs them
+// down (Jordan, 2026-12-24)
+function rookLine(e, d) {
+  const out = [];
+  for (let k = 1; k <= ROOK_MAX; k++) {
+    const q = [e.sq[0] + k * d[0], e.sq[1] + k * d[1]];
+    if (!walkable(...q)) break;
+    out.push(q);
+  }
+  return out;
+}
+// How much of a slide it can make: it may not come to rest on another enemy's square (PLACEHOLDER: it stops short of that one)
+function rookStop(e, line) {
+  const busy = enemySquares(e); let n = line.length;
+  while (n > 0 && (!walkable(...line[n - 1]) || busy.has(sqKey(...line[n - 1])))) n--;
+  return line.slice(0, n);
+}
+// Its next slide: at and through a player it can see down a row or column, else a random way and distance
+function rookMove(e) {
+  const lines = [UP, DOWN, LEFT, RIGHT].map(d => ({ d, line: rookLine(e, d) })).filter(l => rookStop(e, l.line).length);
+  for (const { d, line } of lines) { const k = line.findIndex(q => same(q, state.sq)); if (k >= 0) { const path = rookStop(e, line.slice(0, k + 1 + ROOK_PAST)); if (path.length) return { d, charge: true, path }; } }
+  const l = anyOf(lines), path = l && anyOf(l.line.map((_, k) => l.line.slice(0, k + 1)).filter(p => rookStop(e, p).length === p.length));
+  return l && { d: l.d, charge: false, path };
+}
+function stepRook(e, now) {
+  if (e.mode === 'off' || e.mode === 'dying') return false;
+  const rest = { mode: 'idle', t0: now, rested: now + ROOK_REST * paceOf(e) };
+  if (e.mode === 'drop') { e.rush = e.line = null; e.eruptAt = -9; if (now - e.t0 >= 0.75) Object.assign(e, rest); }
+  if (e.mode === 'slide') {   // oil on each square as it crosses it, the one it set off from included
+    const r = e.rush, k = Math.min(r.n, Math.round((now - r.t0) / r.per));
+    while (r.oiled < k) { r.oiled++; addOil([r.from[0] + r.oiled * r.d[0], r.from[1] + r.oiled * r.d[1]], now); }
+    if (now - e.t0 >= rushTime(e)) Object.assign(e, rest, { sq: e.land.slice() });
+  }
+  if (e.mode === 'slideTell' && now - e.t0 >= ROOK_TELL * tellK(e)) {   // down the path it showed, short of a piece now on the last square
+    const n = rookStop(e, e.line).length;
+    if (n) Object.assign(e, { mode: 'slide', t0: now, land: e.line[n - 1], line: e.line.slice(0, n),
+      rush: { from: e.sq.slice(), d: e.aim, n, t0: now, per: (e.charging ? ROOK_CHARGE_SQ : ROOK_SLIDE_SQ) / ESPEED, damage: ROOK_DAMAGE, struck: false, done: false, oiled: -1, ran: new Set([e]) } });
+    else Object.assign(e, rest);
+  }
+  if (e.mode === 'idle') {
+    if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze) { e.rested = Math.max(e.rested ?? 0, now + 0.3); return true; }
+    if (state.dead || state.phase === 'won' || now < (e.rested ?? 0)) return true;
+    const m = rookMove(e);
+    if (m) Object.assign(e, { mode: 'slideTell', t0: now, aim: m.d, line: m.path, charging: m.charge });
+  }
+  return true;
+}
+// ---- hot oil ----
+// state.oil: { sq, t0, k (its drawn slot) }, one a square (fresh oil replaces old); state.lobs: { from, to, t0, k }
+const oilAge = (o, now) => now - o.t0;
+const oilBurns = (o, now) => oilAge(o, now) < OIL_BURN, oilSlick = (o, now) => !oilBurns(o, now) && oilAge(o, now) < OIL_BURN + OIL_SLICK;
+const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'ktell', 'boltTell', 'mirageTell'];   // modes with a piece on its square, not in the air or rushing
+// An enemy's hop off a slick square is slowed as the player's is (hopLength); PLACEHOLDER: charges, jumps and leaps aren't
+const slowOff = (e, now) => { const o = oilAt(e.sq); return o && oilSlick(o, now) ? OIL_SLOW : 1; };
+const oilAt = sq => state.oil?.find(o => same(o.sq, sq));
+function clearOil() { state.oil = []; state.lobs = []; state.burn = 0; }
+function addOil(sq, now) {
+  if (!OIL_SLOTS || !walkable(...sq)) return;   // never on a wall, box, pit or the goal
+  state.oil = state.oil.filter(o => !same(o.sq, sq));
+  if (state.oil.length >= OIL_SLOTS) state.oil.shift();   // (the oldest goes)
+  const used = new Set(state.oil.map(o => o.k));
+  state.oil.push({ sq: sq.slice(), t0: now, k: [...Array(OIL_SLOTS).keys()].find(k => !used.has(k)) });
+}
+// A hit rook erupts: oil on the 8 squares round it at once, and lobs onto random squares farther out
+function rookErupts(e, now) {
+  const at = e.mode === 'slide' ? e.rush.from.map((v, i) => v + Math.min(e.rush.n, Math.round((now - e.rush.t0) / e.rush.per)) * e.rush.d[i]) : e.sq;
+  e.eruptAt = now;
+  const far = [];
+  for (let dz = -ROOK_RADIUS; dz <= ROOK_RADIUS; dz++) for (let dx = -ROOK_RADIUS; dx <= ROOK_RADIUS; dx++) {
+    const q = [at[0] + dx, at[1] + dz], d = Math.max(Math.abs(dx), Math.abs(dz));
+    if (d === 1) addOil(q, now); else if (d > 1 && walkable(...q)) far.push(q);
+  }
+  for (let n = 0; n < ROOK_LOBS && far.length; n++) {
+    const used = new Set(state.lobs.map(l => l.k)), k = [...Array(LOB_SLOTS).keys()].find(k => !used.has(k));
+    if (k === undefined) break;
+    state.lobs.push({ from: at.slice(), to: far.splice(Math.floor(Math.random() * far.length), 1)[0], t0: now, k });
+  }
+}
+// Each frame: lobs land, spent oil goes, and burning oil under the player costs 1 HP for each full second of contact. The
+// contact time drains away off the fire at the rate it built up (PLACEHOLDER); in the air or dashing there is no contact.
+// A burn gives no i-frames and no stagger, or the fire would shield the player from the rook.
+function stepOil(prevNow, now, stage, rig) {
+  if (!OIL_SLOTS) return;
+  state.lobs = state.lobs.filter(l => { if (now - l.t0 < OIL_LOB) return true; addOil(l.to, l.t0 + OIL_LOB); return false; });
+  state.oil = state.oil.filter(o => oilAge(o, now) < OIL_BURN + OIL_SLICK + OIL_FADE);
+  if (state.dead || state.phase !== 'play') return;
+  // contact time after this frame, for one standing on square sq (null: in the air); it counts the part of the frame spent on
+  // the fire, so the whole 2 s count at any frame rate
+  const heat = (was, sq) => { const o = sq && oilAt(sq), lit = o ? Math.max(0, Math.min(now, o.t0 + OIL_BURN) - Math.max(prevNow, o.t0)) : 0;
+    return Math.max(0, (was ?? 0) + (lit || prevNow - now)); };
+  // enemies burn the same way (Jordan, 2026-12-24: oil is a neutral hazard), all but rooks
+  for (const e of enemies) {
+    if (e.type === 'rook') continue;
+    if (e.mode === 'off' || e.mode === 'dying' || e.mode === 'drop') { e.burn = 0; continue; }
+    e.burn = heat(e.burn, STANDING.includes(e.mode) ? e.sq : null);
+    if (e.burn >= 1 - 1e-6) { e.burn = Math.max(0, e.burn - 1); hazardHit(e, [-e.dir[0], 0, -e.dir[1]], now, stage, rig); }
+  }
+  state.burn = heat(state.burn, dashing(now) ? null : groundSquare(now));
+  if (state.burn < 1 - 1e-6) return;
+  state.burn = Math.max(0, state.burn - 1); state.hp -= godMode() ? 0 : 1; juice('hurt'); showHp();
+  if (state.hp > 0) { flash('Burning'); return; }
+  const p = pose(now);   // it crumbles from the base up, as on spikes
+  clearQueue(); killPlayerBy(null, 0, p, stage, now, { ...arrowCut([p.x, 0, p.z], p.phi, [0, 0, 1], now), crumble: { p, band: 0 } });
+}
 function stepEnemies(now) {
   for (const e of enemies) {
     if (e.type === 'knight' && stepKnight(e, now)) continue;
     if (e.type === 'bishop' && stepBishop(e, now)) continue;
+    if (e.type === 'rook' && stepRook(e, now)) continue;
 
     if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
     if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW * tellK(e)) {   // the arrow leaves the string
@@ -1342,7 +1474,7 @@ function stepEnemies(now) {
       // at the edge, or stuck behind another piece too long: turn round and walk back
       if (!walkable(nx, nz) || (byEnemy && now - e.stuckSince >= STUCK_TURN)) {
         Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), turnBy: Math.PI, dir: [-e.dir[0], -e.dir[1]], stuckSince: null });
-      } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; e.mv = e.dir.slice(); }
+      } else if (!occupied().has(next)) { e.mode = 'hop'; e.t0 = now; e.mv = e.dir.slice(); e.slow = slowOff(e, now); }
       else { e.t0 = now; e.wait = ewait(0.3, 1.2); }
     }
     if (e.mode === 'dying' && now - e.t0 >= 1.6) { e.mode = 'off'; e.dirty = true; e.restore = true; }
@@ -1366,7 +1498,7 @@ function arrowBlade(a, now) {
   return { x, y: ARROW_Y, z, A: I3, grip: [0, 0, 0], swordA: K.M.rot([a.dir[1], 0, -a.dir[0]], Math.PI / 2), now };
 }
 const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), -ART.ARROW.tip);
-const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap', 'boltTell', 'mirageTell', 'mirage'];
+const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap', 'boltTell', 'mirageTell', 'mirage', 'slideTell', 'slide'];
 // Fly each arrow from prevNow to now in sub-steps: off the board it is gone; an archer's arrow meets the player's
 // shield (a parry sends it back the way the player faces after the parry, twice as fast) or the player (1 damage);
 // a parried arrow cuts down the first enemy it meets.
@@ -1442,7 +1574,7 @@ const BADGES = [{ key: 'clear', name: 'Clear', bonus: 5 }, { key: 'flawless', na
 const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 },
   'Combinations': { normal: 20, hard: 26 }, 'The Arena': { normal: 56, hard: 120 }, 'The Gauntlet': { normal: 30, hard: 38 },
   'Crate Rooms': { normal: 50, hard: 62 }, 'Islands': { normal: 40, hard: 50 }, 'Spike Courtyard': { normal: 28, hard: 57 },
-  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 30, hard: 45 } };   // (The Long Diagonal's: a guess until it is played)
+  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 30, hard: 45 }, 'Boiling Point': { normal: 40, hard: 60 } };   // (the last two: guesses until they are played)
 const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';
@@ -1518,7 +1650,7 @@ window.__queue = queue; // for tests
 // The side-move channels of a hop or dash in progress (the body at rest, squashed as the hop has it), so a swing or
 // parry that cancels it can cross-fade from there
 function hopChannels(a, now) {
-  const h = (a.kind === 'dash' ? dashPose : hopPose)(Math.min(1, (now - a.t0) / DURATION[a.kind]));
+  const h = (a.kind === 'dash' ? dashPose : hopPose)(Math.min(1, (now - a.t0) / lengthOf(a)));
   return { ...REST_CH, sy: h.sy };
 }
 // Start a swing or parry partway in, at the wind-up frame nearest the pose `from` (channels) at body yaw `yaw`
@@ -1545,6 +1677,8 @@ function startHop(kind, now) {
   const through = [...Array(n - 1).keys()].some(k => solid(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
   if (!inBoard(lx, lz) || solid(lx, lz) || through || enemySquares().has(land) || lit) return false;
   state.act = { kind, dir, t0: now };
+  const oil = kind === 'hop' && oilAt(state.sq);
+  if (oil && oilSlick(oil, now)) state.act.slow = OIL_SLOW;   // PLACEHOLDER: only a hop off a slick square drags; a dash doesn't
   if (kind === 'dash') spendStamina(now);
   return true;
 }
@@ -1557,7 +1691,7 @@ function carry(a, now) {
   if (u >= LAND[a.kind]) return;
   const dash = a.kind === 'dash', h = (dash ? dashPose : hopPose)(u), n = dash ? DASH_SQUARES : 1;
   const back = n * SQ * (h.along - 1);
-  state.carry = { dx: a.dir[0] * back, dz: a.dir[1] * back, y: h.y, t0: now, dur: Math.max(0.04, (LAND[a.kind] - u) * DURATION[a.kind]) };
+  state.carry = { dx: a.dir[0] * back, dz: a.dir[1] * back, y: h.y, t0: now, dur: Math.max(0.04, (LAND[a.kind] - u) * lengthOf(a)) };
 }
 function settle(a, landed) {
   if (a.kind === 'hop' || a.kind === 'dash') {
@@ -1672,6 +1806,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN,
   chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET,
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
+  rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
 const tune = { ...TUNE_DEFAULTS };
 // The upgrade shop (design thread, 2026-11-30; design/shop-pause-steel.md): ten tracks of small steps, bought in order
@@ -1717,10 +1852,12 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun + 0.1 * u.stun;
-  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute });
+  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
   BISHOP_REST = t.bishopRest; BISHOP_BOLT_TELL = t.boltTell * t.windup; BISHOP_BOLT_SPEED = t.boltSpeed;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
+  ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
+  ROOK_LOBS = t.rookLobs; ROOK_RADIUS = t.rookRadius; OIL_BURN = t.oilBurn; OIL_SLICK = t.oilSlick; OIL_SLOW = t.oilSlow;
   Object.assign(STEEL, { hp: t.steelHp, move: t.steelMove, wind: t.steelWind });
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
   CHECKER_TELL = t.checkerTell * t.windup; CHECKER_JUMP = t.checkerJump; CHECKER_STUN = t.checkerStun; ARMOR_ARC = t.armorArc; BRUTE_STUN = t.bruteStun;
@@ -1780,7 +1917,8 @@ const tOf = (kind, u) => {
   const [w, s, r] = swingSegs();
   return u < 0.25 ? w * u / 0.25 : u < 0.55 ? w + s * (u - 0.25) / 0.3 : w + s + r * (u - 0.55) / 0.45;
 };
-const actU = (a, now) => Math.min(1, Math.max(a.u0 ?? 0, uOf(a.kind, now - a.t0)));
+const lengthOf = a => DURATION[a.kind] * (a.slow ?? 1);   // a hop off slick oil runs slower
+const actU = (a, now) => Math.min(1, Math.max(a.u0 ?? 0, uOf(a.kind, (now - a.t0) / (a.slow ?? 1))));
 // The channels of the current side move at `now`, cross-faded from where a cancelled move left off. This is the
 // cross-fade K.machine does (smoothstep over BLEND seconds from a snapshot), written as a function of the game clock
 // so contact sub-steps can sample any instant. The body's turn blends over the rest of the move instead, so a
@@ -1803,7 +1941,7 @@ function pose(now) {
   const a = state.act;
   if (a?.kind === 'hop' || a?.kind === 'dash') {
     const dash = a.kind === 'dash';
-    const h = (dash ? dashPose : hopPose)(Math.min(1, (now - a.t0) / DURATION[a.kind]));
+    const h = (dash ? dashPose : hopPose)(Math.min(1, (now - a.t0) / lengthOf(a)));
     const d = (dash ? DASH_SQUARES : 1) * SQ * h.along;
     x += a.dir[0] * d; z += a.dir[1] * d; y = h.y;
     A = K.M.mul(hopMatrix(h, a.dir), rotY(phi));
@@ -1940,8 +2078,23 @@ function bishopPose(e, now) {
 }
 // Its contact shape: a column round its body, as the knight's
 function bishopSDF([x, y, z]) { return Math.max(Math.hypot(x, z) - 0.45, Math.abs(y - BISHOP_TOP / 2) - BISHOP_TOP / 2); }
+// The rook: round, so it never turns; it leans away from where it is about to slide, shaking, then into the slide, and
+// squashes and springs back as it erupts
+function rookPose(e, now) {
+  let [x, z] = toRender(e.sq), y = 0, lean = 0, shake = 0;
+  const u = now - e.t0, d = e.aim ?? [0, 1], er = now - (e.eruptAt ?? -9);
+  if (e.mode === 'drop') { if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); } }
+  else if (e.mode === 'slideTell') { const w = Math.min(1, u / (ROOK_TELL * tellK(e))); lean = -(e.charging ? 0.2 : 0.1) * ease(w); shake = (e.charging ? 0.035 : 0.015) * Math.sin(u * 55) * w; }
+  else if (e.mode === 'slide') { const r = e.rush, k = Math.min(r.n, u / r.per); [x, z] = toRender([r.from[0] + k * r.d[0], r.from[1] + k * r.d[1]]); lean = e.charging ? 0.26 : 0.14; }
+  else if (e.mode === 'idle' && e.rush) lean = -0.2 * Math.exp(-7 * u) * Math.cos(u * 14);   // rocks back out of a slide
+  const sy = er >= 0 && er < ROOK_ERUPT ? 1 - 0.22 * Math.exp(-6 * er) * Math.cos(er * 26) : 1;
+  const A = K.M.mul(K.M.rot([d[1], 0, -d[0]], lean), scaleY(sy));
+  return { x: x + shake * d[1], y, z: z + shake * d[0], A, grip: [0, 0, 0], swordA: I3, slashing: false, phi: 0, now, sdf: rookSDF, weapon: [], weaponR: 0 };
+}
+function rookSDF([x, y, z]) { return Math.max(Math.hypot(x, z) - 0.47, Math.abs(y - ROOK_TOP / 2) - ROOK_TOP / 2); }
 // Enemy pose: position, matrix (about its bake spot) and its sword
 function enemyPose(e, now) {
+  if (e.type === 'rook') return rookPose(e, now);
   if (e.type === 'knight') return knightPose(e, now);
   if (e.type === 'bishop') return bishopPose(e, now);
 
@@ -2067,7 +2220,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
   for (const e of enemies) {
     if ((e.mode === 'charge' || e.mode === 'jump') && !e.struck && !e.blocked) { rushHits(e, prevNow, now, stage); continue; }
     if (e.mode === 'leap' && !e.struck) { leapHits(e, prevNow, now, stage); continue; }
-    if (e.type === 'bishop') { if (e.rush && !e.rush.done) mirageHits(e, prevNow, now, stage); if (state.dead) return; continue; }
+    if (e.type === 'bishop' || e.type === 'rook') { if (e.rush && !e.rush.done) rushSquares(e, prevNow, now, stage, rig); if (state.dead) return; continue; }
     if (e.mode !== 'swing' || e.struck || e.blocked) continue;
     const STEPS = stepsFor(now - prevNow);
     for (let s = 1; s <= STEPS; s++) {
@@ -2155,19 +2308,38 @@ function leapHits(e, prevNow, now, stage) {
     return;
   }
 }
-// The bishop's dash against the player: each square on its path strikes as the bishop crosses it, so whoever stands
+// Harm from a hazard, not the player's blade: the rook running a piece down, or burning oil. 1 HP, through any shield; the
+// piece reacts as to any hit (a bishop dashes, a knight leaps away). PLACEHOLDER: a kill this way counts as the player's.
+const ROOK_RUNS_DOWN = 1;   // (Jordan, 2026-12-24) HP a rook's slide takes from any piece in its way
+function hazardHit(e, dir, now, stage, rig) {
+  const by = e.hitBy, ep = enemyPose(e, now), dead = wound(e, by, now);   // (hitBy kept, so a swing in progress still counts once)
+  if (!dead) return;
+  knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: [ep.x - dir[0] * 0.4, 0.6, ep.z - dir[2] * 0.4], dir, r: CHUNK.r, now });
+  killEnemy(e, ep, null, 0, stage, rig, now, null, arrowCut([ep.x, e.type === 'checker' ? ep.y : 0, ep.z], ep.phi, dir, now));
+}
+// Every other piece on square q as the rook crosses it, once a slide
+function runDown(r, q, now, stage, rig) {
+  for (const o of enemies) {
+    if (r.ran.has(o) || !LIVE.includes(o.mode) || o.mode === 'drop') continue;
+    const ep = enemyPose(o, now);
+    if (Math.round(ep.x / SQ + state.origin[0]) !== q[0] || Math.round(ep.z / SQ + state.origin[1]) !== q[1]) continue;
+    r.ran.add(o); hazardHit(o, [r.d[0], 0, r.d[1]], now, stage, rig);
+  }
+}
+// The bishop's dash or the rook's slide against the player: each square on the path strikes as the boss crosses it, so whoever stands
 // there (not in mid-hop, dashing or in i-frames) takes it, once a dash. A parry doesn't stop it (PLACEHOLDER, as the knight's
 // leap). A player still on its landing square is shoved off. Runs on past the rush's last frame, so none is missed.
-function mirageHits(e, prevNow, now, stage) {
-  const r = e.rush, STEPS = stepsFor(now - prevNow), end = r.t0 + r.n * BISHOP_DASH_SQ;
+function rushSquares(e, prevNow, now, stage, rig) {
+  const r = e.rush, STEPS = stepsFor(now - prevNow), end = r.t0 + r.n * r.per;
   for (let s = 1; s <= STEPS; s++) {
     const tm = prevNow + (now - prevNow) * s / STEPS;
     if (tm < r.t0) continue;
-    const k = Math.min(r.n, Math.round((tm - r.t0) / BISHOP_DASH_SQ)), g = groundSquare(tm);
+    const k = Math.min(r.n, Math.round((tm - r.t0) / r.per)), g = groundSquare(tm);
+    if (r.ran && k > 0) runDown(r, [r.from[0] + k * r.d[0], r.from[1] + k * r.d[1]], tm, stage, rig);
     if (k > 0 && !r.struck && g && same(g, [r.from[0] + k * r.d[0], r.from[1] + k * r.d[1]]) && !dashing(tm) && tm - state.hurtAt >= INVULN) {
       r.struck = true;
       const p = pose(tm), dir = norm([r.d[0], 0, r.d[1]]);
-      state.hurtAt = tm; state.hp -= godMode() ? 0 : BISHOP_DASH_DAMAGE * dmgK(e); juice('hurt'); showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
+      state.hurtAt = tm; state.hp -= godMode() ? 0 : r.damage * dmgK(e); juice('hurt'); showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) {   // blown apart the way it was going, as by the knight's ram
         killPlayerBy(null, 0, p, stage, tm, { ...arrowCut([p.x, 0, p.z], p.phi, dir, tm),
           crumble: { p, band: 0, bands: 1, dir, hit: [p.x - dir[0] * 0.4, 0.7, p.z - dir[2] * 0.4], burst: { pieces: 14, speed: 3, life: 0.9 } } });
@@ -2175,9 +2347,9 @@ function mirageHits(e, prevNow, now, stage) {
       }
       flash('Hit');
     }
-    if (tm >= end && e.mode !== 'mirage') {
+    if (tm >= end && e.mode !== 'mirage' && e.mode !== 'slide') {
       r.done = true;
-      if (same(state.sq, e.sq)) { e.minor = [r.d[0], 0]; displacePlayer(e, tm); }
+      if (same(state.sq, e.sq)) { e.minor = [r.d[0], r.d[0] ? 0 : r.d[1]]; displacePlayer(e, tm); }
       return;
     }
   }
@@ -2352,6 +2524,7 @@ function wound(e, by, now) {
   if (e.hp > 0 && e.steel && now !== undefined) e.flinchAt = now;
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.type === 'knight' && e.hp > 0 && now !== undefined && e.mode !== 'leap') knightFlee(e, now);
+  if (e.type === 'rook' && e.hp > 0 && now !== undefined) rookErupts(e, now);   // PLACEHOLDER: the last hit doesn't erupt
   if (e.type === 'bishop' && e.hp > 0 && now !== undefined && e.mode !== 'mirage') bishopHit(e, now);
   if (e.hp > 0 && e.boss && now !== undefined) {
     const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1];
@@ -2982,11 +3155,12 @@ function start() {
   // Hidden parts (parked enemies, unseen pips and orbs, the cut half before a cut) are left out of the sort and the
   // draw altogether: world.sortSkip, read by the patched sorter in ink/src/webgl/view.mjs.
   const skip = world.sortSkip = new Uint8Array(N), hiddenPart = new Uint8Array(rig.M.length / 12);
+  skip.version = 0;   // bumped on every change: the sorter keeps its list of shown splats until then
   const HIDDEN = [uniform(0.001), [0, 0, 0], [0, -60, 0]];
   const setPart = rig.set;
   rig.set = (b, A, o, q) => {
     const id = typeof b === 'string' ? rig.part(b) : b, hide = A === HIDDEN[0] ? 1 : 0;
-    if (id && hiddenPart[id] !== hide) { hiddenPart[id] = hide; for (const i of rig.list[id]) skip[i] = hide; }
+    if (id && hiddenPart[id] !== hide) { hiddenPart[id] = hide; skip.version++; for (const i of rig.list[id]) skip[i] = hide; }
     setPart(b, A, o, q);
   };
   // A cut moves splats to another part: on the card their bone number changes too
@@ -2994,6 +3168,7 @@ function start() {
   rig.assign = (name, indices) => {
     assignPart(name, indices);
     for (const i of indices) { if (GPU_BONES) D[i * 16 + 12] = rig.bid[i]; skip[i] = hiddenPart[rig.bid[i]]; markRow(i); }
+    skip.version++;
     state.sunMask?.(indices);   // the live sun's view of which splats are the player's
     if (GPU_BONES) stage.bones = rig.M;   // assign swaps in a longer rig.M if a part was added since binding
     return rig;
@@ -3002,12 +3177,14 @@ function start() {
 
   // The bishop's danger pips (the diagonal it is about to use, each on its own square) and its afterimages: one on each
   // square it leaves in a dash, wavering thinner until it is gone, and one flickering on the square it has picked in the tell
-  const drawBishopFx = (e, now, rig) => {
-    const rushing = e.mode === 'mirage', on = DANGER_MARKS && (rushing || e.mode === 'boltTell' || e.mode === 'mirageTell');
-    for (let k = 0; k < DIAG_MAX; k++) {
-      const q = on && e.line?.[k];
+  const drawPath = (e, on, max, rig) => {
+    for (let k = 0; k < max; k++) {
+      const q = on && DANGER_MARKS && e.line?.[k];
       if (q && pipSquare(...q)) { const [x, z] = toRender(q); rig.set(`e${e.i}dz${k}`, I3, add(EREST(e.i), [0, 0, -(k + 1) * SQ]), [x, 0, z]); } else rig.set(`e${e.i}dz${k}`, ...HIDDEN);
     }
+  };
+  const drawBishopFx = (e, now, rig) => {
+    drawPath(e, ['boltTell', 'mirageTell', 'mirage'].includes(e.mode), DIAG_MAX, rig);
     const r = e.mode === 'off' ? null : e.rush;
     for (let k = 0; k <= DIAG_MAX; k++) {
       const part = `e${e.i}ghost${k}`, u = r && k < r.n ? (now - r.t0 - k * BISHOP_DASH_SQ) / BISHOP_GHOST_LIFE : -1;
@@ -3112,7 +3289,7 @@ function start() {
         if (n < 2) continue;
         if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
         const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
-        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.35 : 1.85, ep.z]; }
+        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.35 : e.type === 'rook' ? ROOK_TOP + 0.45 : 1.85, ep.z]; }
         for (let k = 0; k < n; k++) {
           const full = `e${e.i}heart${k}`, empty = full + 'x';
           if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
@@ -3136,6 +3313,14 @@ function start() {
         // Danger marks follow the enemy across the board, once it has landed and until it dies; a knight's 8 squares
         // light up in its tell, and the rider's (on the side it strikes) in its thrust
         if (e.type === 'bishop') drawBishopFx(e, p.now, rig);
+        else if (e.type === 'rook') {
+          drawPath(e, e.mode === 'slide' || e.mode === 'slideTell', ROOK_MAX, rig);
+          if (LIVE.includes(e.mode)) {   // the oil in its top simmers, and boils up as it erupts
+            const er = p.now - (e.eruptAt ?? -9), up = er >= 0 && er < ROOK_ERUPT ? 1.6 * Math.sin(Math.PI * er / ROOK_ERUPT) : 0, s = 1 + 0.05 * Math.sin(p.now * 7);
+            const ep = enemyPose(e, p.now);
+            rig.set(`e${e.i}oil`, K.M.mul(ep.A, [s, 0, 0, 0, 1 + 0.12 * Math.sin(p.now * 5) + up, 0, 0, 0, s]), add(EREST(e.i), [0, BOSS.ROOK.pool, 0]), add([ep.x, ep.y, ep.z], mv(ep.A, [0, BOSS.ROOK.pool, 0])));
+          } else rig.set(`e${e.i}oil`, ...HIDDEN);
+        }
         else {
           const on = DANGER_MARKS && !stunned && (e.type === 'knight' ? e.mode === 'ktell' : ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode));
           let [mx, mz] = toRender(e.sq);
@@ -3231,6 +3416,23 @@ function start() {
             rig.set(`arrow${k}${r ? 'r' : ''}`, rotY(phiOf(a.dir)), ARROW_REST(k, r), [ax, ARROW_Y, az]);
           } else rig.set(`arrow${k}${r ? 'r' : ''}`, ...HIDDEN);
         }
+      }
+      // Hot oil: a dark pool on each square, with flames on it while it burns; it spreads as it lands and sinks away at the end
+      const pools = new Map(state.oil.map(o => [o.k, o])), lobs = new Map(state.lobs.map(l => [l.k, l]));
+      for (let k = 0; k < OIL_SLOTS; k++) {
+        const o = pools.get(k), u = o ? oilAge(o, p.now) : 0;
+        if (!o || u < 0) { rig.set(`oil${k}`, ...HIDDEN); rig.set(`oilf${k}`, ...HIDDEN); continue; }
+        const [ox, oz] = toRender(o.sq), grow = 0.3 + 0.7 * easeOut(Math.min(1, u / 0.15)), left = (OIL_BURN + OIL_SLICK + OIL_FADE - u) / OIL_FADE, s = Math.max(0.01, grow * ease(Math.max(0, Math.min(1, left))));
+        rig.set(`oil${k}`, [s, 0, 0, 0, 1, 0, 0, 0, s], OIL_REST(k), [ox, 0, oz]);
+        const f = Math.min(1, (OIL_BURN - u) / 0.25);   // the flames die down over the last quarter second
+        if (f <= 0) rig.set(`oilf${k}`, ...HIDDEN);
+        else rig.set(`oilf${k}`, [grow, 0, 0, 0, Math.max(0.02, f * grow * (1 + 0.22 * Math.sin(p.now * 11 + k * 1.7) + 0.1 * Math.sin(p.now * 23 + k))), 0, 0, 0, grow], FLAME_REST(k), [ox, 0, oz]);
+      }
+      for (let k = 0; k < LOB_SLOTS; k++) {
+        const l = lobs.get(k);
+        if (!l) { rig.set(`lob${k}`, ...HIDDEN); continue; }
+        const f = Math.max(0, Math.min(1, (p.now - l.t0) / OIL_LOB)), [ax, az] = toRender(l.from), [bx, bz] = toRender(l.to);
+        rig.set(`lob${k}`, uniform(1 + 0.15 * Math.sin(p.now * 30 + k)), LOB_REST(k), [ax + (bx - ax) * f, ROOK_TOP * (1 - f) + OIL_LOB_H * 4 * f * (1 - f) * 0.6, az + (bz - az) * f]);
       }
       // The goal: a slow breath on the tile; the fire flickers until the kill count is met, then shrinks away
       const [gx, gz] = toRender(LV.goal.sq), inMenu = state.phase === 'menu';
@@ -3535,6 +3737,7 @@ function start() {
     checkEnemyHits(prev ? prev.now : now, now, stage, rig);
     stepArrows(prev ? prev.now : now, now, stage, rig);
     stepSpikes(now, stage);
+    stepOil(prev ? prev.now : now, now, stage, rig);
     showBadges(now);
     prev = p;
     p = followThrough(p, dt);   // what is drawn; contact used the unsprung pose

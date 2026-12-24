@@ -119,7 +119,11 @@ The `c*` values are the symmetric 3×3 covariance. `packedRGB` decodes as `r = v
 
 ### The bishop boss
 
-The Long Diagonal (level 12) is its demo stage. 3 HP. **Bolt:** a tell, then a fast projectile all the way down one diagonal, 1 damage. **Mirage dash:** it picks a square along a diagonal and rushes there, leaving afterimages and hitting every square on the way, 2 damage; it has a longer cooldown, and fires at once with no tell when the bishop is hit. Timings, the choice of diagonal, and what a parry does (the bolt goes straight back; the dash can't be parried) are placeholders, marked (P) or PLACEHOLDER in `web/game.js`, with levers in the Sandbox's *Bishop* group. Its sculpts are in `web/boss-art.js`.
+The Long Diagonal (level 12) is its demo stage. 3 HP. **Bolt:** a tell, then a fast projectile all the way down one diagonal, 1 damage. **Mirage dash:** it picks a square along a diagonal and rushes there, leaving afterimages and hitting every square on the way, 2 damage. It jumps over pieces but never lands on an occupied square. The dash has a longer cooldown, and fires at once with no tell when the bishop is hit. Timings, the choice of diagonal, and what a parry does (the bolt goes straight back; the dash can't be parried) are placeholders, marked (P) or PLACEHOLDER in `web/game.js`, with levers in the Sandbox's *Bishop* group. Its sculpts are in `web/boss-art.js`.
+
+### The rook boss
+
+Boiling Point (level 13) is its demo stage. 5 HP. At intervals it slides a random way in a straight line, a random distance, spilling hot oil on its path; when it sees the player down a row or column it charges at and through them instead. A direct hit is 2 damage. Hit, it splatters oil on the 8 squares round it and lobs more onto random squares within a radius. It runs down any piece in its way for 1 HP. Oil burns for 2 s (1 HP for each second of contact), is slick for 4 s (hops off it are slower), then sinks away; it affects enemies as it does the player, but not rooks. Speeds, tells, rests, the lobs and how much oil slows are placeholders, with levers in the Sandbox's *Rook and oil* group.
 
 ### The archer
 

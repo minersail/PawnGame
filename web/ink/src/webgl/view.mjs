@@ -128,6 +128,18 @@ export function createDepthSorter() {
   const counts = new Uint32Array(65536);
   let depth, keys, order, worldOrder;
   const statics = createStaticOrder();
+  // PawnGame patch: the splats that aren't hidden, in order, and which of them are on bones, so a frame walks only those
+  // (the Sandbox bakes ~70 parked pieces). Kept until the game bumps sortSkip.version; without a version it isn't used.
+  let live = null;
+  function liveRows(world, skip) {
+    const boned = world.anim?.bones ? world.anim.boned : null;
+    if (live && live.skip === skip && live.version === skip.version && live.count === world.count && live.from === boned) return live;
+    const all = live?.all.length >= world.count ? live.all : new Int32Array(world.count), onBones = live?.onBones.length >= world.count ? live.onBones : new Int32Array(world.count);
+    let n = 0, m = 0;
+    for (let i = 0; i < world.count; i++) if (!skip[i]) all[n++] = i;
+    if (boned) for (const i of boned) if (i < world.count && !skip[i]) onBones[m++] = i;
+    return live = { skip, version: skip.version, count: world.count, from: boned, all, onBones, rows: all.subarray(0, n), boned: onBones.subarray(0, m) };
+  }
   return function sort(world, view, time, instances, placements, stabilize, rainClocks = [time,time], rainWind = [0,0], eye, rasterRows) {
     const { count, data } = world;
     const ortho = !(eye && world.gaussianSort === 'cameraDistance');
@@ -146,8 +158,11 @@ export function createDepthSorter() {
       (x,y,z) => -((x-eye[0])**2 + (y-eye[1])**2 + (z-eye[2])**2) :
       (x,y,z) => m2*x + m6*y + m10*z + m14;
     // PawnGame patch: hidden splats (world.sortSkip) are never drawn, so their depth is never needed: skip the work
-    const hidden = rasterRows ? null : world.sortSkip;   // (a raster pass keeps hidden rows in the depth range: see below)
-    for (let i = 0, o = 0; i < count; i++, o += 16)
+    // (in a raster pass too, when the game keeps a version: rows that pass itself discards still count in the range, see below)
+    const hidden = rasterRows && world.sortSkip?.version === undefined ? null : world.sortSkip;
+    const shown = hidden && !instances && !stabilize && hidden.version !== undefined ? liveRows(world, hidden) : null, rows = shown?.rows;
+    if (rows) for (let n = 0; n < rows.length; n++) { const i = rows[n], o = i * 16; depth[i] = project(data[o], data[o + 1], data[o + 2]); }
+    else for (let i = 0, o = 0; i < count; i++, o += 16)
       if (!(hidden && hidden[i])) depth[i] = project(data[o], data[o + 1], data[o + 2]);
     for (const i of world.moving ?? []) {
       if (i >= count) continue;
@@ -172,7 +187,7 @@ export function createDepthSorter() {
       depth[i] = project(x, y, z);
     }
     const bones = world.anim?.bones;
-    if (bones) for (const i of world.anim.boned ?? []) {
+    if (bones) for (const i of shown?.boned ?? world.anim.boned ?? []) {
       if (i >= count || (hidden && hidden[i])) continue;
       const o = i * 16, x = data[o], y = data[o + 1], z = data[o + 2];
       const weight = data[o + 14], primary = data[o + 12] * 12, secondary = data[o + 13] * 12;
@@ -188,7 +203,8 @@ export function createDepthSorter() {
     for (const row of instances ?? [])
       for (let o = 0; o < row.asset.data.length; o += 16) depth[nextInstance++] = placedDepth(row,o,project);
     let min = Infinity, max = -Infinity;
-    for (let i = 0; i < total; i++) {
+    if (rows) for (let n = 0; n < rows.length; n++) { const z = depth[rows[n]]; if (z < min) min = z; if (z > max) max = z; }
+    else for (let i = 0; i < total; i++) {
       if (hidden && i < count && hidden[i]) continue;
       const z = depth[i];
       if (z < min) min = z;
@@ -221,7 +237,8 @@ export function createDepthSorter() {
     // Keep even hidden rows in the depth range so that the quantized tie order
     // of visible rows matches the draw that discards those rows in the shader.
     const skip = world.sortSkip;   // PawnGame patch: hidden splats leave this path's order too
-    for (let i = 0; i < total; i++) {
+    if (rows) for (let n = 0; n < rows.length; n++) { const i = rows[n]; if (!rasterRows || rasterRows[i * 16 + 3] > 0) counts[keys[i] = (depth[i] - min) * scale | 0]++; }
+    else for (let i = 0; i < total; i++) {
       if (rasterRows && rasterRows[i * 16 + 3] <= 0) continue;
       if (skip && i < count && skip[i]) continue;
       counts[keys[i] = (depth[i] - min) * scale | 0]++;
@@ -232,7 +249,8 @@ export function createDepthSorter() {
       counts[bucket] = next;
       next += size;
     }
-    if (!instances) {
+    if (rows) for (let n = 0; n < rows.length; n++) { const i = rows[n]; if (!rasterRows || rasterRows[i * 16 + 3] > 0) order[counts[keys[i]]++] = i; }
+    else if (!instances) {
       for (let i = 0; i < count; i++) {
         if (rasterRows && rasterRows[i * 16 + 3] <= 0) continue;
         if (skip && skip[i]) continue;

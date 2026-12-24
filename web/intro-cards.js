@@ -14,6 +14,8 @@ export const ICONS = {
   spikes: ['.........', '..#...#..', '..#...#..', '.###.###.', '.###.###.', '#########', '#########', '.........', '.........'],
   box:    ['.........', '.#######.', '.#+++++#.', '.#######.', '.#..#..#.', '.#..#..#.', '.#######.', '.........', '.........'],
   pit:    ['.........', '#########', '#.......#', '#.+++++.#', '#.+++++.#', '#.......#', '#########', '.........', '.........'],
+  rook:   ['.##.#.##.', '.#######.', '..#+++#..', '..#####..', '..#####..', '..#####..', '.#######.', '#########', '.........'],
+  oil:    ['....+....', '...++....', '...+++...', '..++#++..', '..+###+..', '...+#+...', '.........', '.#######.', '#########'],
   bishop: ['....#....', '...###...', '..##+#...', '..#+###..', '...###...', '...###...', '..#####..', '.#######.', '.........'],
   bolt:   ['.......##', '......###', '.....###.', '....###..', '...##....', '..+......', '.+.......', '+........', '.........'],
   knight: ['...##....', '..####...', '.######..', '.###.###.', '..###....', '..####...', '.######..', '#########', '.........'],
@@ -51,6 +53,10 @@ export const CARDS = {
   'The Long Diagonal': [
     { icon: 'bolt', label: 'Bolt', text: 'The bishop fires down a whole diagonal. Danger pips show which one.' },
     { icon: 'bishop', label: 'Mirage dash', text: 'It rushes along a diagonal and cuts every square on the way. Hit it and it dashes at once.' },
+  ],
+  'Boiling Point': [
+    { icon: 'rook', label: 'Rook', text: 'It slides in straight lines, spilling hot oil. If it sees you down a row or column, it charges through you.' },
+    { icon: 'oil', label: 'Oil', text: 'It burns, then turns slick and slows your hops. Hit the rook and oil erupts all round it. Oil and rook hurt enemies too.' },
   ],
 };
 export function iconSVG(name, ink, accent, s = 4) {

@@ -20,7 +20,7 @@ const levels = run(`LEVELS.slice(5, 10).map(L => ({ name: L.name, w: L.w, h: L.h
   enemies: L.enemies.map(e => e.type[0] + (e.still ? 'G' : 'M')).join(' ') }))`);
 for (const L of levels) console.log('     ', JSON.stringify(L));
 const KN = run('KNIGHT_ON');
-check("Combinations, five new levels, The Knight's Ride (once on), The Long Diagonal and the Sandbox", run('LEVELS.length') === (KN ? 13 : 12) && run('LEVELS[LEVELS.length - 2].name') === 'The Long Diagonal' && run('LEVELS[LEVELS.length - 1].sandbox') === true && (!KN || run('LEVELS[10].name') === "The Knight's Ride") && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
+check("Combinations, five new levels, The Knight's Ride (once on), The Long Diagonal, Boiling Point and the Sandbox", run('LEVELS.length') === (KN ? 14 : 13) && run('LEVELS.slice(-3, -1).map(L => L.name).join()') === 'The Long Diagonal,Boiling Point' && run('LEVELS[LEVELS.length - 1].sandbox') === true && (!KN || run('LEVELS[10].name') === "The Knight's Ride") && run('LEVELS[3].name') === 'Combinations' && run('LEVELS[3].goal.kills') === 3);
 check('every enemy in every level fits its pool', run(`LEVELS.every(L => TYPES.every(t => L.enemies.filter(e => e.type === t).length <= POOL.filter(p => p === t).length))`));
 check('kills (with the new mobs): 2, 5, 4, 5, 6', levels.map(L => L.kills).join() === '2,5,4,5,6');
 check('Spike Courtyard: 44 spikes, the brute and the four squares beside it plain', run(`(() => { const L = LEVELS.find(L => L.name === 'Spike Courtyard'); return L.spikes.length === 44 && !L.spikes.some(s => Math.abs(s.sq[0] - 4) + Math.abs(s.sq[1] - 4) <= 1); })()`));
@@ -297,6 +297,9 @@ check('bishop: a player on the landing square is hit and shoved off it', shove.b
 const dashThru = run(`(() => { const e = placeBishop([3, 3], [6, 6]); startMirage(e, { d: [1, 1], n: 7, end: [10, 10], path: diagonalLine(e, [1, 1]).slice(0, 7) }, 0);
   runBishop(e, 0, 0.7, t => { state.act = { kind: 'dash', dir: [0, 1], t0: t - 0.05 }; }); return state.hp; })()`);
 check('bishop: a player dashing is safe from its dash', dashThru === 5, String(dashThru));
+const landing = run(`(() => { let bad = 0, over = 0; for (let i = 0; i < 300; i++) { const e = placeBishop([6, 6], [13, 13]), p = enemies.find(x => x.type === 'pawn');
+  Object.assign(p, { mode: 'idle', sq: [8, 8], dir: [0, 1], hp: 1 }); for (const o of [mirageAttack(e), mirageEscape(e)]) { if (['13,13', '8,8'].includes(o.end.join())) bad++; if (o.path.some(q => same(q, [8, 8]))) over++; } } return { bad, over: over > 0 }; })()`);
+check('bishop: it jumps over pieces but never picks an occupied square to land on, the player\'s included', landing.bad === 0 && landing.over, JSON.stringify(landing));
 const picks = run(`(() => { const out = { thru: 0, tell: 0, clear: 0, instant: 0, n: 200 };
   for (let i = 0; i < out.n; i++) { let e = placeBishop([6, 6], [8, 8]); e.dashAt = 0; step(0); if (e.mode === 'mirageTell' && e.line.some(q => same(q, [8, 8])) && !same(e.line[e.line.length - 1], [8, 8])) out.thru++;
     e = placeBishop([6, 6], [6, 7]); e.dashAt = 1e9; const dead = wound(e, 'a', 1); if (!dead && e.mode === 'mirage' && e.rush.t0 === 1 && e.dashAt === 1 + BISHOP_DASH_COOLDOWN) out.instant++;
@@ -309,6 +312,38 @@ const boltParry = run(`(() => { const out = {}; for (const side of [1, -1]) { le
     state.act = null; state.phi = 0; runBishop(e, 0.6, 1.6, t => { if (e.mode === 'idle') e.rested = 99; if (!state.act && t >= 0.6 - 0.45 + at && !hit) { state.act = { kind: 'parry', side, q: 1, t0: 0.15 + at }; hit = true; } });
     s += e.hp < 3 ? 'B' : state.hp < 5 ? '.' : '-'; } out[side] = s; } return out; })()`);
 check('bishop: a well-timed parry toward the bolt sends it back into the bishop', /BBB/.test(boltParry[1]), JSON.stringify(boltParry));
+// ---- the rook (Jordan, 2026-12-24) ----
+run(`this.placeRook = function (sq, you) { const e = place('rook', sq, [0, 1], true); Object.assign(e, { hp: ROOK_HP, rush: null, line: null, aim: null, eruptAt: -9, rested: 0 });
+  state.sq = you.slice(); state.phi = 0; clearOil(); return e; };
+this.runRook = function (e, t0, t1, each, dt = 1 / 30) { let prev = t0;
+  for (let t = t0; t < t1; t += dt) { if (each) each(t); step(t); checkEnemyHits(prev, t, null, null); stepOil(prev, t, null); prev = t; } };`);
+const rookCharge = run(`(() => { const e = placeRook([3, 3], [8, 3]); const modes = []; runRook(e, 0, 1.3, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); });
+  return { modes: modes.join('>'), hp: state.hp, sq: e.sq.join(), oil: state.oil.map(o => o.sq.join()).join(' ') }; })()`);
+check('rook: seeing the player down a row it charges at and through them, 2 damage, oil on every square of its path', rookCharge.hp === 3 && rookCharge.sq === '10,3' && rookCharge.modes === 'idle>slideTell>slide>idle'
+  && rookCharge.oil === '3,3 4,3 5,3 6,3 7,3 8,3 9,3 10,3', JSON.stringify(rookCharge));
+const rookRand = run(`(() => { const ends = new Set(), dirs = new Set(), ns = new Set(); let straight = true; for (let i = 0; i < 300; i++) { const e = placeRook([6, 6], [9, 11]); const m = rookMove(e); dirs.add(m.d.join()); ns.add(m.path.length);
+  if (m.charge || !m.path.every((q, k) => q[0] === 6 + (k + 1) * m.d[0] && q[1] === 6 + (k + 1) * m.d[1])) straight = false; } return { dirs: dirs.size, ns: [...ns].sort((a, b) => a - b).join(), straight }; })()`);
+check('rook: otherwise a random way in a straight line, a random distance', rookRand.dirs === 4 && rookRand.ns === '1,2,3,4,5,6,7' && rookRand.straight, JSON.stringify(rookRand));
+const rookWall = run(`(() => { const e = placeRook([3, 3], [8, 3]); const w = LV.wallSet; LV.wallSet = new Set(['5,3']); let seen = false; for (let i = 0; i < 100; i++) seen ||= rookMove(e).charge; LV.wallSet = w; return seen; })()`);
+check('rook: a wall hides the player from it', rookWall === false);
+const erupt = run(`(() => { const e = placeRook([6, 6], [6, 7]); e.rested = 99; const dead = wound(e, 'a', 1); const near = state.oil.map(o => o.sq.join()).sort().join(' '), lobs = state.lobs.map(l => Math.max(Math.abs(l.to[0] - 6), Math.abs(l.to[1] - 6)));
+  state.sq = [0, 0]; runRook(e, 1, 1 + OIL_LOB + 0.1); return { dead, near, lobs: lobs.length, inside: lobs.every(d => d >= 2 && d <= ROOK_RADIUS), landed: state.oil.length }; })()`);
+check('rook: a hit puts oil on the 8 squares round it and lobs more onto random squares in the radius', !erupt.dead && erupt.near === '5,5 5,6 5,7 6,5 6,7 7,5 7,6 7,7' && erupt.lobs === 6 && erupt.inside && erupt.landed === 14, JSON.stringify(erupt));
+const rook5 = run(`(() => { const e = placeRook([6, 6], [6, 7]); return [1, 2, 3, 4, 5].map(k => wound(e, k, k)).join(); })()`);
+check('rook: five hits bring it down', rook5 === 'false,false,false,false,true', rook5);
+const crush = run(`(() => { const e = placeRook([3, 3], [8, 3]); state.taken = 0; const put = (type, sq) => { const x = enemies.find(x => x.type === type && !x.steel && x.mode === 'off'); Object.assign(x, { def: { type, sq, dir: [0, 1], still: true }, mode: 'idle', sq, dir: [0, 1], t0: 0, wait: 99, rested: 99, hp: maxHp(x), hitBy: null }); return x; };
+  const pawn = put('pawn', [5, 3]), brute = put('brute', [6, 3]), knight = put('knight', [10, 3]); knight.mounted = true; runRook(e, 0, 1.3); 
+  return { pawn: pawn.mode, brute: brute.hp, knight: knight.hp, you: state.hp, rook: [e.sq.join(), e.hp], taken: state.taken }; })()`);
+check('rook: pieces in its way neither hide the player nor stop it; each takes 1; it stops short of one on its last square', crush.pawn === 'dying' && crush.brute === 2 && crush.knight === 6 && crush.you === 3 && crush.rook.join() === '9,3,5' && crush.taken === 1, JSON.stringify(crush));
+const oilFoes = run(`(() => { const e = placeRook([6, 6], [0, 0]); e.rested = 99; const x = enemies.find(x => x.type === 'brute' && !x.steel); Object.assign(x, { def: { type: 'brute', sq: [9, 9], still: true }, mode: 'idle', sq: [9, 9], dir: [0, 1], t0: 0, wait: 99, rested: 99, hp: 3 });
+  addOil([9, 9], 0); addOil([6, 6], 0); runRook(e, 0, 2.5); const c = { type: 'pawn', sq: [9, 9] }; c.slow = slowOff(c, 2.5); return { brute: x.hp, rook: e.hp, hop: hopLength(c) / ENEMY_HOP }; })()`);
+check('oil: it burns and slows enemies too, but not the rook', oilFoes.brute === 1 && oilFoes.rook === 5 && oilFoes.hop === 1.75, JSON.stringify(oilFoes));
+const burn = run(`(() => { const e = placeRook([12, 12], [6, 7]); e.rested = 99; addOil([6, 7], 0); const hp = {}; runRook(e, 0, 7.5, t => { for (const k of [0.9, 1.1, 1.9, 2.2, 5]) if (hp[k] === undefined && t >= k) hp[k] = state.hp; hp.last = state.oil.length; });
+  return hp; })()`);
+check('oil: standing in it costs 1 HP a second while it burns (2 s), nothing once slick, and it is gone after that', burn['0.9'] === 5 && burn['1.1'] === 4 && burn['1.9'] === 4 && burn['2.2'] === 3 && burn['5'] === 3 && burn.last === 0, JSON.stringify(burn));
+const slow = run(`(() => { const time = at => { const e = placeRook([12, 12], [6, 7]); e.rested = 99; addOil([6, 7], 0); step(at); startHop('hop', at); let t = at; while (state.act && t < at + 5) { t += 1 / 120; step(t); } return +((t - at) / HOP).toFixed(2); };
+  return { burning: time(1), slick: time(3), gone: time(8) }; })()`);
+check('oil: a hop off a slick square is slowed; off a burning one or once it is gone, not', slow.slick > 1.7 && slow.slick < 1.8 && slow.burning < 1.05 && slow.gone < 1.05, JSON.stringify(slow));
 const pips = run(`(() => { use('Crate Rooms'); const a = [pipSquare(0, 0), !pipSquare(3, 0), !pipSquare(-1, 0), !pipSquare(0, 3)];
   use('Islands'); a.push(!pipSquare(3, 0), pipSquare(2, 0)); return a; })()`);
 check('danger pips show only on board squares: not off it, in a wall, half wall or pit', pips.every(Boolean), JSON.stringify(pips));

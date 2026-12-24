@@ -155,3 +155,48 @@ export function sculptBolt(S, [x, y, z], tag, reflected = false) {
   }
   for (let k = 1; k <= 3; k++) S.ball([x, y, z + 0.4 + 0.2 * k], 0.06 * (1 - 0.22 * k), k === 1 ? core : edge, { res: 0.018, tag });
 }
+
+// The rook boss (2026-12-24): a Staunton rook in the mob's one ramp: a stepped base, a tapering tower, a collar and a turret
+// with six battlements. The turret holds hot oil: its own part (tag), so it can simmer and boil up, and in its own colours.
+// About 1.95 tall and heavier than the other pieces.
+export const ROOK = { base: 0.6, tower: 1.36, r: 0.46, pool: 1.6 };
+export function sculptRook(S, ramp, [x, y, z], tag) {
+  const up = u => [x, y + u, z], B = ROOK.base, n = 6, R = ROOK.r;
+  S.lathe([x, y, z], 0.18, [B, B * 0.98], tone(ramp, 0, 0.75), { res: 0.045, tag });                          // foot
+  S.lathe(up(0.18), 0.16, t => B * (0.92 - 0.16 * t * t), tone(ramp, 0, 0.75), { res: 0.045, tag });          // step
+  S.lathe(up(0.32), ROOK.tower - 0.32, t => 0.3 + 0.16 * Math.pow(1 - t, 2), ramp, { res: 0.04, tag });       // tower
+  S.lathe(up(ROOK.tower - 0.1), 0.07, [0.4, 0.38], tone(ramp, 0.25, 1), { res: 0.035, tag });                 // collar
+  S.lathe(up(ROOK.tower), 0.24, t => R - 0.06 * Math.pow(1 - t, 3), ramp, { res: 0.035, tag });               // turret
+  for (let k = 0; k < n; k++) {                                                                               // battlements
+    const a = (k + 0.5) * 2 * Math.PI / n, out = [Math.cos(a), 0, Math.sin(a)], side = [-out[2], 0, out[0]];
+    S.box([x + out[0] * (R - 0.065), y + ROOK.pool + 0.15, z + out[2] * (R - 0.065)], [0.13, 0.17, 0.062], tone(ramp, 0.4, 1), { res: 0.03, rd: 0.012, ax: [side, [0, 1, 0], out], tag });
+  }
+}
+export function sculptRookOil(S, [x, y, z], tag) {
+  const h = y + ROOK.pool;
+  S.lathe([x, h, z], 0.05, [0.35, 0.33], { r: [40], em: true, rf: (px, py, pz) => { const d = Math.hypot(px - x, pz - z); return d < 0.13 ? [42] : d < 0.25 ? [41] : null; } }, { res: 0.03, tag });
+  for (const [dx, dz, r] of [[0.14, 0.08, 0.06], [-0.12, 0.12, 0.05], [-0.04, -0.14, 0.055]]) S.ball([x + dx, h + 0.05, z + dz], r, { r: [41, 42], em: true }, { res: 0.022, tag });   // bubbles
+}
+// Oil on a square: a flat, uneven dark pool with a few paler glints. `k` varies the outline.
+const poolOutline = (r, k, n = 20) => Array.from({ length: n }, (_, i) => { const a = 2 * Math.PI * i / n, s = r * (1 + 0.1 * Math.sin(3 * a + k * 1.3) + 0.07 * Math.sin(5 * a + k * 2.1)); return [Math.cos(a) * s, Math.sin(a) * s]; });
+const FLAT = [[1, 0, 0], [0, 0, 1], [0, 1, 0]];
+export function sculptOil(S, [x, y, z], tag, k = 0, sq = 1.3) {
+  const glint = { r: [12], em: true, rf: (px, py, pz) => { const u = px - x, v = pz - z, d = Math.hypot(u + 0.14, (v + 0.12) * 1.5) + 0.03 * Math.sin(7 * u + k * 1.9);   // one curved glint, on the lit side
+    return d > 0.19 && d < 0.25 && u + v < -0.12 ? [16] : d < 0.32 ? [13] : null; } };
+  S.extrude([poolOutline(sq * 0.41, k)], [x, y + 0.012, z], 0.012, glint, { res: 0.055, ax: FLAT, tag });
+}
+// The fire on it while it burns: a glowing skin over the pool and five tongues, flat-painted
+export function sculptOilFire(S, [x, y, z], tag, k = 0, sq = 1.3) {
+  S.extrude([poolOutline(sq * 0.36, k)], [x, y + 0.028, z], 0.01, { r: [29], em: true, rf: (px, py, pz) => Math.sin((px - x) * 11 - (pz - z) * 7 + k) > 0.2 ? [40] : null }, { res: 0.06, ax: FLAT, tag });
+  for (let i = 0; i < 5; i++) {
+    const a = 2 * Math.PI * (i / 5 + 0.13 * k), r = i ? sq * 0.24 : 0, h = (i ? 0.34 : 0.55) * (0.85 + 0.3 * Math.abs(Math.sin(i * 2.3 + k)));
+    const base = [x + Math.cos(a) * r, y + 0.02, z + Math.sin(a) * r];
+    S.lathe(base, h, t => 0.13 * Math.sin(Math.PI * Math.min(1, 0.15 + t * 0.95)) * (1 - 0.5 * t), { r: [40], em: true, rf: (px, py) => py - y < h * 0.35 ? [41] : py - y > h * 0.8 ? [29] : null }, { res: 0.045, tag });
+  }
+}
+// A lob of hot oil in the air: a white-hot blob with two drops round it
+export function sculptOilBlob(S, [x, y, z], tag) {
+  S.ball([x, y, z], 0.15, { r: [40], em: true, rf: (px, py) => py - y > 0.05 ? [42] : py - y > -0.04 ? [41] : null }, { res: 0.03, tag });
+  S.ball([x + 0.14, y - 0.12, z + 0.05], 0.06, { r: [40, 41], em: true }, { res: 0.025, tag });
+  S.ball([x - 0.1, y - 0.18, z - 0.03], 0.045, { r: [29, 40], em: true }, { res: 0.025, tag });
+}
