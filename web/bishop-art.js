@@ -1,9 +1,8 @@
 // The bishop boss (Jordan's picks, 2026-12-24): the prelate with its staff, the ember it fires, its laser, the markers that warn of its
-// attacks, and the echoes it leaves in a dash (three styles to choose from in the Sandbox; the level uses the first).
-// The body and staff keep to the mob's one ramp. The options not picked are in the git history (commit bda719b).
+// attacks, and the echoes it leaves in a dash.
+// The body and staff keep to the mob's one ramp. The options not picked are in the git history (commits bda719b and 7378d78).
 import { tone } from './mob-art.js';
 
-export const ECHO_STYLES = ['Embers', 'Mirage', 'Icons'];
 export const PATTERNS = ['Mix', 'Laser', 'Spread'];
 
 const frame = (at, F) => { const R = [-F[2], 0, F[0]]; return { R, F, p: (r, u, d) => [at[0] + R[0] * r + F[0] * d, at[1] + u, at[2] + R[2] * r + F[2] * d] }; };
@@ -68,24 +67,10 @@ export function sculptAim(S, [x, y, z], tag) {
   S.extrude([[[-0.1, -0.3], [0, -0.2], [0.1, -0.3], [0, 0.34]]], [x, y + 0.012, z], 0.012, { r: [17, 18], em: true }, { res: 0.034, ax: [[1, 0, 0], [0, 0, -1], UP], tag });
 }
 
-// ---- echoes: `k` of `n` along the dash, the last nearest the bishop. All stand upright, staff in hand ----
+// ---- echoes: `k` of `n` along the dash, the last nearest the bishop: a trail of embers cooling from white-hot at the bishop to
+// deep red at the tail. All stand upright, staff in hand ----
 const whole = (S, at, tag, flat) => { const o = { flat, rk: 1.9 }; sculptBishop(S, null, at, [0, 0, -1], tag, o); sculptStaff(S, null, [at[0] + STAFF.at[0], at[1] + STAFF.at[1], at[2] + STAFF.at[2]], tag, o); };
-export function sculptEcho(S, at, tag, style, k, n) {
-  if (style === 0) {   // embers: a trail cooling from white-hot at the bishop to deep red at the tail
-    const heat = [12, 17, 18, 40, 41, 42], h = 1 + Math.round(k / (n - 1) * 3);
-    return whole(S, at, tag, a => ({ r: [heat[h + (a > 0.8 ? 1 : a < 0.4 ? -1 : 0)]], em: true }));
-  }
-  if (style === 1) return whole(S, at, tag, a => ({ r: [a > 0.8 ? 5 : a < 0.4 ? 38 : 48], em: true }));   // a mirage: pale, sliced by the game into bands that slide apart
-  // an icon: a flat dark saint with a gold edge, facing the camera (piece 1), and the rayed halo behind the head (piece 0)
-  const [x, y, z] = at, ax = [[1, 0, 0], UP, [0, 0, 1]], shape = (g, loop, d, r, res = 0.036) => S.extrude([loop], [x, y, z + d], 0.02, { r: [r], em: true }, { res, tag: tag + g, ax });
-  const ring = (r, m = 20) => Array.from({ length: m }, (_, i) => [r * Math.cos(i * 2 * Math.PI / m), 1.78 + r * Math.sin(i * 2 * Math.PI / m)]);
-  for (let i = 0; i < 12; i++) { const a = (i + 0.5) * Math.PI / 6, c = Math.cos(a), s = Math.sin(a), p = (r, w) => [r * c - w * s, 1.78 + r * s + w * c]; shape(0, [p(0.6, -0.055), p(0.86, 0), p(0.6, 0.055)], -0.08, 41); }
-  shape(0, ring(0.62), -0.08, 40, 0.05); shape(0, ring(0.52), -0.05, 41, 0.05);
-  const body = [[[-0.56, 0], [0.56, 0], [0.5, 0.26], [0.22, 0.5], [-0.22, 0.5], [-0.5, 0.26]], [[-0.24, 0.45], [0.24, 0.45], [0.2, 1.05], [-0.2, 1.05]], [[-0.44, 0.95], [0.44, 0.95], [0.18, 1.46], [-0.18, 1.46]],
-    [[-0.2, 1.42], [0.2, 1.42], [0.22, 1.8], [-0.22, 1.8]], [[-0.22, 1.76], [0.22, 1.76], [0.3, 2.1], [0, 2.58], [-0.3, 2.1]], [[0.46, 0], [0.54, 0], [0.54, 2.0], [0.46, 2.0]]];
-  const grow = (loop, g) => { const cx = loop.reduce((s, p) => s + p[0], 0) / loop.length, cy = loop.reduce((s, p) => s + p[1], 0) / loop.length; return loop.map(([a, b]) => [a + Math.sign(a - cx) * g, Math.max(0, b + Math.sign(b - cy) * g)]); };
-  for (const l of body) { shape(1, grow(l, 0.05), 0, 41); shape(1, l, 0.04, l === body[4] ? 13 : 12); }
-  for (let i = 0; i < 12; i++) { const a = Math.PI * (1 - i / 11 * 1.35), px = 0.68 + 0.18 * Math.cos(a), py = 2.02 + 0.18 * Math.sin(a); shape(1, [[px - 0.05, py - 0.05], [px + 0.05, py - 0.05], [px + 0.05, py + 0.05], [px - 0.05, py + 0.05]], 0.04, 41); }
-  shape(1, [[-0.035, 1.92], [0.035, 1.92], [0.035, 2.34], [-0.035, 2.34]], 0.08, 42); shape(1, [[-0.13, 2.12], [0.13, 2.12], [0.13, 2.19], [-0.13, 2.19]], 0.08, 42);
-  shape(1, [[-0.04, 0.12], [0.04, 0.12], [0.04, 1.4], [-0.04, 1.4]], 0.08, 40);
+export function sculptEcho(S, at, tag, k, n) {
+  const heat = [12, 17, 18, 40, 41, 42], h = 1 + Math.round(k / (n - 1) * 3);
+  whole(S, at, tag, a => ({ r: [heat[h + (a > 0.8 ? 1 : a < 0.4 ? -1 : 0)]], em: true }));
 }

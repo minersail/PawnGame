@@ -301,14 +301,14 @@ const RIDER_GRIP = side => [side * 0.24, 1.44, 0.6];   // boss-art riderGrip: th
 let SPEAR_REACH = 2.2; const SPEAR_ART_REACH = 2.25, SPEAR_PITCH = 0.2, SPEAR_AIM = { rest: 0.3, front: 1.1, back: -0.45 };
 const KNIGHT_TOP = 2.1, RIDER_FALL = 0.35;
 // The bishop boss (Jordan, 2026-12-24): 3 HP. Its ranged attack, 1 damage, is one of two at random: a laser that burns a whole diagonal at
-// once, or a spread of three embers at angles off the diagonals. The mirage dash: it picks a square along a diagonal and rushes there,
+// once, or a knight fan of three embers: one down a diagonal, one a knight's step (2 and 1) to either side of it. The mirage dash: it picks a square along a diagonal and rushes there,
 // leaving echoes and hitting every square on the way, 2 damage; it has a longer cooldown, and fires at once, with
 // no tell, when the bishop takes a hit. Everything marked (P) is a placeholder with a Sandbox lever.
 const BISHOP_HP = 3, BISHOP_BOLT_DAMAGE = 1, BISHOP_DASH_DAMAGE = 2;
 let BISHOP_BOLT_TELL = 0.5, BISHOP_BOLT_SPEED = 10, BISHOP_REST = 1.2;   // (P) seconds; diagonal squares a second; seconds between attacks
 let BISHOP_DASH_TELL = 0.6, BISHOP_DASH_SQ = 0.045, BISHOP_DASH_COOLDOWN = 6;   // (P) seconds; seconds per square; seconds from one dash to the next it chooses to make
-let BISHOP_PATTERN = 0, BISHOP_ECHO = 0, SPREAD_STEP = 15;   // 0 either attack at random, 1 the laser, 2 the spread; the echoes' style; (P) degrees between the spread's shots
-const BISHOP_TOP = 2.6, ECHO_LIFE = [0.75, 0.7, 0.8];   // its height; seconds an echo lasts, by style
+let BISHOP_PATTERN = 0;   // 0 either attack at random, 1 the laser, 2 the spread
+const BISHOP_TOP = 2.6, ECHO_LIFE = 0.75;   // its height; seconds an echo lasts
 const BEAM_LIFE = 0.3, SPREAD_R = 0.196;   // PLACEHOLDER: seconds a laser burns; how near a shot passes a square's middle to hit there
 const BISHOP_PIPS = 40;
 const DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -564,8 +564,8 @@ const CHIP_KEY = 'pawngame.chips', CHIP_FLASH_REST = [-60, 0, 90], CHIP_FLASH = 
 // by the rig. Swing arc while the blade sweeps, then a 0.12 s shrink; dust at a dash's take-off and landing (0.35 s);
 // a parry burst (star 0.1 s, ring 0.4 -> 1.6 over 0.25 s); a flat ivory shell over the player for 0.05 s on a hit.
 const FX_REST = { arc: [-52, 0, 60], dust: k => [-52 - 2 * k, 0, 64], burst: [-52, 0, 68], shell: [-52, 0, 72] };
-// The bishop's effect parts: { part, rest, draw }, for each bishop (0 ebony, 1 steel): its echoes (every style in the Sandbox, the first
-// elsewhere), its laser a square at a time, and the darts of the three lines that show where a spread will fly
+// The bishop's effect parts: { part, rest, draw }, for each bishop (0 ebony, 1 steel): its echoes, its
+// laser a square at a time, and the darts of the three lines that show where a spread will fly
 const SHOT_REST = (k, r) => [30 + 3 * k, 0, r ? 102 : 96], shotPart = (k, r) => `bolt${k}${r ? 'r' : ''}`;
 const ECHOES = 5, ECHO_GROUPS = 6, STEP_LEN = SQ * Math.SQRT2, AIM_N = 18;
 let bishopFxList = null;
@@ -574,7 +574,7 @@ function bishopFx() {
   const out = [], put = (part, draw, extra) => out.push({ part, draw, rest: [30 + 3 * (out.length % 40), 0, -60 - 4 * Math.floor(out.length / 40)], ...extra });
   for (const s of [0, 1]) {
     if (!POOL.some((t, i) => t === 'bishop' && !!POOL_STEEL[i] === !!s)) continue;
-    for (let l = 0; l < (BAKED.some(L => L.pool) ? 3 : 1); l++) for (let k = 0; k < ECHOES; k++) put(`bg${s}echo${l}_${k}g`, (S, at, tag) => BISHOP.sculptEcho(S, at, tag, l, k, ECHOES), { echo: l });
+    for (let k = 0; k < ECHOES; k++) put(`bg${s}echo${k}g`, (S, at, tag) => BISHOP.sculptEcho(S, at, tag, k, ECHOES), { echo: true });
     for (let k = 0; k < DIAG_MAX; k++) put(`bg${s}beam${k}`, (S, at, tag) => BISHOP.sculptBeam(S, at, tag, STEP_LEN));
     for (let j = 0; j < 3; j++) for (let k = 0; k < AIM_N; k++) put(`bg${s}aim${j}_${k}`, (S, at, tag) => BISHOP.sculptAim(S, at, tag));
   }
@@ -726,7 +726,7 @@ function bakeWorld() {
       sculptSword(S, add(EREST(i), HAND), { blade: { r: [r[1], r[2], r[3]] }, guard: { r: [r[0], r[1], r[2]] }, grip: { r: [r[0], r[0], r[1]] }, pommel: { r: [r[1], r[2], r[3]] } }, `e${i}sword`, 0.022); }
     S.bake();
   }
-  for (const { part, rest, draw, echo } of bishopFx()) { draw(S, rest, part); S.bake(); if (echo < 2) for (let g = 0; g < ECHO_GROUPS; g++) rig.part(part + g); }
+  for (const { part, rest, draw, echo } of bishopFx()) { draw(S, rest, part); S.bake(); if (echo) for (let g = 0; g < ECHO_GROUPS; g++) rig.part(part + g); }
   // Stun orbs: three small yellow balls that circle above a stunned enemy's head; baked far off, carried by the rig
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
@@ -1360,12 +1360,12 @@ function rayLine(sq, d) {
 function shotPlan(e) {
   const past = e.past ?? [], kind = BISHOP_PATTERN || (past[0] === past[1] && past[0] ? 3 - past[0] : anyOf([1, 2]));   // PLACEHOLDER: at random, never three the same running
   e.past = [kind, past[0]];
-  if (kind === 1) { const aim = bishopAim(e); return aim && { kind, aim, line: diagonalLine(e, aim) }; }
-  // about the way halfway between a row or column and a diagonal that is nearest the player: so no shot is on either
-  const mid = Math.PI / 8 + Math.PI / 4 * Math.round((Math.atan2(state.sq[1] - e.sq[1], state.sq[0] - e.sq[0]) - Math.PI / 8) / (Math.PI / 4));
-  const way = a => [Math.SQRT2 * Math.cos(a), Math.SQRT2 * Math.sin(a)], dirs = [-1, 0, 1].map(k => way(mid + k * SPREAD_STEP * Math.PI / 180)), rays = dirs.map(d => rayLine(e.sq, d)), seen = new Map();
+  const aim = bishopAim(e);
+  if (kind === 1 || !aim) return aim && { kind, aim, line: diagonalLine(e, aim) };
+  // the knight fan (Jordan, 2026-12-24): the diagonal, and a knight's step to either side. All as long as a diagonal step, so they fly at one speed
+  const f = Math.sqrt(2 / 5), dirs = [[2 * f * aim[0], f * aim[1]], aim, [f * aim[0], 2 * f * aim[1]]], rays = dirs.map(d => rayLine(e.sq, d)), seen = new Map();
   for (const r of rays) for (const q of r.line) seen.set(sqKey(...q), q);
-  return { kind, dirs, lens: rays.map(r => r.len), aim: way(mid), line: [...seen.values()] };
+  return { kind, dirs, lens: rays.map(r => r.len), aim, line: [...seen.values()] };
 }
 function fireShot(e, now) {
   if (e.shot.kind === 1) state.beams = [...state.beams.filter(b => b.e !== e), { e, from: e.sq.slice(), d: e.aim, n: e.line.length, t0: now, struck: false, cut: null }];
@@ -1985,7 +1985,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN,
   chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET,
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
-  bishopAttack: 0, bishopEcho: 0, spreadStep: SPREAD_STEP,
+  bishopAttack: 0,
   rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
   queenPause: QUEEN_PAUSE, queenTell: QUEEN_TELL, queenSq: QUEEN_SQ, queenWindup: QUEEN_WINDUP, queenRest: QUEEN_REST, queenFast: QUEEN_FAST,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
@@ -2036,7 +2036,7 @@ function applyTune() {
   Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute, queen: t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
   BISHOP_REST = t.bishopRest; BISHOP_BOLT_TELL = t.boltTell * t.windup; BISHOP_BOLT_SPEED = t.boltSpeed;
-  BISHOP_PATTERN = t.bishopAttack; BISHOP_ECHO = t.bishopEcho; SPREAD_STEP = t.spreadStep;
+  BISHOP_PATTERN = t.bishopAttack;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
   QUEEN_PAUSE = t.queenPause; QUEEN_TELL = t.queenTell * t.windup; QUEEN_SQ = t.queenSq; QUEEN_WINDUP = t.queenWindup * t.windup; QUEEN_REST = t.queenRest; QUEEN_FAST = t.queenFast;
   ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
@@ -3429,14 +3429,14 @@ function start() {
   // effect parts lit this frame are placed; the ones lit last frame and not this one are put away
   const fxRest = new Map(), fxLit = [new Set(), new Set()];
   for (const { part, rest, echo } of bishopFx()) {   // (an echo is made of pieces: piece g is part + g)
-    const names = echo === undefined ? [part] : echo === 2 ? [part + 0, part + 1] : Array.from({ length: ECHO_GROUPS }, (_, g) => part + g);
+    const names = echo ? Array.from({ length: ECHO_GROUPS }, (_, g) => part + g) : [part];
     for (const n of names) { fxRest.set(n, rest); rig.set(n, ...HIDDEN); }
-    if (!(echo < 2)) continue;
-    // style 0 breaks up at random, the top sooner; style 1 is cut into level bands, dealt out in turn to the pieces
+    if (!echo) continue;
+    // it breaks up at random, the top sooner
     const all = rig.list[rig.part(part)], at = (i, k) => world.data[i * 16 + k], cell = v => Math.round(v * 9), groups = names.map(() => []);
     for (const i of all) {
       const h = Math.max(0, Math.min(0.999, at(i, 1) / 2.65)), rnd = Math.abs(Math.sin(cell(at(i, 0)) * 12.9898 + cell(at(i, 1)) * 78.233 + cell(at(i, 2)) * 37.7) * 43758.5453) % 1;
-      groups[echo ? Math.floor(h * 2 * ECHO_GROUPS) % ECHO_GROUPS : Math.min(ECHO_GROUPS - 1, Math.floor(ECHO_GROUPS * (0.55 * (1 - h) + 0.45 * rnd)))].push(i);
+      groups[Math.min(ECHO_GROUPS - 1, Math.floor(ECHO_GROUPS * (0.55 * (1 - h) + 0.45 * rnd)))].push(i);
     }
     // (set directly: rig.assign walks every splat in the world on each call)
     groups.forEach((g, k) => { const id = rig.part(names[k]); rig.list[id] = Int32Array.from(g); for (const i of g) { rig.bid[i] = id; if (GPU_BONES) world.data[i * 16 + 12] = id; skip[i] = hiddenPart[id]; markRow(i); } });
@@ -3450,23 +3450,15 @@ function start() {
       if (q && pipSquare(...q)) { const [x, z] = toRender(q); rig.set(`e${e.i}dz${k}`, I3, add(EREST(e.i), [dx * SQ, 0, dz * SQ]), [x, 0, z]); } else rig.set(`e${e.i}dz${k}`, ...HIDDEN);
     });
     const was = fxLit[s], lit = new Set(), put = (part, A, at) => { rig.set(part, A, fxRest.get(part), at); lit.add(part); };
-    const r = e.mode === 'off' ? null : e.rush, style = BISHOP_ECHO, turn = rotY(phiOf(r ? r.d : e.aim ?? e.dir));
+    const r = e.mode === 'off' ? null : e.rush, turn = rotY(phiOf(r ? r.d : e.aim ?? e.dir));
     // echo k standing on square q, u from 0 (the bishop just left) to 1 (gone)
     const drawEcho = (k, q, u) => {
-      const [x, z] = toRender(q), part = `bg${s}echo${style}_${k}g`;
-      if (style === 0) { for (let g = 0; g < ECHO_GROUPS; g++) { const end = 0.3 + 0.7 * (g + 1) / ECHO_GROUPS; if (u < end) put(part + g, turn, [x, 0.9 * Math.pow(Math.max(0, u - end + 0.22), 2) / 0.22, z]); } }   // each piece lifts off as it goes
-      else if (style === 1) {   // the bands slide apart, left and right in turn, further and further, and go out one at a time
-        const f = Math.max(0, u - 0.12) / 0.88;
-        for (let g = 0; g < ECHO_GROUPS; g++) if (f < 0.45 + 0.55 * ((g * 5 + 3) % ECHO_GROUPS + 1) / ECHO_GROUPS) { const o = (g % 2 ? 1 : -1) * (0.05 * Math.sin(now * 26 + g * 1.7) + 0.55 * f * f * (0.6 + 0.2 * (g % 3))), v = mv(billboard, [o, 0, 0]); put(part + g, turn, [x + v[0], 0, z + v[2]]); }
-      } else {   // it pops up, its halo turning, then sinks to the floor
-        const pop = u < 0.1 ? 0.3 + 0.7 * u / 0.1 : 1, sink = Math.max(0.02, 1 - Math.pow(Math.max(0, u - 0.5) / 0.5, 2)), sc = Math.max(0.02, pop * sink);
-        put(part + 1, K.M.mul(billboard, [pop, 0, 0, 0, sc, 0, 0, 0, 1]), [x, 0, z]);
-        const a = 1.6 * u, c = 1.78 * sc, R = K.M.mul(billboard, K.M.mul(K.M.rot([0, 0, 1], a), uniform(sc))), o = mv(R, [0, 1.78, 0]); put(part + 0, R, [x - o[0], c - o[1], z - o[2]]);
-      }
+      const [x, z] = toRender(q), part = `bg${s}echo${k}g`;
+      for (let g = 0; g < ECHO_GROUPS; g++) { const end = 0.3 + 0.7 * (g + 1) / ECHO_GROUPS; if (u < end) put(part + g, turn, [x, 0.9 * Math.pow(Math.max(0, u - end + 0.22), 2) / 0.22, z]); }   // each piece lifts off as it goes
     };
     if (r) {   // spaced along the way, the same way round and upright whatever the bishop is doing
       const n = Math.min(ECHOES, r.n);
-      for (let j = 0; j < n; j++) { const c = r.n * j / n, u = (now - r.t0 - c * BISHOP_DASH_SQ) / ECHO_LIFE[style]; if (u >= 0 && u < 1) drawEcho(ECHOES - n + j, [r.from[0] + c * r.d[0], r.from[1] + c * r.d[1]], u); }
+      for (let j = 0; j < n; j++) { const c = r.n * j / n, u = (now - r.t0 - c * BISHOP_DASH_SQ) / ECHO_LIFE; if (u >= 0 && u < 1) drawEcho(ECHOES - n + j, [r.from[0] + c * r.d[0], r.from[1] + c * r.d[1]], u); }
     }
     if (e.mode === 'mirageTell' && Math.floor((now - e.t0) / 0.07) % 2) drawEcho(ECHOES - 1, e.line[e.line.length - 1], 0.1);   // it flickers on the square it has picked
     // a spread's three lines: darts on the floor, running out from the bishop through the first half of the tell, then rippling outward
