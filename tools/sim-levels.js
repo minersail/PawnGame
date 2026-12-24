@@ -276,16 +276,11 @@ check('knight: 6 HP; a hit sends it leaping away (no ram); the 3rd hit knocks th
 run(`this.placeBishop = function (sq, you) { const e = place('bishop', sq, [0, 1], true); Object.assign(e, { hp: BISHOP_HP, rush: null, aim: null, line: null, dashAt: 1e9 });
   state.sq = you.slice(); state.phi = 0; arrows.length = 0; return e; };
 this.runBishop = function (e, t0, t1, each, dt = 1 / 30) { let prev = t0;
-  for (let t = t0; t < t1; t += dt) { if (each) each(t); step(t); checkEnemyHits(prev, t, null, null); stepArrows(prev, t, null, null); prev = t; } };`);
-const bolt = run(`(() => { const e = placeBishop([3, 3], [8, 8]); const modes = []; let fired = null, gone = null, far = 0;
-  runBishop(e, 0, 1.6, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); if (arrows.length && fired === null) fired = t; if (arrows[0]) far = arrows[0].sq[0]; if (fired !== null && !arrows.length && gone === null) gone = t; });
-  return { modes: modes.join('>'), hp: state.hp, fired, gone, sq: e.sq.join() }; })()`);
-check('bishop: after a short tell it fires a bolt down the diagonal: 1 damage', bolt.hp === 4 && /boltTell>idle/.test(bolt.modes) && Math.abs(bolt.fired - 0.55) < 0.05 && bolt.sq === '3,3', JSON.stringify(bolt));
-// the squares each attack hits, against its danger pips, one player square at a time
-const boltMap = run(`(() => { const hits = []; for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) { if (x === 3 && z === 3) continue;
-  const e = placeBishop([3, 3], [x, z]); Object.assign(e, { aim: [1, 1] }); fireBolt(e, 0); runBishop(e, 0, 1.4, () => { e.mode = 'idle'; e.rested = 99; }); if (state.hp < 5) hits.push(x + ',' + z); }
-  return { hits: hits.join(' '), marked: diagonalLine(placeBishop([3, 3], [0, 0]), [1, 1]).map(q => q.join()).join(' ') }; })()`);
-check('bishop: the bolt runs to the end of the diagonal and hits exactly the marked squares', boltMap.hits === boltMap.marked && boltMap.marked.endsWith('13,13'), JSON.stringify(boltMap));
+  for (let t = t0; t < t1; t += dt) { if (each) each(t); step(t); checkEnemyHits(prev, t, null, null); stepArrows(prev, t, null, null); stepBeams(prev, t, null, null); prev = t; } };`);
+const shots = [1, 2].map(kind => run(`(() => { const e = placeBishop([3, 3], [8, 8]); BISHOP_PATTERN = ${kind}; const modes = []; let fired = null;
+  runBishop(e, 0, 1.6, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); if ((arrows.length || state.beams.length) && fired === null) fired = t; }); BISHOP_PATTERN = 0;
+  return { modes: modes.join('>'), hp: state.hp, fired, sq: e.sq.join(), did: e.did }; })()`));
+check('bishop: after a short tell it fires its laser (1 damage to a player on the diagonal) or its spread', shots[0].hp === 4 && shots.every((b, i) => b.modes === 'idle>boltTell>idle' && Math.abs(b.fired - 0.55) < 0.05 && b.sq === '3,3' && b.did === i + 1), JSON.stringify(shots));
 const dashMap = run(`(() => { const hits = [], hps = new Set(); for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) { if (x === 3 && z === 3) continue;
   for (const dt of [1 / 30, 1 / 60, 1 / 12]) { const e = placeBishop([3, 3], [x, z]), line = diagonalLine(e, [1, 1]).slice(0, 7); startMirage(e, { d: [1, 1], n: 7, end: [10, 10], path: line }, 0);
     runBishop(e, 0, 0.7, null, dt); if (state.hp < 5) { hits.push(x + ',' + z); hps.add(state.hp); } } }
@@ -308,27 +303,23 @@ const picks = run(`(() => { const out = { thru: 0, tell: 0, clear: 0, instant: 0
 check('bishop: the dash it chooses goes through the player and past; a hit sets one off at once, on cooldown or not, and not through the player', picks.thru === 200 && picks.instant === 200 && picks.clear === 200, JSON.stringify(picks));
 const hp3 = run(`(() => { const e = placeBishop([6, 6], [6, 7]); const a = wound(e, 'a', 1); runBishop(e, 1, 2); const b = wound(e, 'b', 2); runBishop(e, 2, 3); const mode = e.mode; return [a, b, wound(e, 'c', 3)].join(); })()`);
 check('bishop: three hits bring it down', hp3 === 'false,false,true', hp3);
-const boltParry = run(`(() => { const out = {}; for (const side of [1, -1]) { let s = ''; for (let at = 0; at < 0.9; at += 0.05) { const e = placeBishop([3, 3], [6, 6]); e.aim = [1, 1]; fireBolt(e, 0.6); let hit = false;
-    state.act = null; state.phi = 0; runBishop(e, 0.6, 1.6, t => { if (e.mode === 'idle') e.rested = 99; if (!state.act && t >= 0.6 - 0.45 + at && !hit) { state.act = { kind: 'parry', side, q: 1, t0: 0.15 + at }; hit = true; } });
-    s += e.hp < 3 ? 'B' : state.hp < 5 ? '.' : '-'; } out[side] = s; } return out; })()`);
-check('bishop: a well-timed parry toward the bolt sends it back into the bishop', /BBB/.test(boltParry[1]), JSON.stringify(boltParry));
-// ---- the bishop's options (Sandbox) ----
+// ---- the bishop's laser and spread ----
 run(`this.shotHits = function (from, kind, aimAt, dt = 1 / 30) { const e0 = placeBishop(from, aimAt); BISHOP_PATTERN = kind; state.beams = []; const plan = shotPlan(e0), hits = [];
   for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) { if (x === from[0] && z === from[1]) continue; const e = placeBishop(from, [x, z]); state.beams = []; Object.assign(e, { shot: plan, aim: plan.aim, line: plan.line }); fireShot(e, 0); let prev = 0;
     for (let t = 0; t < 2.6; t += dt) { stepArrows(prev, t, null, null); stepBeams(prev, t, null, null); prev = t; if (state.hp < 5) break; } if (state.hp < 5) hits.push([x, z].join()); if (state.hp < 4) hits.push('twice'); }
   BISHOP_PATTERN = 0; return { hits: hits.sort().join(' '), marks: plan.line.map(q => q.join()).sort().join(' '), n: plan.dirs?.length, degs: plan.dirs?.map(d => +((Math.atan2(d[1], d[0]) * 180 / Math.PI + 360) % 45).toFixed(1)) }; };`);
-for (const [kind, name] of [[1, 'laser'], [2, 'zigzag'], [3, 'spread']]) {
+for (const [kind, name] of [[1, 'laser'], [2, 'spread']]) {
   const bad = []; let last; for (const [from, you] of [[[3, 3], [9, 8]], [[7, 6], [2, 11]], [[12, 1], [5, 1]], [[6, 12], [6, 4]]]) for (const dt of [1 / 30, 1 / 60]) { last = run(`shotHits(${JSON.stringify(from)}, ${kind}, ${JSON.stringify(you)}, ${dt})`); if (last.hits !== last.marks) bad.push({ from, dt, extra: last.hits.split(' ').filter(q => !last.marks.split(' ').includes(q)), missed: last.marks.split(' ').filter(q => !last.hits.split(' ').includes(q)) }); }
   check(`bishop ${name}: hits exactly the marked squares, 1 damage`, !bad.length, JSON.stringify(bad.length ? bad : last.marks));
-  if (kind === 3) check('bishop spread: five bolts, none on a row, column or diagonal', last.n === 5 && last.degs.every(a => a > 5 && a < 40), JSON.stringify(last.degs));
+  if (kind === 2) check('bishop spread: three embers, none on a row, column or diagonal', last.n === 3 && last.degs.every(a => a > 5 && a < 40), JSON.stringify(last.degs));
 }
-const zigHome = run(`(() => { const out = {}; for (const kind of [1, 2, 3]) { let ok = 0; for (const side of [1, -1]) for (const q of [1, 2]) for (let at = -0.4; at < 0.6; at += 0.04) { const e = placeBishop([5, 5], [7, 7]); BISHOP_PATTERN = kind; if (kind === 2) state.sq = [6, 8]; if (kind === 3) state.sq = [7, 6]; state.beams = []; const s = shotPlan(e); Object.assign(e, { mode: 'idle', rested: 99, shot: s, aim: s.aim, line: s.line }); fireShot(e, 0); let prev = 0;
+const home = run(`(() => { const out = {}; for (const kind of [1, 2]) { let ok = 0; for (const side of [1, -1]) for (const q of [1, 2]) for (let at = -0.4; at < 0.6; at += 0.04) { const e = placeBishop([5, 5], [7, 7]); BISHOP_PATTERN = kind; if (kind === 2) state.sq = [7, 6]; state.beams = []; const s = shotPlan(e); Object.assign(e, { mode: 'idle', rested: 99, shot: s, aim: s.aim, line: s.line }); fireShot(e, 0); let prev = 0;
   for (let t = 0; t < 1.4; t += 1 / 60) { state.act = t >= at ? { kind: 'parry', side, q, t0: at } : null; stepArrows(prev, t, null, null); stepBeams(prev, t, null, null); prev = t; } if (e.hp < 3 && state.hp === 5) ok++; } out[kind] = ok; } BISHOP_PATTERN = 0; state.act = null; state.beams = []; return out; })()`);
-check('bishop: a parried laser, zigzag or spread bolt goes back into it', zigHome[1] > 2 && zigHome[2] > 2 && zigHome[3] > 2, JSON.stringify(zigHome));
-const mixed = run(`(() => { const e = placeBishop([5, 5], [9, 7]); BISHOP_PATTERN = 4; const k = Array.from({ length: 60 }, () => shotPlan(e).kind); BISHOP_PATTERN = 0; return { kinds: [...new Set(k)].sort().join(), repeat: k.some((v, i) => v === k[i - 1]) }; })()`);
-check('bishop mix: all three, never the same twice running', mixed.kinds === '1,2,3' && !mixed.repeat, JSON.stringify(mixed));
-const swap = run(`(() => { SANDBOX_ON = true; const e = placeBishop([5, 5], [9, 7]); e.hp = 2; e.rested = 99; BISHOP_LOOK = 2; step(0.1); const on = enemies.filter(o => o.type === 'bishop' && o.mode !== 'off'); BISHOP_LOOK = 0; SANDBOX_ON = false; const out = { n: on.length, look: on[0]?.look, hp: on[0]?.hp, sq: on[0]?.sq.join() }; for (const o of on) o.mode = 'off'; return out; })()`);
-check('bishop: changing its body in the Sandbox swaps it in place, health kept', swap.n === 1 && swap.look === 2 && swap.hp === 2 && swap.sq === '5,5', JSON.stringify(swap));
+check('bishop: a parried laser or ember goes back into it', home[1] > 2 && home[2] > 2, JSON.stringify(home));
+const mixed = run(`(() => { const e = placeBishop([5, 5], [9, 7]); BISHOP_PATTERN = 0; const k = Array.from({ length: 400 }, () => shotPlan(e).kind); return { laser: k.filter(v => v === 1).length, spread: k.filter(v => v === 2).length, three: k.some((v, i) => i > 1 && v === k[i - 1] && v === k[i - 2]) }; })()`);
+check('bishop: both attacks come up about as often, never the same one three times running', mixed.laser > 140 && mixed.spread > 140 && !mixed.three, JSON.stringify(mixed));
+// the spread's reach, for the picture of it: every heading it can take, from the middle of the board
+if (process.argv[2]) require('fs').writeFileSync(process.argv[2], JSON.stringify(run(`[[9, 4], [8, 8]].map(you => { const e = placeBishop([4, 5], you); BISHOP_PATTERN = 2; const p = shotPlan(e); BISHOP_PATTERN = 0; return { from: [4, 5], you, dirs: p.dirs, lens: p.lens, line: p.line, w: LV.w, h: LV.h }; })`)));
 // ---- the rook (Jordan, 2026-12-24) ----
 run(`this.placeRook = function (sq, you) { const e = place('rook', sq, [0, 1], true); Object.assign(e, { hp: ROOK_HP, rush: null, line: null, aim: null, eruptAt: -9, rested: 0 });
   state.sq = you.slice(); state.phi = 0; clearOil(); return e; };

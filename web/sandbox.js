@@ -4,7 +4,7 @@
 
 const STORE = 'pawngame.sandbox.v1';
 
-import { LOOKS, SHOTS, GHOSTS, PATTERNS } from './bishop-art.js';
+import { ECHO_STYLES, PATTERNS } from './bishop-art.js';
 // The levers. kind: 'range' (min, max, step, fmt), 'choice' (names) or 'toggle'; key: the field of `tune`.
 export const LEVERS = [
   { group: 'Spawn', open: true, items: [{ spawn: true }] },
@@ -51,14 +51,13 @@ export const LEVERS = [
     { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
     { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
   { group: 'Bishop options', open: true, note: 'Spawn a bishop, then switch any of these mid-fight', items: [
-    { key: 'bishopLook', label: 'Body', kind: 'choice', names: LOOKS },
-    { key: 'bishopShot', label: 'Projectile', kind: 'choice', names: SHOTS },
-    { key: 'bishopGhost', label: 'Afterimage', kind: 'choice', names: GHOSTS },
-    { key: 'bishopPattern', label: 'Attack pattern', kind: 'choice', names: PATTERNS }] },
+    { key: 'bishopEcho', label: 'Echoes', kind: 'choice', names: ECHO_STYLES },
+    { key: 'bishopAttack', label: 'Attack', kind: 'choice', names: PATTERNS }] },
   { group: 'Bishop', note: 'Placeholders', items: [
     { key: 'bishopRest', label: 'Rest between attacks', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
-    { key: 'boltTell', label: 'Bolt tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
-    { key: 'boltSpeed', label: 'Bolt speed', min: 2, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' sq/s' },
+    { key: 'boltTell', label: 'Laser and spread tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'boltSpeed', label: 'Ember speed', min: 2, max: 20, step: 0.5, fmt: v => v.toFixed(1) + ' sq/s' },
+    { key: 'spreadStep', label: 'Spread, between shots', min: 5, max: 40, step: 1, fmt: v => v + '°' },
     { key: 'mirageTell', label: 'Dash tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'mirageSq', label: 'Dash, per square', min: 0.02, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' s' },
     { key: 'mirageCooldown', label: 'Dash cooldown', min: 1, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' }] },

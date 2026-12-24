@@ -52,7 +52,7 @@ export const CARDS = {
     { icon: 'stun', label: 'Rider', text: 'Two hits knock its rider off. Four bring it down.' },
   ],
   'The Long Diagonal': [
-    { icon: 'bolt', label: 'Bolt', text: 'The bishop fires down a whole diagonal. Danger pips show which one.' },
+    { icon: 'bolt', label: 'Laser and embers', text: 'The bishop burns a whole diagonal, or throws three embers. Red marks show where.' },
     { icon: 'bishop', label: 'Mirage dash', text: 'It rushes along a diagonal and cuts every square on the way. Hit it and it dashes at once.' },
   ],
   'Boiling Point': [
