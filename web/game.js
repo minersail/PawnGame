@@ -183,9 +183,10 @@ LEVELS.push(
 const KNIGHT_ON = true;   // the knight boss: its level and Sandbox spawn button (off while the rider got its spear, 2026-11-30)
 if (KNIGHT_ON) LEVELS.push(fromMap("The Knight's Ride", Array.from({ length: 10 }, (_, z) => z === 0 ? '....GN....' : z === 9 ? '.....@....' : '..........'), 2,
   { intro: ['The knight leaps in an L, over anything. Its 8 squares light up before it goes; stay off its path.', 'Two hits knock its rider off. Four bring it down.'] }));
-// The bishop boss's demo stage (Jordan, 2026-12-24): the same open 10×10 board and nothing else on it. PLACEHOLDER: its name and layout
-LEVELS.push(fromMap('The Long Diagonal', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '....I.....' : z === 9 ? '.....@....' : '..........'), 1,
-  { intro: ['The bishop fires a laser down a diagonal, or three embers at once. It also dashes, cutting every square on the way.', 'Hit it and it dashes at once. Three hits bring it down.'] }));
+// The bishop boss's demo stage (Jordan, 2026-12-24): the same open 10×10 board and nothing else on it but two
+// bishops (Jordan: one was too easy), one on each colour of square, as in chess. PLACEHOLDER: its name and layout
+LEVELS.push(fromMap('The Long Diagonal', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '...I..I...' : z === 9 ? '.....@....' : '..........'), 2,
+  { intro: ['Two bishops, one on each colour. They fire a laser down a diagonal, or three embers at once, and dash, cutting every square on the way.', 'Hit one and it dashes at once. Three hits bring it down.'] }));
 // The rook boss's demo stage (Jordan, 2026-12-24), the same open board with four marching pawns for the rook to run down and
 // the oil to burn. PLACEHOLDER: its name and layout
 LEVELS.push(fromMap('Boiling Point', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '...T......' : z === 3 ? 'r.........' : z === 4 ? '........d.' : z === 5 ? '.d........' : z === 6 ? '.........l' : z === 9 ? '.....@....' : '..........'), 5,
@@ -1760,7 +1761,7 @@ const BADGES = [{ key: 'clear', name: 'Clear', bonus: 5 }, { key: 'flawless', na
 const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 },
   'Combinations': { normal: 20, hard: 26 }, 'The Arena': { normal: 56, hard: 120 }, 'The Gauntlet': { normal: 30, hard: 38 },
   'Crate Rooms': { normal: 50, hard: 62 }, 'Islands': { normal: 40, hard: 50 }, 'Spike Courtyard': { normal: 28, hard: 57 },
-  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 30, hard: 45 }, 'Boiling Point': { normal: 40, hard: 60 }, "Queen's Riposte": { normal: 45, hard: 70 } };   // (the last three: guesses until they are played)
+  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 45, hard: 65 }, 'Boiling Point': { normal: 40, hard: 60 }, "Queen's Riposte": { normal: 45, hard: 70 } };   // (the last three: guesses until they are played)
 const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';

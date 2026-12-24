@@ -52,8 +52,8 @@ export const CARDS = {
     { icon: 'stun', label: 'Rider', text: 'Two hits knock its rider off. Four bring it down.' },
   ],
   'The Long Diagonal': [
-    { icon: 'bolt', label: 'Laser and embers', text: 'The bishop burns a whole diagonal, or throws three embers. Red marks show where.' },
-    { icon: 'bishop', label: 'Mirage dash', text: 'It rushes along a diagonal and cuts every square on the way. Hit it and it dashes at once.' },
+    { icon: 'bolt', label: 'Laser and embers', text: 'Two bishops, one on each colour. Each burns a whole diagonal, or throws three embers. Red marks show where.' },
+    { icon: 'bishop', label: 'Mirage dash', text: 'They rush along a diagonal and cut every square on the way. Hit one and it dashes at once.' },
   ],
   'Boiling Point': [
     { icon: 'rook', label: 'Rook', text: 'It slides twice in a row, spilling hot oil. If it sees you down a row or column, it charges through you.' },

@@ -323,6 +323,14 @@ const mixed = run(`(() => { const e = placeBishop([5, 5], [9, 7]); BISHOP_PATTER
 check('bishop: both attacks come up about as often, never the same one three times running', mixed.laser > 140 && mixed.spread > 140 && !mixed.three, JSON.stringify(mixed));
 // the spread's reach, for the picture of it: every heading it can take, from the middle of the board
 if (process.argv[2]) require('fs').writeFileSync(process.argv[2], JSON.stringify(run(`[[9, 4], [8, 8]].map(you => { const e = placeBishop([4, 5], you); BISHOP_PATTERN = 2; const p = shotPlan(e); BISHOP_PATTERN = 0; return { from: [4, 5], you, dirs: p.dirs, lens: p.lens, line: p.line, w: LV.w, h: LV.h }; })`)));
+const pair = run(`(() => { const L = LEVELS.find(L => L.name === 'The Long Diagonal'), at = L.enemies.map(e => e.sq), a = placeBishop(at[0], [5, 9]), b = enemies.find(e => e.type === 'bishop' && e !== a);
+  b.def = { type: 'bishop', sq: at[1], dir: [0, 1], still: true }; Object.assign(b, { mode: 'idle', sq: at[1].slice(), dir: [0, 1], t0: 0, stunUntil: 0, rested: 0, dirty: true, hp: BISHOP_HP, rush: null, aim: null, line: null, dashAt: 3 }); a.dashAt = 3;
+  const colour = e => (e.sq[0] + e.sq[1]) % 2, was = [colour(a), colour(b)]; let clash = 0, strayed = 0, dashes = 0, shots = 0, next = 0, m = ['', ''];
+  runBishop(a, 0, 240, t => { state.hp = 5; if (t >= next) { next = t + 0.4; state.sq = [Math.floor(Math.random() * 10), Math.floor(Math.random() * 10)]; if (same(state.sq, a.sq) || same(state.sq, b.sq)) state.sq = [0, 9]; }
+    const c = enemyClaims(a), d = enemyClaims(b); if (c[c.length - 1] === d[d.length - 1]) clash++; if (colour(a) !== was[0] || colour(b) !== was[1]) strayed++;
+    [a, b].forEach((e, i) => { if (e.mode !== m[i]) { if (e.mode === 'mirage') dashes++; if (e.mode === 'boltTell') shots++; m[i] = e.mode; } }); });
+  return { was: was.join(), clash, strayed, dashes, shots }; })()`);
+check('The Long Diagonal: its two bishops start on opposite colours, keep to them, and never land on one square, over 4 minutes', pair.was.split(',')[0] !== pair.was.split(',')[1] && !pair.clash && !pair.strayed && pair.dashes > 20 && pair.shots > 20, JSON.stringify(pair));
 // ---- the rook (Jordan, 2026-12-24) ----
 run(`this.placeRook = function (sq, you) { const e = place('rook', sq, [0, 1], true); Object.assign(e, { hp: ROOK_HP, rush: null, line: null, aim: null, last: null, moves: 0, eruptAt: -9, rested: 0 });
   state.sq = you.slice(); state.phi = 0; clearOil(); return e; };
