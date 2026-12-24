@@ -2,7 +2,7 @@
 
 A small browser game in pixel-art Gaussian splats. The player is an ivory chess pawn with a sword and shield. There are nine levels, picked from a level select: three tutorials (moving and attacking, the dash, the parry), the 12×12 arena, where seven dark pawns patrol and the pawn brute drops in once they are down, and five levels built from walls, cardboard boxes, pits and spikes. Each level's goal square is ringed by fire until enough enemies are down; stepping onto it then clears the level. A sword hit cuts a piece in two along the blade's path.
 
-Play it at **https://minersail.github.io/PawnGame/web/** (GitHub Pages serves `main`; the path is case-sensitive).
+Play it at **https://pawngame.jkwoo.dev** (Cloudflare deploys `web/` on every push to `main`, set up in `wrangler.jsonc`). The older copy at https://minersail.github.io/PawnGame/web/ is served by GitHub Pages from the same branch.
 
 ## Repository layout
 
