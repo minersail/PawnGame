@@ -189,7 +189,7 @@ LEVELS.push(fromMap('The Long Diagonal', Array.from({ length: 10 }, (_, z) => z 
 // The rook boss's demo stage (Jordan, 2026-12-24), the same open board with four marching pawns for the rook to run down and
 // the oil to burn. PLACEHOLDER: its name and layout
 LEVELS.push(fromMap('Boiling Point', Array.from({ length: 10 }, (_, z) => z === 0 ? '.....G....' : z === 2 ? '...T......' : z === 3 ? 'r.........' : z === 4 ? '........d.' : z === 5 ? '.d........' : z === 6 ? '.........l' : z === 9 ? '.....@....' : '..........'), 5,
-  { intro: ['The rook slides in straight lines, spilling burning oil. If it sees you down a row or column, it charges through you.', 'Hit it and oil erupts all round it. Five hits bring it down.'] }));
+  { intro: ['The rook slides twice in a row, in straight lines, spilling burning oil. If it sees you down a row or column, it charges through you.', 'Hit it and oil erupts all round it. Five hits bring it down.'] }));
 // The queen boss's demo stage (Jordan, 2026-12-24): two guards block two of its sightlines, and the start is out of its sight.
 // PLACEHOLDER: its name and layout
 LEVELS.push(fromMap("Queen's Riposte", ['.....G....', '..........', '...Q......', '..........', '..........', '......d...', '...d......', '..........', '..........', '......@...'], 3,
@@ -313,16 +313,18 @@ const BEAM_LIFE = 0.3, SPREAD_R = 0.196;   // PLACEHOLDER: seconds a laser burns
 const BISHOP_PIPS = 40;
 const DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const DIAG_MAX = POOL.includes('bishop') ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'bishop')).map(L => Math.min(L.w, L.h))) - 1 : 0;   // the longest diagonal baked for: its danger pips and afterimages
-// The rook boss (Jordan, 2026-12-24): 5 HP, hot oil in its top. At intervals it slides a random way in a straight line, a
-// random distance, spilling oil on its path; when it sees the player down a row or column it charges at and through them
+// The rook boss (Jordan, 2026-12-24): 5 HP, hot oil in its top. It moves in bursts of two: each a slide a random way in a
+// straight line, a random distance, along the other axis from its last if it has room, spilling oil on its path; when it sees the player down a row or column it charges at and through them
 // instead. A direct hit is 2 damage. Hit, it splatters oil on the 8 squares round it and lobs more, volcano-style, onto
 // random squares within a radius. Oil burns for 2 s (1 HP for each second of contact), then is slick for 4 s (it slows
 // moves), then sinks into the ground. (P) = placeholder with a Sandbox lever.
 const ROOK_HP = 5, ROOK_DAMAGE = 2, ROOK_PAST = 2;   // PLACEHOLDER: a charge runs up to this many squares past the player
 let ROOK_REST = 1.4, ROOK_TELL = 0.45, ROOK_SLIDE_SQ = 0.16, ROOK_CHARGE_SQ = 0.09;   // (P) seconds between moves; the tell; seconds per square, wandering and charging
+let ROOK_BURST = 2, ROOK_GAP = 0.1;   // moves in a burst (Jordan); (P) seconds between them, before the next one's tell
 let ROOK_LOBS = 6, ROOK_RADIUS = 4;   // (P) squares a hit lobs oil onto, and how far out
 let OIL_BURN = 2, OIL_SLICK = 4, OIL_SLOW = 1.75;   // seconds (Jordan); (P) a hop off a slick square takes this many times as long
 const OIL_FADE = 0.8, OIL_LOB = 0.8, OIL_LOB_H = 3.2, ROOK_TOP = 1.95, ROOK_ERUPT = 0.35;   // PLACEHOLDER: the sinking, a lob's flight and its height
+const ROOK_DROPS = 14, DROP_LIFE = 0.46, DROP_EVERY = 0.036;   // drops of oil slopping off its top at once, at most; seconds each falls; seconds between them
 const ROOKS = POOL.filter(t => t === 'rook').length;
 const OIL_SLOTS = ROOKS ? 64 : 0, LOB_SLOTS = 12 * ROOKS;   // oil squares and lobs drawn at once, at most
 const ROOK_MAX = ROOKS ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'rook')).map(L => Math.max(L.w, L.h))) - 1 : 0;   // its longest slide: its danger pips
@@ -705,7 +707,8 @@ function bakeWorld() {
       for (const sd of [1, -1]) { BOSS.sculptRiderSpear(S, BOSS.riderRamp(rm), EREST(i), [0, 0, -1], `e${i}spear${sd > 0 ? 'R' : 'L'}`, { side: sd, aim: 0 }); S.bake(); }
       continue;
     }
-    if (POOL[i] === 'rook') { BOSS.sculptRook(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptRookOil(S, EREST(i), `e${i}oil`); S.bake(); continue; }
+    if (POOL[i] === 'rook') { BOSS.sculptRook(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptRookOil(S, EREST(i), `e${i}oil`); S.bake(); BOSS.sculptRookLip(S, EREST(i), `e${i}lip`); S.bake();
+      for (let k = 0; k < ROOK_DROPS; k++) { BOSS.sculptRookDrop(S, EREST(i), `e${i}drop${k}`, k); S.bake(); } continue; }
     if (POOL[i] === 'queen') { BOSS.sculptQueen(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptQueenSword(S, rm, add(EREST(i), QUEEN_HAND), `e${i}sword`, QUEEN_BLADE); S.bake();
       FX.sculptSwingArcCells(S, GHOST_REST(i, 0), `e${i}arc`, ARC_GROUPS, { r0: 0.55, r1: 1.95, span: QUEEN_TRAIL, tones: [17, 18, 18] }); S.bake(); continue; }
     if (POOL[i] === 'bishop') {
@@ -1420,21 +1423,25 @@ function rookStop(e, line) {
   while (n > 0 && (!walkable(...line[n - 1]) || busy.has(sqKey(...line[n - 1])))) n--;
   return line.slice(0, n);
 }
-// Its next slide: at and through a player it can see down a row or column, else a random way and distance
+// Its next slide: at and through a player it can see down a row or column (PLACEHOLDER: on either axis), else a random way and
+// distance, turning onto the other axis from its last slide when it can (Jordan, 2026-12-24)
 function rookMove(e) {
   const lines = [UP, DOWN, LEFT, RIGHT].map(d => ({ d, line: rookLine(e, d) })).filter(l => rookStop(e, l.line).length);
   for (const { d, line } of lines) { const k = line.findIndex(q => same(q, state.sq)); if (k >= 0) { const path = rookStop(e, line.slice(0, k + 1 + ROOK_PAST)); if (path.length) return { d, charge: true, path }; } }
-  const l = anyOf(lines), path = l && anyOf(l.line.map((_, k) => l.line.slice(0, k + 1)).filter(p => rookStop(e, p).length === p.length));
+  const turns = e.last ? lines.filter(l => !l.d[0] !== !e.last[0]) : lines, l = anyOf(turns.length ? turns : lines), path = l && anyOf(l.line.map((_, k) => l.line.slice(0, k + 1)).filter(p => rookStop(e, p).length === p.length));
   return l && { d: l.d, charge: false, path };
 }
 function stepRook(e, now) {
   if (e.mode === 'off' || e.mode === 'dying') return false;
   const rest = { mode: 'idle', t0: now, rested: now + ROOK_REST * paceOf(e) };
-  if (e.mode === 'drop') { e.rush = e.line = null; e.eruptAt = -9; if (now - e.t0 >= 0.75) Object.assign(e, rest); }
+  if (e.mode === 'drop') { e.rush = e.line = e.last = null; e.moves = 0; e.eruptAt = -9; if (now - e.t0 >= 0.75) Object.assign(e, rest); }
   if (e.mode === 'slide') {   // oil on each square as it crosses it, the one it set off from included
     const r = e.rush, k = Math.min(r.n, Math.round((now - r.t0) / r.per));
     while (r.oiled < k) { r.oiled++; addOil([r.from[0] + r.oiled * r.d[0], r.from[1] + r.oiled * r.d[1]], now); }
-    if (now - e.t0 >= rushTime(e)) Object.assign(e, rest, { sq: e.land.slice() });
+    if (now - e.t0 >= rushTime(e)) {   // a full rest only after the burst's last move
+      e.moves = (e.moves ?? 0) + 1; const more = e.moves < ROOK_BURST; if (!more) e.moves = 0;
+      Object.assign(e, rest, { sq: e.land.slice(), last: r.d }, more && { rested: now + ROOK_GAP * paceOf(e) });
+    }
   }
   if (e.mode === 'slideTell' && now - e.t0 >= ROOK_TELL * tellK(e)) {   // down the path it showed, short of a piece now on the last square
     const n = rookStop(e, e.line).length;
@@ -1986,7 +1993,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET,
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
   bishopAttack: 0,
-  rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
+  rookBurst: ROOK_BURST, rookGap: ROOK_GAP, rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
   queenPause: QUEEN_PAUSE, queenTell: QUEEN_TELL, queenSq: QUEEN_SQ, queenWindup: QUEEN_WINDUP, queenRest: QUEEN_REST, queenFast: QUEEN_FAST,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
 const tune = { ...TUNE_DEFAULTS };
@@ -2039,7 +2046,7 @@ function applyTune() {
   BISHOP_PATTERN = t.bishopAttack;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
   QUEEN_PAUSE = t.queenPause; QUEEN_TELL = t.queenTell * t.windup; QUEEN_SQ = t.queenSq; QUEEN_WINDUP = t.queenWindup * t.windup; QUEEN_REST = t.queenRest; QUEEN_FAST = t.queenFast;
-  ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
+  ROOK_BURST = t.rookBurst; ROOK_GAP = t.rookGap; ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
   ROOK_LOBS = t.rookLobs; ROOK_RADIUS = t.rookRadius; OIL_BURN = t.oilBurn; OIL_SLICK = t.oilSlick; OIL_SLOW = t.oilSlow;
   Object.assign(STEEL, { hp: t.steelHp, move: t.steelMove, wind: t.steelWind });
   SPEAR_WINDUP = t.spearWindup * t.windup; SPEAR_SQ = t.spearSq; SPEAR_STUN = t.spearStun; CHECKER_STEP = t.checkerStep;
@@ -2282,6 +2289,13 @@ function rookPose(e, now) {
   const sy = er >= 0 && er < ROOK_ERUPT ? 1 - 0.22 * Math.exp(-6 * er) * Math.cos(er * 26) : 1;
   const A = K.M.mul(K.M.rot([d[1], 0, -d[0]], lean), scaleY(sy));
   return { x: x + shake * d[1], y, z: z + shake * d[0], A, grip: [0, 0, 0], swordA: I3, slashing: false, phi: 0, now, sdf: rookSDF, weapon: [], weaponR: 0 };
+}
+// The oil in its top as it moves: how far it tips along the slide (radians, + heaped at the back). It lags as the rook sets off,
+// then surges over the front as it stops and rocks to rest
+function rookSlosh(e, now) {
+  const r = e.rush, u = r ? now - r.t0 : -1, end = r ? r.n * r.per : 0, big = r && r.per < 0.12 ? 1.25 : 1;
+  const s = u < 0 ? 0 : u < end ? big * (0.4 * (1 - Math.exp(-u / 0.06)) + 0.07 * Math.sin(u * 24)) : big * 0.4 * Math.exp(-3.5 * (u - end)) * Math.cos(12 * (u - end));
+  return { tip: s, d: r?.d ?? [0, 1] };
 }
 function rookSDF([x, y, z]) { return Math.max(Math.hypot(x, z) - 0.47, Math.abs(y - ROOK_TOP / 2) - ROOK_TOP / 2); }
 // The queen: she leans into her flight and swerves round a player in the way; her swing coils back, sweeps right round and
@@ -3443,6 +3457,30 @@ function start() {
     rig.list[rig.part(part)] = new Int32Array(0); skip.version++;
   }
   const billboard = rotY(CAM.yaw);
+  // Drops that slop out: over the back rim all through a slide, and a splash over the front as it stops. Only for show: the oil
+  // that burns is what addOil lays. Each is worked out from the slide's own clock, so nothing is stored
+  function drawRookSpill(e, now, rig) {
+    const r = LIVE.includes(e.mode) ? e.rush : null, end = r ? r.n * r.per : 0, u = r ? now - r.t0 : 0, put = new Set(), tip = r ? rookSlosh(e, now).tip : 0;
+    const drop = (n, t0, front) => {
+      const v = u - t0; if (v < 0 || v > DROP_LIFE) return;
+      const k = Math.min(r.n, t0 / r.per), [x, z] = toRender([r.from[0] + k * r.d[0], r.from[1] + k * r.d[1]]), h = n * 0.618 % 1 - 0.5, w = n * 0.377 % 1, s = front ? 1 : -1;
+      const along = s * (0.42 + (0.3 + 0.7 * w) * v), across = h * (0.5 + 0.9 * v), y = BOSS.ROOK.pool + 0.2 + (0.7 + 0.9 * w) * v - 10 * v * v;
+      if (y < 0.03) return;
+      const slot = n % ROOK_DROPS, phi = Math.atan2(-s * r.d[0], -s * r.d[1]), g = (0.8 + 0.6 * w) * (1 - 0.35 * v / DROP_LIFE); put.add(slot);
+      rig.set(`e${e.i}drop${slot}`, K.M.mul(rotY(phi), [g, 0, 0, 0, g * (1 + 1.6 * v), 0, 0, 0, g]), EREST(e.i), [x + along * r.d[0] - across * r.d[1], y, z + along * r.d[1] + across * r.d[0]]);
+    };
+    if (r) {
+      const N = Math.floor(end / DROP_EVERY);
+      for (let n = Math.max(0, Math.floor((u - DROP_LIFE) / DROP_EVERY)); n <= Math.min(N, Math.floor(u / DROP_EVERY)); n++) drop(n, n * DROP_EVERY, false);
+      if (u > end) for (let j = 1; j <= 5; j++) drop(N + j, end + 0.12 + 0.025 * j, true);
+    }
+    for (let k = 0; k < ROOK_DROPS; k++) if (!put.has(k)) rig.set(`e${e.i}drop${k}`, ...HIDDEN);
+    // the tongue of oil hanging over the rim on the side it is heaped against
+    const lip = Math.min(1, Math.max(0, Math.abs(tip) - 0.08) / 0.25);
+    if (lip < 0.05) { rig.set(`e${e.i}lip`, ...HIDDEN); return; }
+    const ep = enemyPose(e, now), s = tip > 0 ? -1 : 1, B = K.M.mul(ep.A, K.M.mul(rotY(Math.atan2(s * r.d[0], s * r.d[1])), [0.7 + 0.3 * lip, 0, 0, 0, lip, 0, 0, 0, 1]));
+    rig.set(`e${e.i}lip`, B, add(EREST(e.i), [0, BOSS.ROOK.pool + 0.1, 0]), add([ep.x, ep.y, ep.z], mv(ep.A, [0, BOSS.ROOK.pool + 0.1, 0])));
+  }
   const drawBishopFx = (e, now, rig) => {
     const s = e.steel ? 1 : 0, show = DANGER_MARKS && ['boltTell', 'mirageTell', 'mirage'].includes(e.mode) ? e.line : [];
     threatOffsets('bishop').forEach(([dx, dz], k) => {
@@ -3597,9 +3635,10 @@ function start() {
           drawPath(e, e.mode === 'slide' || e.mode === 'slideTell', ROOK_MAX, rig);
           if (LIVE.includes(e.mode)) {   // the oil in its top simmers, and boils up as it erupts
             const er = p.now - (e.eruptAt ?? -9), up = er >= 0 && er < ROOK_ERUPT ? 1.6 * Math.sin(Math.PI * er / ROOK_ERUPT) : 0, s = 1 + 0.05 * Math.sin(p.now * 7);
-            const ep = enemyPose(e, p.now);
-            rig.set(`e${e.i}oil`, K.M.mul(ep.A, [s, 0, 0, 0, 1 + 0.12 * Math.sin(p.now * 5) + up, 0, 0, 0, s]), add(EREST(e.i), [0, BOSS.ROOK.pool, 0]), add([ep.x, ep.y, ep.z], mv(ep.A, [0, BOSS.ROOK.pool, 0])));
+            const ep = enemyPose(e, p.now), sl = rookSlosh(e, p.now), tip = sl.tip, at = [0, BOSS.ROOK.pool + 0.2 * Math.sin(Math.abs(tip)), 0];   // (it rises as it heaps up, so its low side stays above the turret's floor)
+            rig.set(`e${e.i}oil`, K.M.mul(K.M.mul(ep.A, K.M.rot([sl.d[1], 0, -sl.d[0]], tip)), [s, 0, 0, 0, 1 + 0.12 * Math.sin(p.now * 5) + up, 0, 0, 0, s]), add(EREST(e.i), [0, BOSS.ROOK.pool, 0]), add([ep.x, ep.y, ep.z], mv(ep.A, at)));
           } else rig.set(`e${e.i}oil`, ...HIDDEN);
+          drawRookSpill(e, p.now, rig);
         }
         else {
           const on = DANGER_MARKS && !stunned && (e.type === 'knight' ? e.mode === 'ktell' : ['idle', 'hop', 'swing', 'draw', 'aim', 'tell', 'recover'].includes(e.mode));

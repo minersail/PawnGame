@@ -125,7 +125,7 @@ The art is in `web/bishop-art.js`; the options not picked are in commits bda719b
 
 ### The rook boss
 
-Boiling Point (level 13) is its demo stage. 5 HP. At intervals it slides a random way in a straight line, a random distance, spilling hot oil on its path; when it sees the player down a row or column it charges at and through them instead. A direct hit is 2 damage. Hit, it splatters oil on the 8 squares round it and lobs more onto random squares within a radius. It runs down any piece in its way for 1 HP. Oil burns for 2 s (1 HP for each second of contact), is slick for 4 s (hops off it are slower), then sinks away; it affects enemies as it does the player, but not rooks. Speeds, tells, rests, the lobs and how much oil slows are placeholders, with levers in the Sandbox's *Rook and oil* group.
+Boiling Point (level 13) is its demo stage. 5 HP. It moves in bursts of two, then rests: each move is a slide a random way in a straight line, a random distance, along the other axis from its last when it has room, spilling hot oil on its path (the drops slopping out of its top are only for show); when it sees the player down a row or column it charges at and through them instead. A direct hit is 2 damage. Hit, it splatters oil on the 8 squares round it and lobs more onto random squares within a radius. It runs down any piece in its way for 1 HP. Oil burns for 2 s (1 HP for each second of contact), is slick for 4 s (hops off it are slower), then sinks away; it affects enemies as it does the player, but not rooks. Speeds, tells, rests, the lobs and how much oil slows are placeholders, with levers in the Sandbox's *Rook and oil* group.
 
 ### The queen boss
 

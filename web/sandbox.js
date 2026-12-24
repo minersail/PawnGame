@@ -58,8 +58,10 @@ export const LEVERS = [
     { key: 'mirageTell', label: 'Dash tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'mirageSq', label: 'Dash, per square', min: 0.02, max: 0.2, step: 0.005, fmt: v => v.toFixed(3) + ' s' },
     { key: 'mirageCooldown', label: 'Dash cooldown', min: 1, max: 15, step: 0.5, fmt: v => v.toFixed(1) + ' s' }] },
-  { group: 'Rook and oil', note: 'Placeholders, but for the burn and slick times', items: [
-    { key: 'rookRest', label: 'Rest between moves', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+  { group: 'Rook and oil', note: 'Placeholders, but for the burst, burn and slick times', items: [
+    { key: 'rookBurst', label: 'Moves in a burst', min: 1, max: 5, step: 1, fmt: v => String(v) },
+    { key: 'rookGap', label: 'Pause inside a burst', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'rookRest', label: 'Rest between bursts', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
     { key: 'rookTell', label: 'Tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'rookSlide', label: 'Wander, per square', min: 0.04, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
     { key: 'rookCharge', label: 'Charge, per square', min: 0.04, max: 0.5, step: 0.01, fmt: v => v.toFixed(2) + ' s' },

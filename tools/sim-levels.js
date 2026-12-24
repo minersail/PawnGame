@@ -324,17 +324,25 @@ check('bishop: both attacks come up about as often, never the same one three tim
 // the spread's reach, for the picture of it: every heading it can take, from the middle of the board
 if (process.argv[2]) require('fs').writeFileSync(process.argv[2], JSON.stringify(run(`[[9, 4], [8, 8]].map(you => { const e = placeBishop([4, 5], you); BISHOP_PATTERN = 2; const p = shotPlan(e); BISHOP_PATTERN = 0; return { from: [4, 5], you, dirs: p.dirs, lens: p.lens, line: p.line, w: LV.w, h: LV.h }; })`)));
 // ---- the rook (Jordan, 2026-12-24) ----
-run(`this.placeRook = function (sq, you) { const e = place('rook', sq, [0, 1], true); Object.assign(e, { hp: ROOK_HP, rush: null, line: null, aim: null, eruptAt: -9, rested: 0 });
+run(`this.placeRook = function (sq, you) { const e = place('rook', sq, [0, 1], true); Object.assign(e, { hp: ROOK_HP, rush: null, line: null, aim: null, last: null, moves: 0, eruptAt: -9, rested: 0 });
   state.sq = you.slice(); state.phi = 0; clearOil(); return e; };
 this.runRook = function (e, t0, t1, each, dt = 1 / 30) { let prev = t0;
   for (let t = t0; t < t1; t += dt) { if (each) each(t); step(t); checkEnemyHits(prev, t, null, null); stepOil(prev, t, null); prev = t; } };`);
 const rookCharge = run(`(() => { const e = placeRook([3, 3], [8, 3]); const modes = []; runRook(e, 0, 1.3, t => { if (modes[modes.length - 1] !== e.mode) modes.push(e.mode); });
   return { modes: modes.join('>'), hp: state.hp, sq: e.sq.join(), oil: state.oil.map(o => o.sq.join()).join(' ') }; })()`);
-check('rook: seeing the player down a row it charges at and through them, 2 damage, oil on every square of its path', rookCharge.hp === 3 && rookCharge.sq === '10,3' && rookCharge.modes === 'idle>slideTell>slide>idle'
+check('rook: seeing the player down a row it charges at and through them, 2 damage, oil on every square of its path', rookCharge.hp === 3 && rookCharge.sq === '10,3' && rookCharge.modes === 'idle>slideTell>slide>idle>slideTell'   // (straight on to the burst's second move)
   && rookCharge.oil === '3,3 4,3 5,3 6,3 7,3 8,3 9,3 10,3', JSON.stringify(rookCharge));
 const rookRand = run(`(() => { const ends = new Set(), dirs = new Set(), ns = new Set(); let straight = true; for (let i = 0; i < 300; i++) { const e = placeRook([6, 6], [9, 11]); const m = rookMove(e); dirs.add(m.d.join()); ns.add(m.path.length);
   if (m.charge || !m.path.every((q, k) => q[0] === 6 + (k + 1) * m.d[0] && q[1] === 6 + (k + 1) * m.d[1])) straight = false; } return { dirs: dirs.size, ns: [...ns].sort((a, b) => a - b).join(), straight }; })()`);
 check('rook: otherwise a random way in a straight line, a random distance', rookRand.dirs === 4 && rookRand.ns === '1,2,3,4,5,6,7' && rookRand.straight, JSON.stringify(rookRand));
+const rookTurn = run(`(() => { let same = 0, n = 0; for (let i = 0; i < 300; i++) { const e = placeRook([6, 6], [9, 11]); e.last = [[1, 0], [-1, 0], [0, 1], [0, -1]][i % 4]; const m = rookMove(e); n++; if (!m.d[0] === !e.last[0]) same++; }
+  const e = placeRook([6, 6], [9, 11]), w = LV.wallSet; LV.wallSet = new Set(['6,5', '6,7']); e.last = [1, 0]; const stuck = rookMove(e); LV.wallSet = w; return { n, same, stuck: !!stuck && stuck.d[1] === 0 }; })()`);
+check('rook: its next move is along the other axis, unless there is no room that way', rookTurn.same === 0 && rookTurn.stuck, JSON.stringify(rookTurn));
+const rookBurst = run(`(() => { const e = placeRook([6, 6], [0, 0]); e.moves = 0; e.last = null; LV.wallSet.add('0,1'); LV.wallSet.add('1,0'); const starts = [], ends = [], axes = []; let was = 'idle';
+  runRook(e, 0, 40, t => { state.hp = 5; if (e.mode === 'slideTell' && was !== 'slideTell') { starts.push(t); axes.push(e.aim[0] ? 'x' : 'z'); } if (was === 'slide' && e.mode === 'idle') ends.push(t); was = e.mode; });
+  LV.wallSet.delete('0,1'); LV.wallSet.delete('1,0'); const waits = ends.slice(0, -1).map((t, k) => starts[k + 1] - t); let turns = true; for (let k = 1; k < axes.length; k++) if (axes[k] === axes[k - 1]) turns = false;
+  return { moves: axes.length, turns, short: Math.max(...waits.filter((_, k) => k % 2 === 0)), long: Math.min(...waits.filter((_, k) => k % 2 === 1)) }; })()`);
+check('rook: it moves in bursts of two, a short pause inside one and a full rest after, turning every time', rookBurst.moves > 10 && rookBurst.turns && rookBurst.short < 0.2 && rookBurst.long > 1.3, JSON.stringify(rookBurst));
 const rookWall = run(`(() => { const e = placeRook([3, 3], [8, 3]); const w = LV.wallSet; LV.wallSet = new Set(['5,3']); let seen = false; for (let i = 0; i < 100; i++) seen ||= rookMove(e).charge; LV.wallSet = w; return seen; })()`);
 check('rook: a wall hides the player from it', rookWall === false);
 const erupt = run(`(() => { const e = placeRook([6, 6], [6, 7]); e.rested = 99; const dead = wound(e, 'a', 1); const near = state.oil.map(o => o.sq.join()).sort().join(' '), lobs = state.lobs.map(l => Math.max(Math.abs(l.to[0] - 6), Math.abs(l.to[1] - 6)));

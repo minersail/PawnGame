@@ -137,6 +137,20 @@ export function sculptRookOil(S, [x, y, z], tag) {
   S.lathe([x, h, z], 0.05, [0.35, 0.33], { r: [40], em: true, rf: (px, py, pz) => { const d = Math.hypot(px - x, pz - z); return d < 0.13 ? [42] : d < 0.25 ? [41] : null; } }, { res: 0.03, tag });
   for (const [dx, dz, r] of [[0.14, 0.08, 0.06], [-0.12, 0.12, 0.05], [-0.04, -0.14, 0.055]]) S.ball([x + dx, h + 0.05, z + dz], r, { r: [41, 42], em: true }, { res: 0.022, tag });   // bubbles
 }
+// The oil slopping out of its top, two parts, both toward +z: a tongue over the rim and down the turret's outside; and a drop, tail up
+export function sculptRookLip(S, [x, y, z], tag) {
+  const h = y + ROOK.pool + 0.1, skin = { r: [40], em: true, rf: (px, py) => py > h - 0.03 ? [42] : py > h - 0.13 ? [41] : null };
+  for (const [dx, len, r] of [[0, 0.42, 0.085], [-0.15, 0.24, 0.065], [0.14, 0.3, 0.07]]) {
+    const dz = Math.sqrt(0.49 * 0.49 - dx * dx);
+    S.box([x + dx * 0.9, h, z + dz * 0.75], [r, 0.035, 0.13], skin, { res: 0.03, rd: 0.02, tag });
+    S.lathe([x + dx, h - len, z + dz], len + 0.02, t => r * (t < 0.25 ? Math.sqrt(1 - Math.pow(1 - t / 0.25, 2)) : 1 - 0.25 * (t - 0.25)), skin, { res: 0.03, tag });
+  }
+}
+export function sculptRookDrop(S, [x, y, z], tag, k = 0) {
+  const r = 0.085 + 0.025 * (k % 3), skin = { r: [40], em: true, rf: (px, py) => py - y < -r * 0.35 ? [29] : py - y > r * 0.1 && px - x > -r * 0.3 ? [41] : null };
+  S.ball([x, y, z], r, skin, { res: 0.03, tag });
+  S.lathe([x, y + r * 0.5, z], r * 1.7, t => r * 0.8 * (1 - t), { r: [40], em: true }, { res: 0.03, tag });
+}
 // Oil on a square: a flat, uneven dark pool with a few paler glints. `k` varies the outline.
 const poolOutline = (r, k, n = 20) => Array.from({ length: n }, (_, i) => { const a = 2 * Math.PI * i / n, s = r * (1 + 0.1 * Math.sin(3 * a + k * 1.3) + 0.07 * Math.sin(5 * a + k * 2.1)); return [Math.cos(a) * s, Math.sin(a) * s]; });
 const FLAT = [[1, 0, 0], [0, 0, 1], [0, 1, 0]];

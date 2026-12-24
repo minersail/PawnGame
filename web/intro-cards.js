@@ -56,7 +56,7 @@ export const CARDS = {
     { icon: 'bishop', label: 'Mirage dash', text: 'It rushes along a diagonal and cuts every square on the way. Hit it and it dashes at once.' },
   ],
   'Boiling Point': [
-    { icon: 'rook', label: 'Rook', text: 'It slides in straight lines, spilling hot oil. If it sees you down a row or column, it charges through you.' },
+    { icon: 'rook', label: 'Rook', text: 'It slides twice in a row, spilling hot oil. If it sees you down a row or column, it charges through you.' },
     { icon: 'oil', label: 'Oil', text: 'It burns, then turns slick and slows your hops. Hit the rook and oil erupts all round it. Oil and rook hurt enemies too.' },
   ],
   "Queen's Riposte": [
