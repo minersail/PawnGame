@@ -10,6 +10,7 @@ import * as ART from './level-art.js';   // level art from the art thread: frame
 import * as FX from './fx-art.js';   // juice effects (art thread): swing arc, dash dust, parry burst
 import { markSVG } from './combo-mark.js';   // the combo annotation mark (art thread, Wedge)
 import * as BOSS from './boss-art.js';   // the knight boss and the poker chip (art thread)
+import * as BISHOP from './bishop-art.js';   // the bishop's options: bodies, projectiles, afterimages
 import { CARDS, iconSVG } from './intro-cards.js';
 import { badgeIcon, pipSVG } from './badge-art.js';   // the intro cards' tips and pixel icons (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
@@ -194,8 +195,8 @@ LEVELS.push(fromMap('Boiling Point', Array.from({ length: 10 }, (_, z) => z === 
 LEVELS.push(fromMap("Queen's Riposte", ['.....G....', '..........', '...Q......', '..........', '..........', '......d...', '...d......', '..........', '..........', '......@...'], 3,
   { guard: [[6, 5], [3, 6]], intro: ['The queen sees along every row, column and diagonal until a piece blocks it. Come within a square of her sight and she flies past you, then swings.', 'Parry the swing for a long opening. Eight hits bring her down.'] }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1,
-    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1 } } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 4, rook: 1, queen: 1,   // (bishop: one slot for each of its bodies; one at a time)
+    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 4, rook: 1, queen: 1 } } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -307,6 +308,14 @@ const BISHOP_HP = 3, BISHOP_BOLT_DAMAGE = 1, BISHOP_DASH_DAMAGE = 2;
 let BISHOP_BOLT_TELL = 0.5, BISHOP_BOLT_SPEED = 10, BISHOP_REST = 1.2;   // (P) seconds; diagonal squares a second; seconds between attacks
 let BISHOP_DASH_TELL = 0.6, BISHOP_DASH_SQ = 0.045, BISHOP_DASH_COOLDOWN = 6;   // (P) seconds; seconds per square; seconds from one dash to the next it chooses to make
 const BISHOP_TOP = 2.3, BISHOP_GHOST_LIFE = 0.45;   // its height; seconds an afterimage lasts
+// The options being compared (Jordan, 2026-12-24), Sandbox only; the levels use 0, today's. Body, projectile, afterimage; and the
+// attack pattern: 0 a bolt down a diagonal, 1 a laser down one, 2 a bolt zigzagging along diagonals, 3 a spread of 5 bolts at angles
+// off the diagonals, 4 any of the last three in turn, at random. PLACEHOLDER: the numbers below
+const BISHOP_LAB = POOL.includes('bishop') && BAKED.some(L => L.pool);
+let BISHOP_LOOK = 0, BISHOP_SHOT = 0, BISHOP_GHOST = 0, BISHOP_PATTERN = 0;
+const GHOST_LIFE = [BISHOP_GHOST_LIFE, 0.7, 0.95, 0.4, 0.95, 0.8];
+const BEAM_LIFE = 0.3, SPREAD = [-30, -15, 0, 15, 30], SPREAD_R = 0.196;   // seconds a laser burns; the spread's angles about its middle; how near a bolt passes a square's middle to hit there
+const BISHOP_PIPS = BISHOP_LAB ? 60 : 0;
 const DIAGONALS = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const DIAG_MAX = POOL.includes('bishop') ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'bishop')).map(L => Math.min(L.w, L.h))) - 1 : 0;   // the longest diagonal baked for: its danger pips and afterimages
 // The rook boss (Jordan, 2026-12-24): 5 HP, hot oil in its top. At intervals it slides a random way in a straight line, a
@@ -383,7 +392,7 @@ let ARROW_SPEED = 2;            // PLACEHOLDER: squares a second; a parried arro
 const ARROW_Y = 0.62;                            // flight height: the bow's grip
 const ARROWS = 6;                                // arrows in flight at once, at most
 const ARROW_SLOTS = POOL.includes('archer') ? ARROWS : 0;   // arrow parts baked: none on a level without archers
-const BOLT_SLOTS = 3 * POOL.filter(t => t === 'bishop').length;   // the bishop's bolts in flight at once
+const BOLT_SLOTS = BISHOP_LAB ? 14 : 3 * POOL.filter(t => t === 'bishop').length;   // the bishop's bolts in flight at once
 const BOW_GRIP = [-0.34, 0.66, -0.12];           // the bow's grip in the archer's left hand (the pawn faces -z)
 const ART_MAX = 1024;
 const GPU_BONES = true;   // pose rigged splats on the graphics card
@@ -515,6 +524,7 @@ const EREST = i => [30 + 3 * i, 0, 40];
 const threatOffsets = type => type === 'knight' ? KNIGHT_MOVES
   : type === 'queen' ? Array.from({ length: QUEEN_MAX }, (_, k) => [0.3 * Math.floor(k / 13), -1 - k % 13])   // baked in short rows; each placed on its own square
   : type === 'rook' ? Array.from({ length: ROOK_MAX }, (_, k) => [0, -1 - k])
+  : type === 'bishop' && BISHOP_LAB ? Array.from({ length: BISHOP_PIPS }, (_, k) => [0.3 * Math.floor(k / 13), -1 - k % 13])
   : type === 'bishop' ? Array.from({ length: DIAG_MAX }, (_, k) => [0, -1 - k])   // baked in a row; each pip is placed on its own square
   : type === 'brute'
   ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]
@@ -560,6 +570,31 @@ const CHIP_KEY = 'pawngame.chips', CHIP_FLASH_REST = [-60, 0, 90], CHIP_FLASH = 
 // by the rig. Swing arc while the blade sweeps, then a 0.12 s shrink; dust at a dash's take-off and landing (0.35 s);
 // a parry burst (star 0.1 s, ring 0.4 -> 1.6 over 0.25 s); a flat ivory shell over the player for 0.05 s on a hit.
 const FX_REST = { arc: [-52, 0, 60], dust: k => [-52 - 2 * k, 0, 64], burst: [-52, 0, 68], shell: [-52, 0, 72] };
+// The bishop's effect parts: { part, rest, draw }, for each of the two bishops there can be at once (0 ebony, 1 steel). All the options
+// in the Sandbox, today's afterimage alone elsewhere
+const SHOT_REST = (k, r, l) => [30 + 3 * k, 0, (r ? 102 : 96) + 12 * l], shotPart = (k, r, l) => `bolt${l}_${k}${r ? 'r' : ''}`;
+const ECHOES = 5, ECHO_GROUPS = 5, STEP_LEN = SQ * Math.SQRT2;
+const lookOf = i => POOL.slice(0, i).filter((t, j) => t === 'bishop' && POOL_STEEL[j] === POOL_STEEL[i]).length;   // which body a bishop's slot has: the nth of its kind
+let bishopFxList = null;
+function bishopFx() {
+  if (bishopFxList) return bishopFxList;
+  const out = [], put = (part, draw) => out.push({ part, draw, rest: [30 + 3 * (out.length % 40), 0, -60 - 4 * Math.floor(out.length / 40)] });
+  for (const s of [0, 1]) {
+    if (!POOL.some((t, i) => t === 'bishop' && !!POOL_STEEL[i] === !!s)) continue;
+    const rm = { r: s ? STEEL_RAMP : [12, 13, 14, 15, 16] };
+    for (let k = 0; k <= DIAG_MAX; k++) put(`bg${s}ghost${k}`, (S, at, tag) => BISHOP.sculptBishopGhost(S, rm, at, tag));
+    if (!BISHOP_LAB) continue;
+    for (let l = 0; l < 4; l++) for (let k = 0; k < ECHOES; k++) put(`bg${s}echo${l}_${k}`, (S, at, tag) => BISHOP.sculptEcho(S, rm, at, tag, l));
+    for (let k = 0; k <= DIAG_MAX; k++) {
+      put(`bg${s}glass${k}_`, (S, at, tag) => BISHOP.sculptGlass(S, at, tag));
+      put(`bg${s}streak${k}_`, (S, at, tag) => BISHOP.sculptStreaks(S, rm, at, tag, STEP_LEN));
+      put(`bg${s}cross${k}_`, (S, at, tag) => BISHOP.sculptCrossMark(S, at, tag));
+      put(`bg${s}smoke${k}_`, (S, at, tag) => BISHOP.sculptIncense(S, at, tag, k));
+      put(`bg${s}beam${k}`, (S, at, tag) => BISHOP.sculptBeam(S, at, tag, STEP_LEN));
+    }
+  }
+  return bishopFxList = out;
+}
 const FX_T = { arcOut: 0.16, dust: 0.4, star: 0.1, ring: 0.25, shell: 0.05 };
 const ARC_GROUPS = 5, DUST_N = 4;   // the arc dissolves in 5 dither groups (tail first); a dust cloud per dashed square (up to a 3-square dash)   // the clang spark flashes this long at the contact point (art thread: ~0.12 s)
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
@@ -689,8 +724,9 @@ function bakeWorld() {
     if (POOL[i] === 'queen') { BOSS.sculptQueen(S, rm, EREST(i), `e${i}`); S.bake(); BOSS.sculptQueenSword(S, rm, add(EREST(i), QUEEN_HAND), `e${i}sword`, QUEEN_BLADE); S.bake();
       FX.sculptSwingArcCells(S, GHOST_REST(i, 0), `e${i}arc`, ARC_GROUPS, { r0: 0.55, r1: 1.95, span: QUEEN_TRAIL, tones: [17, 18, 18] }); S.bake(); continue; }
     if (POOL[i] === 'bishop') {
-      BOSS.sculptBishop(S, rm, EREST(i), [0, 0, -1], `e${i}`); S.bake();
-      for (let k = 0; k <= DIAG_MAX; k++) { BOSS.sculptBishopGhost(S, rm, GHOST_REST(i, k), `e${i}ghost${k}`); S.bake(); }
+      const look = lookOf(i);
+      BISHOP.sculptBishopLook(S, rm, EREST(i), [0, 0, -1], `e${i}`, look); S.bake();
+      if (BISHOP.PROP[look]) { BISHOP.sculptBishopProp(S, rm, add(EREST(i), BISHOP.PROP[look]), `e${i}prop`, look); S.bake(); }
       continue;
     }
     if (boss) ART.sculptBrute(S, rm, `e${i}`, EREST(i));
@@ -706,6 +742,7 @@ function bakeWorld() {
       sculptSword(S, add(EREST(i), HAND), { blade: { r: [r[1], r[2], r[3]] }, guard: { r: [r[0], r[1], r[2]] }, grip: { r: [r[0], r[0], r[1]] }, pommel: { r: [r[1], r[2], r[3]] } }, `e${i}sword`, 0.022); }
     S.bake();
   }
+  for (const { part, rest, draw } of bishopFx()) { draw(S, rest, part); S.bake(); if (part.includes('echo')) for (let g = 0; g < ECHO_GROUPS; g++) rig.part(`${part}d${g}`); }
   // Stun orbs: three small yellow balls that circle above a stunned enemy's head; baked far off, carried by the rig
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
@@ -743,7 +780,7 @@ function bakeWorld() {
   for (let k = 0; k < ARROW_SLOTS; k++) for (const r of [false, true]) { ART.sculptArrow(S, ARROW_REST(k, r), `arrow${k}${r ? 'r' : ''}`, r); S.bake(); }
   for (let k = 0; k < OIL_SLOTS; k++) { BOSS.sculptOil(S, OIL_REST(k), `oil${k}`, k, SQ); S.bake(); BOSS.sculptOilFire(S, FLAME_REST(k), `oilf${k}`, k, SQ); S.bake(); }
   for (let k = 0; k < LOB_SLOTS; k++) { BOSS.sculptOilBlob(S, LOB_REST(k), `lob${k}`); S.bake(); }
-  for (let k = 0; k < BOLT_SLOTS; k++) for (const r of [false, true]) { BOSS.sculptBolt(S, BOLT_REST(k, r), `bolt${k}${r ? 'r' : ''}`, r); S.bake(); }
+  for (let k = 0; k < BOLT_SLOTS; k++) for (const r of [false, true]) for (const l of BISHOP_LAB ? [0, 1, 2, 3] : [0]) { BISHOP.sculptShot(S, SHOT_REST(k, r, l), shotPart(k, r, l), l, r); S.bake(); }
   // The goal: its glowing square, the ring of fire (16 tongues, each a part) and a kill counter for each count
   ART.sculptGoalSquare(S, [GOAL_REST[0], GOAL_REST[2]], 'goal', SQ); S.bake();
   ART.sculptFireRing(S, [GOAL_REST[0], GOAL_REST[2]], 'fire', SQ); S.bake();
@@ -990,7 +1027,7 @@ function moveToward({ sdir, dash, shield }) {
 }
 
 // Enemies: { i, mode: 'off' | 'drop' | 'idle' | 'hop' | 'swing' | 'dying', sq, dir, t0, wait, cut, struck, blocked }
-const enemies = Array.from({ length: ENEMIES }, (_, i) => ({ i, type: POOL[i], steel: POOL_STEEL[i], boss: POOL[i] === 'brute', mode: 'off', sq: [0, 0], dir: [0, -1], t0: 0, wait: 0, dirty: true }));
+const enemies = Array.from({ length: ENEMIES }, (_, i) => ({ i, type: POOL[i], steel: POOL_STEEL[i], look: POOL[i] === 'bishop' ? lookOf(i) : 0, boss: POOL[i] === 'brute', mode: 'off', sq: [0, 0], dir: [0, -1], t0: 0, wait: 0, dirty: true }));
 window.__enemies = enemies; // for tests
 const sqKey = (x, z) => x + ',' + z;
 
@@ -1075,7 +1112,8 @@ function startLevel(now) {
 // The Sandbox's spawn buttons: one enemy of a type drops in on a random free square at least 3 squares from the
 // player (in both directions' larger), facing the player. Returns false when every one of that type is out.
 function spawnEnemy(type, still, now, steel = false) {
-  const e = enemies.find(e => e.type === type && e.steel === steel && e.mode === 'off' && !e.cut);
+  if (type === 'bishop' && enemies.some(e => e.type === type && e.steel === steel && !['off', 'dying'].includes(e.mode))) return false;   // one at a time, whichever its body
+  const e = enemies.find(e => e.type === type && e.steel === steel && e.mode === 'off' && !e.cut && (type !== 'bishop' || e.look === BISHOP_LOOK));
   if (!e) return false;
   const busy = occupied(), [px, pz] = state.sq;
   // 3 or 4 squares from the player, so it lands on screen (anywhere on the 14×14 board, most spawns fell out of view and
@@ -1295,11 +1333,12 @@ function bishopHit(e, now) { const o = mirageEscape(e); if (o) startMirage(e, o,
 const rushTime = e => e.rush.n * e.rush.per;
 function stepBishop(e, now) {
   if (e.mode === 'off' || e.mode === 'dying') return false;
+  if (SANDBOX_ON && e.look !== BISHOP_LOOK && changeBody(e)) return true;
   const rest = { mode: 'idle', t0: now, rested: now + BISHOP_REST * paceOf(e) };
   if (e.mode === 'drop') e.rush = e.aim = e.line = null;   // a new life: nothing left over from the last
   if (e.mode === 'drop' && now - e.t0 >= 0.75) Object.assign(e, rest, { dashAt: now + BISHOP_DASH_COOLDOWN * paceOf(e) });
   if (e.mode === 'mirage' && now - e.t0 >= rushTime(e)) Object.assign(e, rest, { sq: e.land.slice() });
-  if (e.mode === 'boltTell' && now - e.t0 >= BISHOP_BOLT_TELL * tellK(e)) { fireBolt(e, now); Object.assign(e, rest); }
+  if (e.mode === 'boltTell' && now - e.t0 >= BISHOP_BOLT_TELL * tellK(e)) { fireShot(e, now); Object.assign(e, rest); }
   if (e.mode === 'mirageTell' && now - e.t0 >= BISHOP_DASH_TELL * tellK(e)) {   // down the path it showed; a piece now on the landing square stops it short
     const busy = occupied(); let n = e.line.length;
     while (n > 0 && (!walkable(...e.line[n - 1]) || busy.has(sqKey(...e.line[n - 1])))) n--;
@@ -1309,19 +1348,100 @@ function stepBishop(e, now) {
   if (e.mode === 'idle') {
     if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze) { e.rested = Math.max(e.rested ?? 0, now + 0.3); return true; }
     if (state.dead || state.phase === 'won' || now < (e.rested ?? 0)) return true;
-    const dash = now >= (e.dashAt ?? 0) && mirageAttack(e), aim = bishopAim(e);
+    const dash = now >= (e.dashAt ?? 0) && mirageAttack(e), shot = !dash && shotPlan(e);
     if (dash) Object.assign(e, { mode: 'mirageTell', t0: now, turnFrom: bishopPhi(e), aim: dash.d, line: dash.path });
-    else if (aim) Object.assign(e, { mode: 'boltTell', t0: now, turnFrom: bishopPhi(e), aim, line: diagonalLine(e, aim) });
+    else if (shot) Object.assign(e, { mode: 'boltTell', t0: now, turnFrom: bishopPhi(e), shot, aim: shot.aim, line: shot.line });
   }
   return true;
 }
 const bishopPhi = e => phiOf(e.aim ?? e.dir);
 // A bolt flies as an arrow does (see stepArrows), but diagonally, faster, and a parry sends it straight back (PLACEHOLDER)
 const freeBolt = () => { const used = new Set(arrows.filter(a => a.bolt).map(a => a.k)); return [...Array(BOLT_SLOTS).keys()].find(k => !used.has(k)); };
-function fireBolt(e, now) {
+function fireBolt(e, now, dir = e.aim, zig = null) {
   const k = freeBolt();
   if (k === undefined) return;   // (never at these rests: a bolt is off the board long before the next)
-  arrows.push({ k, bolt: true, sq: [e.sq[0] + 0.45 * e.aim[0], e.sq[1] + 0.45 * e.aim[1]], dir: e.aim.slice(), speed: BISHOP_BOLT_SPEED, reflected: false, t0: now, at: now, steel: !!e.steel });
+  arrows.push({ k, bolt: true, look: BISHOP_SHOT, zig: zig && { ...zig, s: 0.45 }, home: e.sq.slice(), sq: [e.sq[0] + 0.45 * dir[0], e.sq[1] + 0.45 * dir[1]], dir: dir.slice(), speed: BISHOP_BOLT_SPEED, reflected: false, t0: now, at: now, steel: !!e.steel });
+}
+// ---- the bishop's other attack patterns (see BISHOP_PATTERN) ----
+// A zigzag heads down a row or column, `s` squares along `f`, swinging a square to either side of it on the diagonals
+const zigSide = s => { const m = ((s % 4) + 4) % 4; return m <= 1 ? m : m <= 3 ? 2 - m : m - 4; }, zigWay = s => { const m = ((s % 4) + 4) % 4; return m < 1 || m >= 3 ? 1 : -1; };
+const zigAt = (z, s) => [z.from[0] + z.f[0] * s + z.l[0] * zigSide(s), z.from[1] + z.f[1] * s + z.l[1] * zigSide(s)];
+const boltPasses = (x, z) => (inBoard(x, z) || LV.pitSet?.has(sqKey(x, z))) && !solid(x, z);
+// The squares one bolt of the spread hits: those whose middle it passes near, until a wall, a box or the edge stops it
+function rayLine(sq, d) {
+  const out = new Map(), u = norm([d[0], 0, d[1]]);
+  for (let s = 0.45 * Math.SQRT2; s < 40; s += 0.05) {
+    const x = sq[0] + u[0] * s, z = sq[1] + u[2] * s, q = [Math.round(x), Math.round(z)];
+    if (!boltPasses(...q)) break;
+    for (const [i, j] of [[0, 0], ...WAYS8]) { const c = [q[0] + i, q[1] + j]; if (!same(c, sq) && boltPasses(...c) && Math.hypot(c[0] - x, c[1] - z) < SPREAD_R) out.set(sqKey(...c), c); }
+  }
+  return [...out.values()];
+}
+// The attack it will make next: { kind, aim (the way it faces), line (every square it will hit), and what to fire }
+function shotPlan(e) {
+  const kinds = [1, 2, 3].filter(k => k !== e.lastShot), kind = BISHOP_PATTERN === 4 ? anyOf(kinds) : BISHOP_PATTERN;
+  e.lastShot = kind;
+  if (kind === 2) {   // the way that passes nearest the player
+    const all = [UP, DOWN, LEFT, RIGHT].flatMap(f => [1, -1].map(s => { const zig = { from: e.sq.slice(), f, l: [f[1] * s, f[0] * s] }, line = [];
+      for (let k = 1; k <= 14; k++) { const q = zigAt(zig, k); if (!boltPasses(...q)) break; line.push(q); }
+      return { kind, zig, line, aim: [f[0] + zig.l[0], f[1] + zig.l[1]], off: Math.min(...line.map(q => Math.hypot(q[0] - state.sq[0], q[1] - state.sq[1]))) + 0.01 * Math.random() }; })).filter(o => o.line.length);
+    return all.sort((a, b) => a.off - b.off)[0] ?? null;
+  }
+  if (kind === 3) {   // about the way halfway between a row or column and a diagonal that is nearest the player: never on either
+    const mid = Math.PI / 8 + Math.PI / 4 * Math.round((Math.atan2(state.sq[1] - e.sq[1], state.sq[0] - e.sq[0]) - Math.PI / 8) / (Math.PI / 4));
+    const way = a => [Math.SQRT2 * Math.cos(a), Math.SQRT2 * Math.sin(a)], dirs = SPREAD.map(d => way(mid + d * Math.PI / 180)), seen = new Map();
+    for (const d of dirs) for (const q of rayLine(e.sq, d)) seen.set(sqKey(...q), q);
+    return { kind, dirs, aim: way(mid), line: [...seen.values()] };
+  }
+  const aim = bishopAim(e);
+  return aim && { kind, aim, line: diagonalLine(e, aim) };
+}
+function fireShot(e, now) {
+  const s = e.shot ?? { kind: 0 };
+  if (s.kind === 1) state.beams = [...state.beams.filter(b => b.e !== e), { e, from: e.sq.slice(), d: e.aim, n: e.line.length, t0: now, struck: false, cut: null }];
+  else if (s.kind === 2) fireBolt(e, now, e.aim, s.zig);
+  else if (s.kind === 3) for (const d of s.dirs) fireBolt(e, now, d);
+  else fireBolt(e, now);
+}
+// A laser burns its whole diagonal at once for BEAM_LIFE: 1 damage, once. A parry stops it at the shield and sends it back
+// into the bishop (PLACEHOLDER, as a parried bolt); a dash passes through it
+function stepBeams(prevNow, now, stage, rig) {
+  state.beams = state.beams.filter(b => now - b.t0 < BEAM_LIFE + 0.12);
+  if (state.dead || state.phase === 'won') return;
+  const STEPS = stepsFor(now - prevNow);
+  for (const b of state.beams) for (let s = 1; s <= STEPS && !b.struck; s++) {
+    const tm = prevNow + (now - prevNow) * s / STEPS;
+    if (tm < b.t0 || tm > b.t0 + BEAM_LIFE) continue;
+    const p = pose(tm);
+    for (let k = 0.45; k <= b.n + 0.45; k += 0.05) {
+      const [x, z] = toRender([b.from[0] + k * b.d[0], b.from[1] + k * b.d[1]]);
+      if (Math.hypot(x - p.x, z - p.z) > 1.4) continue;
+      const at = [x, ARROW_Y, z];
+      if (p.parrying && touchesShield(p, at, 0.07)) {
+        b.struck = true; b.cut = k; flash('Parried'); juice('parry'); parryBurst(p);
+        if (LIVE.includes(b.e.mode)) hazardHit(b.e, [-b.d[0], 0, -b.d[1]], tm, stage, rig);
+        break;
+      }
+      if (!touchesPawn(p, at, 0.07)) continue;
+      if (dashing(tm) || tm - state.hurtAt < INVULN) break;
+      b.struck = true;
+      state.hurtAt = tm; state.hp -= godMode() ? 0 : BISHOP_BOLT_DAMAGE * dmgK(b.e); juice('hurt'); showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
+      if (state.hp > 0) { flash('Hit'); break; }
+      const dir = norm([b.d[0], 0, b.d[1]]);
+      knockChunk({ rows: state.pawnRows, owner: 'pawn', part: 'pawn', A: p.A, o: [0, 0, 0], P: [p.x, p.y, p.z], hit: at, dir, r: CHUNK.playerR, now: tm });
+      killPlayerBy(null, 0, p, stage, tm, arrowCut([p.x, 0, p.z], p.phi, dir, tm));
+      return;
+    }
+  }
+}
+// The Sandbox's body switch: a live bishop carries on, mid-move, in the slot that has the other body
+function changeBody(e) {
+  const n = enemies.find(o => o.type === 'bishop' && o.steel === e.steel && o.look === BISHOP_LOOK && o.mode === 'off' && !o.cut);
+  if (!n) return false;
+  for (const k of ['mode', 'sq', 'dir', 't0', 'wait', 'stunUntil', 'rested', 'hp', 'def', 'hitBy', 'aim', 'line', 'land', 'rush', 'dashAt', 'turnFrom', 'flinchAt', 'shot', 'lastShot', 'minor', 'heartsAt', 'heartsLost']) n[k] = e[k];
+  for (const b of state.beams) if (b.e === e) b.e = n;
+  n.dirty = true; Object.assign(e, { mode: 'off', dirty: true, def: null, rush: null });
+  return true;
 }
 // ---- the rook ----
 // The squares it can slide over one way: up to a wall, box, pit, the goal or the edge. Pieces don't stop it: it runs them
@@ -1459,7 +1579,7 @@ const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'kt
 // An enemy's hop off a slick square is slowed as the player's is (hopLength); PLACEHOLDER: charges, jumps and leaps aren't
 const slowOff = (e, now) => { const o = oilAt(e.sq); return o && oilSlick(o, now) ? OIL_SLOW : 1; };
 const oilAt = sq => state.oil?.find(o => same(o.sq, sq));
-function clearOil() { state.oil = []; state.lobs = []; state.burn = 0; }
+function clearOil() { state.beams = []; state.oil = []; state.lobs = []; state.burn = 0; }
 function addOil(sq, now) {
   if (!OIL_SLOTS || !walkable(...sq)) return;   // never on a wall, box, pit or the goal
   state.oil = state.oil.filter(o => !same(o.sq, sq));
@@ -1609,7 +1729,9 @@ function stepArrows(prevNow, now, stage, rig) {
       const t0 = prevNow + (now - prevNow) * (s - 1) / STEPS, tm = prevNow + (now - prevNow) * s / STEPS;
       a.at = t0;
       const tip = arrowTip(a, tm);
-      a.sq = [a.sq[0] + a.dir[0] * a.speed * (tm - t0), a.sq[1] + a.dir[1] * a.speed * (tm - t0)];
+      if (a.zig && !a.reflected) {   // it turns at the side of each swing
+        a.zig.s += a.speed * (tm - t0); a.sq = zigAt(a.zig, a.zig.s); const w = zigWay(a.zig.s); a.dir = [a.zig.f[0] + w * a.zig.l[0], a.zig.f[1] + w * a.zig.l[1]];
+      } else a.sq = [a.sq[0] + a.dir[0] * a.speed * (tm - t0), a.sq[1] + a.dir[1] * a.speed * (tm - t0)];
       a.at = tm;
       const rx = Math.round(a.sq[0]), rz = Math.round(a.sq[1]);   // off the board it is gone (it flies over a pit); a wall or box stops it
       if ((!inBoard(rx, rz) && !LV.pitSet?.has(sqKey(rx, rz))) || solid(rx, rz)) { arrows.splice(arrows.indexOf(a), 1); break; }
@@ -1618,7 +1740,7 @@ function stepArrows(prevNow, now, stage, rig) {
         const p = pose(tm);
         if (p.parrying && touchesShield(p, tip, ART.ARROW.r)) {
           const act = state.act;
-          a.dir = a.bolt ? [-a.dir[0], -a.dir[1]] : facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
+          a.dir = a.zig ? scale(norm([a.home[0] - a.sq[0], 0, a.home[1] - a.sq[1]]), Math.SQRT2).filter((_, i) => i !== 1) : a.bolt ? [-a.dir[0], -a.dir[1]] : facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
           a.speed *= 2; a.reflected = true; flash('Parried'); juice('parry'); parryBurst(p);
           continue;
         }
@@ -1906,6 +2028,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   checkerJump: CHECKER_JUMP, checkerStun: CHECKER_STUN, armorArc: ARMOR_ARC, bruteStun: BRUTE_STUN,
   chipPawn: CHIP_DROP.pawn, chipArmored: CHIP_DROP.armored, chipBrute: CHIP_DROP.brute, chipChecker: CHECKER_CHIP_EVERY, chipFade: CHIP_FADE, chipMagnet: CHIP_MAGNET,
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
+  bishopLook: 0, bishopShot: 0, bishopGhost: 0, bishopPattern: 0,
   rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
   queenPause: QUEEN_PAUSE, queenTell: QUEEN_TELL, queenSq: QUEEN_SQ, queenWindup: QUEEN_WINDUP, queenRest: QUEEN_REST, queenFast: QUEEN_FAST,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
@@ -1956,6 +2079,7 @@ function applyTune() {
   Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute, queen: t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
   BISHOP_REST = t.bishopRest; BISHOP_BOLT_TELL = t.boltTell * t.windup; BISHOP_BOLT_SPEED = t.boltSpeed;
+  BISHOP_LOOK = t.bishopLook; BISHOP_SHOT = t.bishopShot; BISHOP_GHOST = t.bishopGhost; BISHOP_PATTERN = t.bishopPattern;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
   QUEEN_PAUSE = t.queenPause; QUEEN_TELL = t.queenTell * t.windup; QUEEN_SQ = t.queenSq; QUEEN_WINDUP = t.queenWindup * t.windup; QUEEN_REST = t.queenRest; QUEEN_FAST = t.queenFast;
   ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
@@ -2173,10 +2297,33 @@ function bishopPose(e, now) {
     [x, z] = toRender([e.rush.from[0] + k * e.rush.d[0], e.rush.from[1] + k * e.rush.d[1]]);
     pitch = 0.3; wide = 0.7;
   } else if (e.mode === 'idle') pitch = 0.25 * Math.exp(-7 * u) * Math.cos(u * 14) + 0.02 * Math.sin(now * 2.2);   // rocks forward out of either attack, then sways
+  // the other bodies move their own way: the prelate bows, blesses and spins into its dash; the crozier stands stiff, lifts its staff and
+  // brings it down; the censer sways, and whirls its censer overhead before it casts
+  let tall = 1, sway = 0, prop = null;
+  if (e.look) {
+    const bolt = e.mode === 'boltTell', dash = e.mode === 'mirageTell', out = e.mode === 'idle' && e.aim ? Math.exp(-6 * u) : 0, E = ease(w);
+    if (e.look === 1) {
+      const bow = Math.pow(Math.max(0, Math.sin(now * 1.1)), 6);
+      if (e.mode === 'idle') pitch = 0.22 * bow * (1 - out) + 0.42 * out * Math.cos(u * 9);
+      if (bolt) { pitch = -0.12 * E; tall = 1 + 0.12 * E; }
+      if (dash) { pitch = 0.34 * E; wide = 1; phi += 0.05 * Math.sin(u * 40) * w; }
+      if (e.mode === 'mirage') { phi += 2 * Math.PI * ease(Math.min(1, u / Math.max(0.01, e.rush.n * BISHOP_DASH_SQ))); pitch = 0.18; }
+    } else if (e.look === 2) {
+      const lift = bolt ? E : 0, slam = out * Math.cos(u * 10);
+      pitch = e.mode === 'mirage' ? 0.26 : bolt ? -0.08 * E : 0.14 * slam; wide = e.mode === 'mirage' ? 0.8 : 1;
+      const tip = e.mode === 'mirage' ? -0.9 : dash ? -0.5 * E : bolt ? 0.35 * E : -0.55 * slam;
+      prop = { A: K.M.rot([1, 0, 0], tip), up: 0.42 * lift + (dash ? 0.1 * Math.abs(Math.sin(u * 22)) : 0) - 0.12 * out };
+    } else {
+      const spin = bolt ? E : 0;
+      sway = e.mode === 'idle' ? 0.07 * Math.sin(now * 1.9) : 0; if (dash) { wide = 1 - 0.14 * w * (0.5 + 0.5 * Math.sin(u * 30)); pitch = 0.2 * E; }
+      const a = bolt ? 14 * u * u / tell + 8 * u : 0;
+      prop = { A: K.M.mul(rotY(a), K.M.rot([1, 0, 0], e.mode === 'mirage' ? -1.3 : spin * 1.75 + (1 - spin) * (0.5 * Math.sin(now * 1.9 + 0.6) - 1.1 * out))), up: 0.55 * spin };
+    }
+  }
   const [fx, fz] = facingVec(phi);
-  const fl = now - (e.flinchAt ?? -9), roll = fl >= 0 && fl < FLINCH ? 0.2 * Math.sin(Math.PI * fl / FLINCH) : 0;
-  const A = K.M.mul(K.M.rot([fx, 0, fz], roll), K.M.mul(K.M.rot([-fz, 0, fx], -pitch), K.M.mul(rotY(phi), [wide, 0, 0, 0, 1, 0, 0, 0, 1])));
-  return { x, y, z, A, grip: [0, 0, 0], swordA: I3, slashing: false, phi, now, sdf: bishopSDF, weapon: [], weaponR: 0 };
+  const fl = now - (e.flinchAt ?? -9), roll = sway + (fl >= 0 && fl < FLINCH ? 0.2 * Math.sin(Math.PI * fl / FLINCH) : 0);
+  const A = K.M.mul(K.M.rot([fx, 0, fz], roll), K.M.mul(K.M.rot([-fz, 0, fx], -pitch), K.M.mul(rotY(phi), [wide, 0, 0, 0, tall, 0, 0, 0, 1])));
+  return { x, y, z, A, prop, grip: [0, 0, 0], swordA: I3, slashing: false, phi, now, sdf: bishopSDF, weapon: [], weaponR: 0 };
 }
 // Its contact shape: a column round its body, as the knight's
 function bishopSDF([x, y, z]) { return Math.max(Math.hypot(x, z) - 0.45, Math.abs(y - BISHOP_TOP / 2) - BISHOP_TOP / 2); }
@@ -3336,19 +3483,84 @@ function start() {
         rig.set(`e${e.i}arc${g}`, K.M.mul(rotY(Math.atan2(-(tip[0] - ep.x), -(tip[2] - ep.z))), e.side > 0 ? [-1, 0, 0, 0, 1, 0, 0, 0, 1] : I3), GHOST_REST(e.i, 0), [ep.x, tip[1], ep.z]);
       else rig.set(`e${e.i}arc${g}`, ...HIDDEN);
   };
+  // The bishop's danger pips (every square its next attack hits) and its afterimages, in the style chosen (BISHOP_GHOST). Only the
+  // effect parts lit this frame are placed; the ones lit last frame and not this one are put away
+  const fxRest = new Map(bishopFx().map(f => [f.part, f.rest])), fxLit = [new Set(), new Set()];
+  for (const { part } of bishopFx()) {   // (parts made of pieces: piece g of `part` is part + g, all sharing its rest)
+    if (rig.has(part)) rig.set(part, ...HIDDEN);
+    for (let g = 0; g < 5; g++) for (const n of [part + g, `${part}d${g}`]) if (rig.has(n) && !fxRest.has(n)) { fxRest.set(n, fxRest.get(part)); rig.set(n, ...HIDDEN); }
+    if (!part.includes('echo')) continue;
+    // an echo's splats in dither groups: the higher the sooner, broken up at random
+    const rows = rig.list[rig.part(part)], y = i => world.data[i * 16 + 1], groups = Array.from({ length: ECHO_GROUPS }, () => []);
+    for (const i of rows) groups[Math.max(0, Math.min(ECHO_GROUPS - 1, Math.floor(ECHO_GROUPS * (0.55 * (1 - y(i) / 2.7) + 0.45 * ((Math.abs(Math.sin(Math.round(world.data[i * 16] * 9) * 12.9898 + Math.round(y(i) * 9) * 78.233 + Math.round(world.data[i * 16 + 2] * 9) * 37.7) * 43758.5453)) % 1)))))].push(i);
+    // (set directly: rig.assign walks every splat in the world on each call, and 200 of them took 20 s of the Sandbox's loading)
+    groups.forEach((g, k) => { const id = rig.part(`${part}d${k}`); rig.list[id] = Int32Array.from(g); for (const i of g) { rig.bid[i] = id; if (GPU_BONES) world.data[i * 16 + 12] = id; skip[i] = hiddenPart[id]; markRow(i); } });
+    rig.list[rig.part(part)] = new Int32Array(0); skip.version++;
+  }
+  const billboard = rotY(CAM.yaw);
   const drawBishopFx = (e, now, rig) => {
-    drawPath(e, ['boltTell', 'mirageTell', 'mirage'].includes(e.mode), DIAG_MAX, rig);
-    const r = e.mode === 'off' ? null : e.rush;
-    for (let k = 0; k <= DIAG_MAX; k++) {
-      const part = `e${e.i}ghost${k}`, u = r && k < r.n ? (now - r.t0 - k * BISHOP_DASH_SQ) / BISHOP_GHOST_LIFE : -1;
-      if (u >= 0 && u < 1) {
-        const [x, z] = toRender([r.from[0] + k * r.d[0], r.from[1] + k * r.d[1]]), w = Math.max(0.02, (1 - u) * (0.85 + 0.15 * Math.sin(now * 40 + k)));
-        rig.set(part, K.M.mul(rotY(CAM.yaw), [w, 0, 0, 0, 1 + 0.12 * u, 0, 0, 0, w]), GHOST_REST(e.i, k), [x + 0.05 * Math.sin(now * 30 + k * 2) * u, 0, z]);
-      } else if (e.mode === 'mirageTell' && k === DIAG_MAX && Math.floor((now - e.t0) / 0.07) % 2) {
-        const [x, z] = toRender(e.line[e.line.length - 1]);
-        rig.set(part, K.M.mul(rotY(CAM.yaw), [0.6, 0, 0, 0, 1, 0, 0, 0, 0.6]), GHOST_REST(e.i, k), [x, 0, z]);
-      } else rig.set(part, ...HIDDEN);
+    if (e.mode === 'off' && enemies.some(o => o.type === 'bishop' && o !== e && o.steel === e.steel && o.mode !== 'off')) {   // another body has this one's effects
+      threatOffsets('bishop').forEach((_, k) => rig.set(`e${e.i}dz${k}`, ...HIDDEN)); return;
     }
+    const s = e.steel ? 1 : 0, show = DANGER_MARKS && ['boltTell', 'mirageTell', 'mirage'].includes(e.mode) ? e.line : [];
+    threatOffsets('bishop').forEach(([dx, dz], k) => {
+      const q = show[k];
+      if (q && pipSquare(...q)) { const [x, z] = toRender(q); rig.set(`e${e.i}dz${k}`, I3, add(EREST(e.i), [dx * SQ, 0, dz * SQ]), [x, 0, z]); } else rig.set(`e${e.i}dz${k}`, ...HIDDEN);
+    });
+    const was = fxLit[s], lit = new Set(), put = (part, A, at) => { rig.set(part, A, fxRest.get(part), at); lit.add(part); };
+    const r = e.mode === 'off' ? null : e.rush, style = BISHOP_LAB ? BISHOP_GHOST : 0, yaw = r ? phiOf(r.d) : 0;
+    // one square's afterimage, u from 0 (just left) to 1 (gone)
+    const drawAt = (k, q, u) => {
+      const [x, z] = toRender(q);
+      if (style === 0 || style === 3 && !r) {
+        const w = Math.max(0.02, (1 - u) * (0.85 + 0.15 * Math.sin(now * 40 + k)));
+        put(`bg${s}ghost${k}`, K.M.mul(billboard, [w, 0, 0, 0, 1 + 0.12 * u, 0, 0, 0, w]), [x + 0.05 * Math.sin(now * 30 + k * 2) * u, 0, z]);
+      } else if (style === 2) {   // the panes hold, then come apart and drop, the mitre first
+        for (let g = 0; g < 4; g++) {
+          const f = Math.max(0, u - 0.3 - 0.07 * (3 - g)) / 0.55, y = -2.4 * f * f, side = ((k + g) % 2 ? 1 : -1) * f, sc = Math.max(0.02, Math.min(1, u / 0.06) * (1 - f * f));
+          if (f < 1) put(`bg${s}glass${k}_${g}`, K.M.mul(billboard, K.M.mul(K.M.rot([0, 0, 1], side * 0.9), uniform(sc))), [x + side * 0.35, Math.max(-0.1, y + (1 - sc) * 1.1), z]);
+        }
+      } else if (style === 4) {   // the light shoots up and narrows; the cross on the floor cools after it
+        const up = Math.min(1, u / 0.12), thin = Math.max(0.02, 1 - Math.max(0, u - 0.15) / 0.45), cool = Math.max(0.02, Math.min(1, u / 0.05) * (1 - Math.max(0, u - 0.6) / 0.4));
+        put(`bg${s}cross${k}_0`, K.M.mul(rotY(yaw), [cool, 0, 0, 0, 1, 0, 0, 0, cool]), [x, 0, z]);
+        if (u < 0.6) put(`bg${s}cross${k}_1`, K.M.mul(billboard, [thin, 0, 0, 0, up * (1 + 0.25 * u), 0, 0, 0, 1]), [x, 0, z]);
+      } else if (style === 5) {   // puffs swell, rise and thin out from the floor up
+        for (let g = 0; g < 3; g++) { const life = 0.55 + 0.2 * g, f = u / life; if (f < 1) { const sc = (0.55 + 0.75 * easeOut(Math.min(1, f * 1.6))) * (f < 0.5 ? 1 : Math.max(0.03, 1 - Math.pow((f - 0.5) / 0.5, 2)));
+          put(`bg${s}smoke${k}_${g}`, K.M.mul(rotY(0.9 * u * (g % 2 ? 1 : -1)), uniform(sc)), [x + 0.12 * Math.sin(now * 3 + k + g) * u, (0.35 + 0.68 * g) * (1 - sc) + 0.5 * u, z]); } }
+      }
+    };
+    const life = GHOST_LIFE[style];
+    if (r && style === 1) {   // a few whole copies, spaced along the way, leaning into the dash and falling apart from the top
+      for (let k = 0; k < ECHOES; k++) {
+        const c = r.n * k / ECHOES, u = (now - r.t0 - c * BISHOP_DASH_SQ) / life;
+        if (u < 0 || u >= 1) continue;
+        const [x, z] = toRender([r.from[0] + c * r.d[0], r.from[1] + c * r.d[1]]), [fx, fz] = facingVec(yaw), A = K.M.mul(K.M.rot([-fz, 0, fx], -0.3), rotY(yaw));
+        for (let g = 0; g < ECHO_GROUPS; g++) if (u < 0.25 + 0.75 * (g + 1) / ECHO_GROUPS) put(`bg${s}echo${e.look}_${k}d${g}`, A, [x, 0.25 * Math.max(0, u - 0.25) * (ECHO_GROUPS - g) / ECHO_GROUPS, z]);
+      }
+    } else if (r && style === 3) {   // speed lines the length of the dash, dropping out one by one, the tail first
+      for (let k = 0; k < r.n; k++) {
+        const u = (now - r.t0 - (k + 1) * BISHOP_DASH_SQ) / life;
+        if (u >= 0) for (let g = 0; g < 4; g++) if (u < 0.4 + 0.2 * g) { const [x, z] = toRender([r.from[0] + (k + 0.5) * r.d[0], r.from[1] + (k + 0.5) * r.d[1]]), t = Math.max(0.15, 1 - u);
+          put(`bg${s}streak${k}_${g}`, K.M.mul(rotY(yaw), [1, 0, 0, 0, 1, 0, 0, 0, 1].map((v, i) => i === 0 ? 0.7 + 0.3 * t : v)), [x, 0, z]); }
+      }
+    } else if (r) for (let k = 0; k <= (style === 5 ? r.n : r.n - 1); k++) {
+      const u = (now - r.t0 - k * BISHOP_DASH_SQ) / life;
+      if (u >= 0 && u < 1) drawAt(k, [r.from[0] + k * r.d[0], r.from[1] + k * r.d[1]], u);
+    }
+    if (e.mode === 'mirageTell' && Math.floor((now - e.t0) / 0.07) % 2) {   // it flickers on the square it has picked
+      const q = e.line[e.line.length - 1], [x, z] = toRender(q);
+      if (style === 0 || style === 3) put(`bg${s}ghost${DIAG_MAX}`, K.M.mul(billboard, [0.6, 0, 0, 0, 1, 0, 0, 0, 0.6]), [x, 0, z]);
+      else if (style === 1) { for (let g = Math.floor(now * 15) % 2; g < ECHO_GROUPS; g += 2) put(`bg${s}echo${e.look}_${ECHOES - 1}d${g}`, rotY(phiOf(e.aim)), [x, 0, z]); }
+      else drawAt(DIAG_MAX, q, 0.13);
+    }
+    // the laser: a thin sight line through the tell, then the beam
+    if (BISHOP_LAB) {
+      const b = state.beams.find(b => b.e === e), tell = e.mode === 'boltTell' && e.shot?.kind === 1, w = b ? (now - b.t0 < BEAM_LIFE ? 1.5 + 0.3 * Math.sin(now * 70) : 1.5 * (1 - (now - b.t0 - BEAM_LIFE) / 0.12)) : 0;
+      const from = b?.from ?? e.sq, d = b?.d ?? e.aim, n = b ? b.cut ?? b.n : tell ? e.line.length : 0, W = b ? Math.max(0.05, w) : 0.2 + 0.1 * Math.sin(now * 40);
+      for (let k = 0; k < n; k++) { const len = Math.min(1, n - k), [x, z] = toRender([from[0] + (k + len / 2) * d[0], from[1] + (k + len / 2) * d[1]]); put(`bg${s}beam${k}`, K.M.mul(rotY(phiOf(d)), [W, 0, 0, 0, W, 0, 0, 0, len]), [x, ARROW_Y, z]); }
+    }
+    for (const part of was) if (!lit.has(part)) rig.set(part, ...HIDDEN);
+    fxLit[s] = lit;
   };
   let p = pose(0);
   stage.add({
@@ -3442,7 +3654,7 @@ function start() {
         if (n < 2) continue;
         if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
         const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
-        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.35 : e.type === 'rook' ? ROOK_TOP + 0.45 : e.type === 'queen' ? QUEEN_TOP + 0.4 : 1.85, ep.z]; }
+        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + (e.look ? 0.7 : 0.35) : e.type === 'rook' ? ROOK_TOP + 0.45 : e.type === 'queen' ? QUEEN_TOP + 0.4 : 1.85, ep.z]; }
         for (let k = 0; k < n; k++) {
           const full = `e${e.i}heart${k}`, empty = full + 'x';
           if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
@@ -3506,7 +3718,7 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off') {
-          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [body + 'spearR', body + 'spearL'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [body + 'spearR', body + 'spearL'] : e.type === 'bishop' && BISHOP.PROP[e.look] ? [body + 'prop'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
@@ -3515,12 +3727,18 @@ function start() {
           rig.set(cut, d.topA, d.hinge, d.topP);
           if (e.type === 'knight') { if (!e.mounted) { if (!riderOff(e, p.now, rig)) rig.set(sword, ...HIDDEN); } else rig.child(sword, body, I3, swordAt, swordAt); rig.set(body + 'spearR', ...HIDDEN); rig.set(body + 'spearL', ...HIDDEN); }
           else if (armed) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }
+          if (e.type === 'bishop' && BISHOP.PROP[e.look]) { const g = add(EREST(e.i), BISHOP.PROP[e.look]); rig.child(body + 'prop', body, I3, g, g); }
           rig.set(shadow, uniform(Math.max(0.001, 0.9 * d.shrink)), d.rest, d.basePos);
           continue;
         }
         const ep = enemyPose(e, p.now);
         facingLight.face(e, ep.A);
         rig.set(body, ep.A, EREST(e.i), [ep.x, ep.y, ep.z]);
+        if (e.type === 'bishop') {
+          const smoke = BISHOP_LAB && BISHOP_GHOST === 5 && e.mode === 'mirage', at = BISHOP.PROP[e.look];   // gone in its own incense while it dashes
+          if (at) { const g = add(EREST(e.i), at); if (smoke) rig.set(body + 'prop', ...HIDDEN); else rig.child(body + 'prop', body, ep.prop?.A ?? I3, g, add(g, [0, ep.prop?.up ?? 0, 0])); }
+          if (smoke) { for (const n of [body, cut, shadow]) rig.set(n, ...HIDDEN); continue; }
+        }
         if (e.type === 'knight') {   // the rider sits still on its saddle; its spear turns about the grip on the side it holds it
           if (!e.mounted) { if (!riderOff(e, p.now, rig)) rig.set(sword, ...HIDDEN); } else rig.child(sword, body, I3, swordAt, swordAt);
           for (const sd of [1, -1]) {
@@ -3552,14 +3770,15 @@ function start() {
       const flying = new Map(arrows.filter(a => !a.bolt).map(a => [a.k, a])), bolts = new Map(arrows.filter(a => a.bolt).map(a => [a.k, a]));
       // a bishop about to fire gathers its next bolt before it, growing
       const drawn = enemies.filter(e => e.type === 'bishop' && e.mode === 'boltTell'), nextBolt = drawn.length ? freeBolt() : undefined;
-      for (let k = 0; k < BOLT_SLOTS; k++) for (const r of [false, true]) {
-        const a = bolts.get(k), part = `bolt${k}${r ? 'r' : ''}`, e = drawn[0];
-        if (a && a.reflected === r) {
+      const spinOf = l => l === 2 ? K.M.mul(K.M.rot([1, 0, 0], 0.5 + 0.35 * Math.sin(p.now * 9)), rotY(p.now * 6)) : l === 3 ? K.M.mul(K.M.rot([0, 0, 1], p.now * 9), uniform(1 + 0.12 * Math.sin(p.now * 47))) : K.M.rot([0, 0, 1], p.now * 14);
+      for (let k = 0; k < BOLT_SLOTS; k++) for (const r of [false, true]) for (let l = 0; l < (BISHOP_LAB ? 4 : 1); l++) {
+        const a = bolts.get(k), part = shotPart(k, r, l), e = drawn[0];
+        if (a && a.reflected === r && (a.look ?? 0) === l) {
           const [ax, az] = toRender([a.sq[0] + a.dir[0] * a.speed * (p.now - a.at), a.sq[1] + a.dir[1] * a.speed * (p.now - a.at)]);
-          rig.set(part, K.M.mul(rotY(phiOf(a.dir)), K.M.rot([0, 0, 1], p.now * 14)), BOLT_REST(k, r), [ax, ARROW_Y, az]);
-        } else if (!a && !r && k === nextBolt) {
+          rig.set(part, l === 1 ? K.M.mul(billboard, K.M.rot([0, 0, 1], -p.now * 15)) : K.M.mul(rotY(phiOf(a.dir)), spinOf(l)), SHOT_REST(k, r, l), [ax, ARROW_Y, az]);
+        } else if (!a && !r && k === nextBolt && l === BISHOP_SHOT && e.shot?.kind !== 1) {
           const w = Math.min(1, (p.now - e.t0) / (BISHOP_BOLT_TELL * tellK(e))), [ax, az] = toRender([e.sq[0] + 0.45 * e.aim[0], e.sq[1] + 0.45 * e.aim[1]]);
-          rig.set(part, K.M.mul(K.M.mul(rotY(phiOf(e.aim)), K.M.rot([0, 0, 1], p.now * 14)), uniform(0.15 + 0.85 * ease(w))), BOLT_REST(k, false), [ax, ARROW_Y, az]);
+          rig.set(part, K.M.mul(l === 1 ? billboard : K.M.mul(rotY(phiOf(e.aim)), spinOf(l)), uniform(0.15 + 0.85 * ease(w))), SHOT_REST(k, false, l), [ax, ARROW_Y, az]);
         } else rig.set(part, ...HIDDEN);
       }
       for (let k = 0; k < ARROW_SLOTS; k++) {
@@ -3684,8 +3903,8 @@ function start() {
   {
     const isChar = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
-    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}spearR`, `e${e.i}spearL`);
-    for (let k = 0; k < BOLT_SLOTS; k++) names.push(`bolt${k}`, `bolt${k}r`);
+    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}spearR`, `e${e.i}spearL`, `e${e.i}prop`);
+    for (let k = 0; k < BOLT_SLOTS; k++) for (let l = 0; l < 4; l++) names.push(shotPart(k, false, l), shotPart(k, true, l));
     for (let k = 0; k < ARROW_SLOTS; k++) names.push(`arrow${k}`, `arrow${k}r`);
     for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n.startsWith('arrow') || n.startsWith('bolt') ? 1 : 2; }   // 2: shown through walls as a 50% checker: the player's and every enemy's (Jordan, 2026-11-30)
     pass.setPieces(isChar);
@@ -3890,6 +4109,7 @@ function start() {
     checkHits(prev, p, stage, rig);
     checkEnemyHits(prev ? prev.now : now, now, stage, rig);
     stepArrows(prev ? prev.now : now, now, stage, rig);
+    if (state.beams.length) stepBeams(prev ? prev.now : now, now, stage, rig);
     stepSpikes(now, stage);
     stepOil(prev ? prev.now : now, now, stage, rig);
     showBadges(now);

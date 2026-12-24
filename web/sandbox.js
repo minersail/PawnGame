@@ -4,7 +4,8 @@
 
 const STORE = 'pawngame.sandbox.v1';
 
-// The levers. kind: 'range' (min, max, step, fmt) or 'toggle'; key: the field of `tune`.
+import { LOOKS, SHOTS, GHOSTS, PATTERNS } from './bishop-art.js';
+// The levers. kind: 'range' (min, max, step, fmt), 'choice' (names) or 'toggle'; key: the field of `tune`.
 export const LEVERS = [
   { group: 'Spawn', open: true, items: [{ spawn: true }] },
   { group: 'Time', items: [
@@ -49,6 +50,11 @@ export const LEVERS = [
     { key: 'checkerStun', label: 'Checker stun on you', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
     { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
+  { group: 'Bishop options', open: true, note: 'Spawn a bishop, then switch any of these mid-fight', items: [
+    { key: 'bishopLook', label: 'Body', kind: 'choice', names: LOOKS },
+    { key: 'bishopShot', label: 'Projectile', kind: 'choice', names: SHOTS },
+    { key: 'bishopGhost', label: 'Afterimage', kind: 'choice', names: GHOSTS },
+    { key: 'bishopPattern', label: 'Attack pattern', kind: 'choice', names: PATTERNS }] },
   { group: 'Bishop', note: 'Placeholders', items: [
     { key: 'bishopRest', label: 'Rest between attacks', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
     { key: 'boltTell', label: 'Bolt tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
@@ -133,6 +139,8 @@ const CSS = `
 .sb .tog { display: flex; align-items: center; justify-content: space-between; margin: 6px 0; font-size: 12px; }
 .sb .tog input { width: 18px; height: 18px; accent-color: var(--ink); }
 .sb .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.sb .choice button[aria-pressed="true"] { color: #ffd36a; border-color: #ffd36a; }
+.sb .pick { font-size: 12px; margin: 8px 0 0; }
 .sb .count { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 6px 0; }
 .sb .count output { min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
 .sb .msg { color: var(--ink-dim); font-size: 11px; min-height: 14px; }
@@ -176,7 +184,7 @@ export function createSandboxPanel(tune, defaults, hooks) {
   opened ??= Object.fromEntries(LEVERS.map(g => [g.group, !!g.open]));
   for (const g of LEVERS) {
     const dot = el('span', { className: 'dot', hidden: true, title: 'Has changed values' });
-    const sec = el('details', { open: !!opened[g.group] }, el('summary', {}, el('span', { textContent: g.group }), dot));
+    const sec = el('details', { open: opened[g.group] ?? !!g.open }, el('summary', {}, el('span', { textContent: g.group }), dot));
     sec.addEventListener('toggle', () => { opened[g.group] = sec.open; try { localStorage.setItem(OPEN_STORE, JSON.stringify(opened)); } catch {} });
     const keys = g.items.filter(it => it.key).map(it => it.key);
     refresh.push(() => { dot.hidden = !keys.some(k => tune[k] !== defaults[k]); });
@@ -216,6 +224,15 @@ export function createSandboxPanel(tune, defaults, hooks) {
         clear.addEventListener('click', () => hooks.clear());
         row.append(clear);
         sec.append(row);
+      } else if (it.kind === 'choice') {   // one button for each option
+        const row = el('div', { className: 'btns choice' });
+        it.names.forEach((name, k) => {
+          const b = el('button', { type: 'button', textContent: name });
+          b.addEventListener('click', () => { tune[it.key] = k; changed(); });
+          const show = () => b.setAttribute('aria-pressed', String(tune[it.key] === k));
+          refresh.push(show); show(); row.append(b);
+        });
+        sec.append(el('div', { className: 'pick', textContent: it.label }), row);
       } else if (it.kind === 'toggle') {
         const box = el('input', { type: 'checkbox', checked: !!tune[it.key] });
         box.addEventListener('change', () => { tune[it.key] = box.checked; changed(); });

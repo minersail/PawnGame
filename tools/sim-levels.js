@@ -312,6 +312,23 @@ const boltParry = run(`(() => { const out = {}; for (const side of [1, -1]) { le
     state.act = null; state.phi = 0; runBishop(e, 0.6, 1.6, t => { if (e.mode === 'idle') e.rested = 99; if (!state.act && t >= 0.6 - 0.45 + at && !hit) { state.act = { kind: 'parry', side, q: 1, t0: 0.15 + at }; hit = true; } });
     s += e.hp < 3 ? 'B' : state.hp < 5 ? '.' : '-'; } out[side] = s; } return out; })()`);
 check('bishop: a well-timed parry toward the bolt sends it back into the bishop', /BBB/.test(boltParry[1]), JSON.stringify(boltParry));
+// ---- the bishop's options (Sandbox) ----
+run(`this.shotHits = function (from, kind, aimAt, dt = 1 / 30) { const e0 = placeBishop(from, aimAt); BISHOP_PATTERN = kind; state.beams = []; const plan = shotPlan(e0), hits = [];
+  for (let x = 0; x < 14; x++) for (let z = 0; z < 14; z++) { if (x === from[0] && z === from[1]) continue; const e = placeBishop(from, [x, z]); state.beams = []; Object.assign(e, { shot: plan, aim: plan.aim, line: plan.line }); fireShot(e, 0); let prev = 0;
+    for (let t = 0; t < 2.6; t += dt) { stepArrows(prev, t, null, null); stepBeams(prev, t, null, null); prev = t; if (state.hp < 5) break; } if (state.hp < 5) hits.push([x, z].join()); if (state.hp < 4) hits.push('twice'); }
+  BISHOP_PATTERN = 0; return { hits: hits.sort().join(' '), marks: plan.line.map(q => q.join()).sort().join(' '), n: plan.dirs?.length, degs: plan.dirs?.map(d => +((Math.atan2(d[1], d[0]) * 180 / Math.PI + 360) % 45).toFixed(1)) }; };`);
+for (const [kind, name] of [[1, 'laser'], [2, 'zigzag'], [3, 'spread']]) {
+  const bad = []; let last; for (const [from, you] of [[[3, 3], [9, 8]], [[7, 6], [2, 11]], [[12, 1], [5, 1]], [[6, 12], [6, 4]]]) for (const dt of [1 / 30, 1 / 60]) { last = run(`shotHits(${JSON.stringify(from)}, ${kind}, ${JSON.stringify(you)}, ${dt})`); if (last.hits !== last.marks) bad.push({ from, dt, extra: last.hits.split(' ').filter(q => !last.marks.split(' ').includes(q)), missed: last.marks.split(' ').filter(q => !last.hits.split(' ').includes(q)) }); }
+  check(`bishop ${name}: hits exactly the marked squares, 1 damage`, !bad.length, JSON.stringify(bad.length ? bad : last.marks));
+  if (kind === 3) check('bishop spread: five bolts, none on a row, column or diagonal', last.n === 5 && last.degs.every(a => a > 5 && a < 40), JSON.stringify(last.degs));
+}
+const zigHome = run(`(() => { const out = {}; for (const kind of [1, 2, 3]) { let ok = 0; for (const side of [1, -1]) for (const q of [1, 2]) for (let at = -0.4; at < 0.6; at += 0.04) { const e = placeBishop([5, 5], [7, 7]); BISHOP_PATTERN = kind; if (kind === 2) state.sq = [6, 8]; if (kind === 3) state.sq = [7, 6]; state.beams = []; const s = shotPlan(e); Object.assign(e, { mode: 'idle', rested: 99, shot: s, aim: s.aim, line: s.line }); fireShot(e, 0); let prev = 0;
+  for (let t = 0; t < 1.4; t += 1 / 60) { state.act = t >= at ? { kind: 'parry', side, q, t0: at } : null; stepArrows(prev, t, null, null); stepBeams(prev, t, null, null); prev = t; } if (e.hp < 3 && state.hp === 5) ok++; } out[kind] = ok; } BISHOP_PATTERN = 0; state.act = null; state.beams = []; return out; })()`);
+check('bishop: a parried laser, zigzag or spread bolt goes back into it', zigHome[1] > 2 && zigHome[2] > 2 && zigHome[3] > 2, JSON.stringify(zigHome));
+const mixed = run(`(() => { const e = placeBishop([5, 5], [9, 7]); BISHOP_PATTERN = 4; const k = Array.from({ length: 60 }, () => shotPlan(e).kind); BISHOP_PATTERN = 0; return { kinds: [...new Set(k)].sort().join(), repeat: k.some((v, i) => v === k[i - 1]) }; })()`);
+check('bishop mix: all three, never the same twice running', mixed.kinds === '1,2,3' && !mixed.repeat, JSON.stringify(mixed));
+const swap = run(`(() => { SANDBOX_ON = true; const e = placeBishop([5, 5], [9, 7]); e.hp = 2; e.rested = 99; BISHOP_LOOK = 2; step(0.1); const on = enemies.filter(o => o.type === 'bishop' && o.mode !== 'off'); BISHOP_LOOK = 0; SANDBOX_ON = false; const out = { n: on.length, look: on[0]?.look, hp: on[0]?.hp, sq: on[0]?.sq.join() }; for (const o of on) o.mode = 'off'; return out; })()`);
+check('bishop: changing its body in the Sandbox swaps it in place, health kept', swap.n === 1 && swap.look === 2 && swap.hp === 2 && swap.sq === '5,5', JSON.stringify(swap));
 // ---- the rook (Jordan, 2026-12-24) ----
 run(`this.placeRook = function (sq, you) { const e = place('rook', sq, [0, 1], true); Object.assign(e, { hp: ROOK_HP, rush: null, line: null, aim: null, eruptAt: -9, rested: 0 });
   state.sq = you.slice(); state.phi = 0; clearOil(); return e; };
