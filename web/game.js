@@ -160,6 +160,7 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
       else if (c === 'I') L.enemies.push({ type: 'bishop', sq: [x, z], dir: DOWN, still: true });    // the bishop boss
       else if (c === 'T') L.enemies.push({ type: 'rook', sq: [x, z], dir: DOWN, still: true });      // the rook boss (a tower: R is an archer)
       else if (c === 'Q') L.enemies.push({ type: 'queen', sq: [x, z], dir: DOWN, still: true });     // the queen boss
+      else if ('123'.includes(c)) L.enemies.push({ type: ['ranger', 'engineer', 'quartermaster'][c - 1], sq: [x, z], dir: DOWN, still: true });   // a napoleonic, waiting in its cloak
       else if (c === 'M') { L.enemies.push({ type: 'king', sq: [x, z], dir: DOWN, still: true }); }   // the king boss (a monarch: K is armored)
     });
     L.grid.push(g);
@@ -206,6 +207,24 @@ LEVELS.push(Object.assign(fromMap('Long Live the King', Array.from({ length: 11 
   { intro: ['The king sleeps on his throne until you strike him. Every hit throws you back to the edge of the board, and calls up worse.', 'Stand beside him too long and his fists sweep all eight squares round him.'] }),
   { wide: 1.6,   // PLACEHOLDER: the view, this many times the usual one: from the edge he throws you to, he would be off the screen
     summons: { pawn: 8, spear: 2, checker: 2, armored: 2, captain: 1, knight: 2, bishop: 2, rook: 2 } }));   // (pawns: 4 of his trickle and 4 in the row; his knights have no riders)
+// The napoleonics' demo stage (Jordan, 2026-12-25): a marsh. Its ponds are pits in all but looks ("ponds should work similar to the void
+// holes we already have"): no one stands on one, a dash carries over one square of it, and shots fly over. Each soldier waits in its
+// cloak over three squares from the start, so they wake a few at a time. PLACEHOLDER: its name and layout
+LEVELS.push(Object.assign(fromMap('Still Waters', [
+  '.....G......',
+  '..3......oo.',
+  '.....o...ooo',
+  '.oo..oo...o.',
+  '.ooo....2...',
+  '..o...1.....',
+  '.......oo..3',
+  '.2..o..ooo..',
+  '...ooo...o..',
+  '...oo.......',
+  '.........1..',
+  '.....@......'], 6,
+  { intro: ['Cloaked figures wait in the marsh. Come within two squares and they throw off their cloaks.', 'A dash carries you over one square of water. Bullets fly over it, but bombs do not roll across.'] }),
+  { marsh: true }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
   { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 3, ranger: 3, engineer: 2, quartermaster: 2,
     steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 2, ranger: 1, engineer: 1, quartermaster: 1 } } }));
@@ -510,6 +529,9 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 // ---------- bake ----------
 
+// STAND-IN marsh look, until the art thread's: green squares, and flat water with a few ripples in place of a pit
+const MARSH_LIGHT = { r: [32, 32, 33] }, MARSH_DARK = { r: [31, 31, 32] };
+const POND = { r: [34], em: true, rf: (x, y, z) => [Math.sin(x * 2.1 + 1.3 * Math.sin(z * 1.7)) + Math.sin(z * 9) > 1.55 ? 36 : Math.sin(x * 1.3 - z * 0.9) > 0.3 ? 35 : 34] };
 function bakeSquare(ramp, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], bevelSquare(ramp), seed, -0.04, 0.07); }
 // Board bevel (art thread, Jordan's pick 2026-11-30): each square's top is painted, per splat, a touch lighter along its
 // far and left edges and darker along its near and right ones, thinning inward through a Bayer threshold. Painted at
@@ -567,7 +589,7 @@ function bakeArena(L) {
   for (const [x, z] of L.walls) ART.sculptWall(S, [x * SQ, z * SQ], { sq: SQ, ...(halfSet.has(x + ',' + z) ? { h: ART.WALL.h / 2 } : {}) });
   // a pit's sides that join another pit stay open, so neighbouring pits read as one hole (far -z, near +z, left -x, right +x)
   const pit = (a, b) => L.pitSet.has(a + ',' + b);
-  for (const [x, z] of L.pits) ART.sculptPit(S, [x * SQ, z * SQ], SQ, { open: { far: pit(x, z - 1), near: pit(x, z + 1), left: pit(x - 1, z), right: pit(x + 1, z) } });
+  for (const [x, z] of L.pits) if (L.marsh) S.box([x * SQ, -0.1, z * SQ], [SQ / 2, 0.02, SQ / 2], POND, { res: 0.05 }); else ART.sculptPit(S, [x * SQ, z * SQ], SQ, { open: { far: pit(x, z - 1), near: pit(x, z + 1), left: pit(x - 1, z), right: pit(x + 1, z) } });
   L.spikes.forEach(({ sq: [x, z], group }, k) => ART.sculptSpikes(only(S, t => t?.endsWith('base'), true), [x * SQ, 0, z * SQ], group, `spike${k}`, SQ));
   if (L.walls.length || L.pits.length || L.spikes.length) S.bake();
   const w = B.finish({ detail: 14, dither: 0.2, radius: 30 });
@@ -2173,7 +2195,7 @@ const BADGES = [{ key: 'clear', name: 'Clear', bonus: 5 }, { key: 'flawless', na
 const SWIFT = { 'First Steps': { normal: 25, hard: 29 }, 'Double Step': { normal: 16, hard: 24 }, 'Turn the Blade': { normal: 40, hard: 47 },
   'Combinations': { normal: 20, hard: 26 }, 'The Arena': { normal: 56, hard: 120 }, 'The Gauntlet': { normal: 30, hard: 38 },
   'Crate Rooms': { normal: 50, hard: 62 }, 'Islands': { normal: 40, hard: 50 }, 'Spike Courtyard': { normal: 28, hard: 57 },
-  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 45, hard: 65 }, 'Boiling Point': { normal: 40, hard: 60 }, "Queen's Riposte": { normal: 45, hard: 70 }, 'Long Live the King': { normal: 90, hard: 130 } };   // (the last four: guesses until they are played)
+  'The Keep': { normal: 60, hard: 75 }, "The Knight's Ride": { normal: 31, hard: 35 }, 'The Long Diagonal': { normal: 45, hard: 65 }, 'Boiling Point': { normal: 40, hard: 60 }, "Queen's Riposte": { normal: 45, hard: 70 }, 'Long Live the King': { normal: 90, hard: 130 }, 'Still Waters': { normal: 60, hard: 80 } };   // (the last five: guesses until they are played)
 const hasBadges = L => !L.sandbox && !!SWIFT[L.name];
 const swiftTarget = (L, tier) => SWIFT[L.name]?.[tier] ?? SWIFT[L.name]?.normal ?? Infinity;
 const BADGE_KEY = 'pawngame.badges';
@@ -3795,8 +3817,8 @@ function createPerf() {
 
 function start() {
   const t0 = performance.now();
-  const light = bakeSquare({ r: [9, 10, 11] }, 21);
-  const dark = bakeSquare({ r: [6, 7, 8] }, 22);
+  const light = bakeSquare(LV.marsh ? MARSH_LIGHT : { r: [9, 10, 11] }, 21);
+  const dark = bakeSquare(LV.marsh ? MARSH_DARK : { r: [6, 7, 8] }, 22);
   const { world, rig, capture, sun } = bakeWorld();
 
   // The level's board: its squares in the art thread's frame on the tabletop, all drawn as instances. Each level's

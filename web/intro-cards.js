@@ -68,6 +68,10 @@ export const CARDS = {
     { icon: 'king', label: 'King', text: 'He sleeps until you strike him. Every hit throws you to the edge of the board and calls up something worse. Six bring him down.' },
     { icon: 'danger', label: 'Fists', text: 'Stand beside him too long and his fists sweep all eight squares round him.' },
   ],
+  'Still Waters': [
+    { icon: 'danger', label: 'Soldiers', text: 'Cloaked figures wait in the marsh. Come within two squares and they throw off their cloaks.' },
+    { icon: 'pit', label: 'Ponds', text: 'A dash carries you over one square of water. Bullets fly over it, but bombs do not roll across.' },
+  ],
 };
 export function iconSVG(name, ink, accent, s = 4) {
   const B = ICONS[name]; let r = '';
