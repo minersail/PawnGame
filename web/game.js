@@ -771,7 +771,7 @@ function bakeWorld() {
     else sculptPawn(S, rm, `e${i}`, false, EREST(i));
     S.bake();
     if (POOL[i] === 'armored') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'tower', `e${i}`, rm); S.bake(); }   // the tower shield moves with the body
-    if (POOL[i] === 'captain') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'helm', `e${i}`, rm); S.bake(); }   // the art thread's helm and breastplate, in its own ramp
+    if (POOL[i] === 'captain') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'helm', `e${i}`, rm); S.bake(); }   // the art thread's helm and breastplate, in metal set against its body
     if (POOL[i] === 'checker') continue;
     if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: rm });   // upright; the rig lowers it about the grip
     else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`, 0.028, rm);
