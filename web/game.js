@@ -204,7 +204,7 @@ LEVELS.push(fromMap("Queen's Riposte", ['.....G....', '..........', '...Q......'
 LEVELS.push(Object.assign(fromMap('Long Live the King', Array.from({ length: 11 }, (_, z) => z === 0 ? '.....G.....' : z === 5 ? '.....M.....' : z === 10 ? '.....@.....' : '...........'), 1,
   { intro: ['The king sleeps on his throne until you strike him. Every hit throws you back to the edge of the board, and calls up worse.', 'Stand beside him too long and his fists sweep all eight squares round him.'] }),
   { wide: 1.6,   // PLACEHOLDER: the view, this many times the usual one: from the edge he throws you to, he would be off the screen
-    summons: { pawn: 9, spear: 4, checker: 2, armored: 2, knight: 2, bishop: 2, rook: 2 } }));   // (spears: 2 of his own and the 2 knights' riders)
+    summons: { pawn: 8, spear: 2, checker: 2, armored: 2, captain: 1, knight: 2, bishop: 2, rook: 2 } }));   // (pawns: 4 of his trickle and 4 in the row; his knights have no riders)
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
   { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 3,
     steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 2 } } }));
@@ -361,11 +361,12 @@ const QUEEN_SLASH = 0.26, QUEEN_RECOVER = 0.2, QUEEN_HAND = [0.26, 0.8, -0.24], 
 const QUEEN_MAX = POOL.includes('queen') ? Math.max(...BAKED.filter(L => L.pool || L.enemies.some(e => e.type === 'queen')).map(L => L.w + L.h - 2 + 2 * (Math.min(L.w, L.h) - 1))) : 0;   // the most squares she can see: her danger pips
 // The king boss (Jordan, 2026-12-25): 5 HP, and he never leaves his throne. He sleeps until the first hit, which wakes him and costs him
 // nothing. Every hit sets off a gravitational pulse that throws the player back to the edge of the board (no damage). Awake, he calls up
-// pawn pieces that march at the player; each hit after the first also brings a wave: five pawns, two knights, two bishops, two
-// rooks. The hit after those finishes him. With the player beside him he spins his fists round, through all eight squares.
+// pawn pieces that march at the player; each hit after the first also brings a wave: a row of four pawns with a captain in the middle,
+// between him and the player; two knights without riders; two bishops; two rooks. The hit after those finishes him. With the player beside him he spins his fists round, through all eight squares.
 // (P): a placeholder with a Sandbox lever.
 const KING_HP = 5, KING_TOP = 2.95, KINGS = POOL.filter(t => t === 'king').length;
-const KING_WAVES = [['pawn', 5], ['knight', 2], ['bishop', 2], ['rook', 2]];   // (Jordan) what the 2nd, 3rd, 4th and 5th hits bring
+const KING_ROW = ['pawn', 'pawn', 'captain', 'pawn', 'pawn'];
+const KING_WAVES = [[{ row: KING_ROW }], Array(2).fill({ type: 'knight', riderless: true }), Array(2).fill({ type: 'bishop' }), Array(2).fill({ type: 'rook' })];   // (Jordan) what the 2nd, 3rd, 4th and 5th hits bring
 let KING_EVERY = 4, KING_CAP = 6;   // (P) seconds between the minions he calls up; how many of those may be out at once (the waves don't count)
 const KING_MIX = { pawn: [0.5, 4], spear: [0.2, 2], checker: [0.15, 2], armored: [0.15, 2] };   // PLACEHOLDER: how often each is called, and the most of each out at once
 let KING_SEAL = 0.9;   // (P) seconds a royal seal burns on a square before the minion rises from it
@@ -381,7 +382,9 @@ const RISE = 0.75, SEALS = KINGS ? 8 : 0, PULSE_N = 32, PULSE_LIFE = 0.7;   // s
 const CAPTAIN_HP = 2;
 let CAPTAIN_STEP = 0.8;   // (P) seconds it waits between steps and turns
 let CAPTAIN_WHEELS = true;   // (P) a blow that lands makes it turn on the player at once, as the brute does
-const maxHpOf = type => type === 'captain' ? CAPTAIN_HP : type === 'king' ? KING_HP : type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
+const maxHpOf = type => type === 'captain' ? CAPTAIN_HP : type === 'king' ? KING_HP : type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1;
+// A knight without a rider (Jordan, 2026-12-25), a piece of its own: just what is left once a knight's rider is knocked off, 3 HP, steel or not
+const maxHp = e => e.def?.riderless ? KNIGHT_HP - KNIGHT_UNSEAT : maxHpOf(e.type) + (e.steel ? STEEL.hp : 0), hasRider = e => e.type === 'knight' && !e.def?.riderless;
 const heartsOf = (type, steel) => maxHpOf(type) + (steel ? STEEL_HEARTS : 0);
 const tellK = e => e?.steel ? STEEL.wind : 1, paceOf = e => e?.steel ? STEEL.move : 1, dmgK = e => e?.steel ? STEEL.damage : 1;
 const windupOf = e => ENEMY_WINDUP * tellK(e);   // an enemy's swing wind-up
@@ -1141,7 +1144,7 @@ function startLevel(now) {
       const e = enemies.find(e => e.type === d.type && e.steel === !!d.steel && !used.has(e));
       if (!e) continue;
       used.add(e); e.def = d;
-      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
+      if (!d.after) Object.assign(e, { mode: 'drop', sq: d.sq.slice(), dir: d.dir.slice(), t0: now, wait: rand(0.6, 2.5), dirty: true, hp: maxHp(e), hitBy: null, mounted: hasRider(e), riderFall: null });
     }
   }
   taken.textContent = 0; showHp(); showStamina(); showChips(); showLevel();
@@ -1149,6 +1152,8 @@ function startLevel(now) {
 // The Sandbox's spawn buttons: one enemy of a type drops in on a random free square at least 3 squares from the
 // player (in both directions' larger), facing the player. Returns false when every one of that type is out.
 function spawnEnemy(type, still, now, steel = false) {
+  const riderless = type === 'horse';   // (the Sandbox's name for a knight without a rider; it uses the knight's slot)
+  if (riderless) type = 'knight';
   const e = enemies.find(e => e.type === type && e.steel === steel && e.mode === 'off' && !e.cut);
   if (!e) return false;
   const busy = occupied(), [px, pz] = state.sq;
@@ -1160,8 +1165,8 @@ function spawnEnemy(type, still, now, steel = false) {
   if (!free.length) return false;
   const sq = free[Math.floor(Math.random() * free.length)], dx = px - sq[0], dz = pz - sq[1];
   const dir = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dz)];
-  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' || type === 'bishop' || type === 'rook' || type === 'queen' || type === 'king' ? true : still };
-  Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
+  e.def = { type, steel, sq, dir, still: type === 'checker' ? false : type === 'archer' || type === 'brute' || type === 'knight' || type === 'bishop' || type === 'rook' || type === 'queen' || type === 'king' ? true : still, riderless };
+  Object.assign(e, { mode: 'drop', sq: sq.slice(), dir: dir.slice(), t0: now, wait: ewait(0.6, 1.5), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, hp: maxHp(e), hitBy: null, mounted: hasRider(e), riderFall: null });
   return true;
 }
 function clearEnemies() {
@@ -1179,7 +1184,7 @@ function dropIn(e, now) {
   for (let r = 0; r < Math.max(LV.w, LV.h) && (busy.has(sqKey(...sq)) || !walkable(...sq)); r++)
     sq = [...Array((2 * r + 1) ** 2).keys()].map(k => [want[0] + (k % (2 * r + 1)) - r, want[1] + Math.floor(k / (2 * r + 1)) - r])
       .find(q => walkable(...q) && !busy.has(sqKey(...q))) ?? sq;
-  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 }, hp: maxHp(e), hitBy: null, mounted: e.type === 'knight', riderFall: null });
+  Object.assign(e, { mode: 'drop', sq, dir: e.def.dir.slice(), t0: now, wait: rand(1, 2), stunUntil: 0, rested: 0, stuckSince: null, dirty: true, def: { ...e.def, after: 0 }, hp: maxHp(e), hitBy: null, mounted: hasRider(e), riderFall: null });
   if (e.boss) flash('The brute');
 }
 
@@ -1654,7 +1659,7 @@ function stepKing(e, now) {
   if (e.mode === 'fistTell' && now - e.t0 >= KING_TELL * tellK(e)) Object.assign(e, { mode: 'fist', t0: now, struck: false, blocked: false });
   if (e.mode === 'fist' && now - e.t0 >= KING_SPIN) Object.assign(e, { mode: 'idle', t0: now, rested: now + KING_REST * paceOf(e) });
   if (now < (e.stunUntil ?? 0) || introActive(now) || SANDBOX_ON && tune.freeze || state.dead || state.phase === 'won') return true;
-  while (e.queue.length && summon(e, e.queue[0], now)) e.queue.shift();
+  while (e.queue.length && (e.queue[0].row ? summonRow : summon)(e, e.queue[0], now)) e.queue.shift();
   if ((e.cad -= dt) <= 0) {   // the steady trickle of pawn pieces
     e.cad = KING_EVERY * paceOf(e);
     const out = t => enemies.filter(o => o.type === t && o.def?.trickle && o.mode !== 'off').length, open = Object.entries(KING_MIX).filter(([t, [, most]]) => out(t) < most);
@@ -1666,18 +1671,31 @@ function stepKing(e, now) {
   if (e.mode === 'idle' && now >= (e.rested ?? 0) && playerSquares().some(q => cheb(q.split(',').map(Number), e.sq) === 1)) Object.assign(e, { mode: 'fistTell', t0: now, spin: Math.random() < 0.5 ? 1 : -1, blocked: false });
   return true;
 }
-// Burn a royal seal onto a random free square, at least 3 from the player and clear of the king's own eight; a minion rises from it.
-// False while every seal is in use; a type with none left is passed over
-function summon(king, { type, trickle, parity }, now) {
-  const busy = new Set(enemies.filter(o => o.mode === 'seal' || o.mode === 'drop' && o.def?.sealed).map(o => o.sealK)), k = [...Array(SEALS).keys()].find(k => !busy.has(k));
+const freeSeals = () => { const busy = new Set(enemies.filter(o => o.mode === 'seal' || o.mode === 'drop' && o.def?.sealed).map(o => o.sealK)); return [...Array(SEALS).keys()].filter(k => !busy.has(k)); };
+// A wave in a row across the line from the king to the player (Jordan), halfway along it, or as near that as the most of it fits; clear of
+// his own eight squares if there is room. Whoever has no free square there rises at random, as the others do
+function summonRow(king, { row }, now) {
+  if (freeSeals().length < row.length) return false;
+  const v = [state.sq[0] - king.sq[0], state.sq[1] - king.sq[1]], D = cheb(state.sq, king.sq), held = occupied();
+  const d = v.map((a, i) => 2 * Math.abs(a) > Math.abs(v[1 - i]) ? Math.sign(a) : 0);   // straight or diagonal, whichever is nearer
+  const at = k => row.map((_, i) => { const w = i - (row.length - 1) / 2, q = [king.sq[0] + k * d[0] - w * d[1], king.sq[1] + k * d[1] + w * d[0]]; return walkable(...q) && !held.has(sqKey(...q)) ? q : null; });
+  const ks = D === 2 ? [1] : [...Array(Math.max(0, D - 2)).keys()].map(k => k + 2), fits = k => at(k).filter(Boolean).length;
+  const best = ks.sort((a, b) => fits(b) - fits(a) || Math.abs(a - D / 2) - Math.abs(b - D / 2))[0], spots = best ? at(best) : [];
+  row.forEach((type, i) => summon(king, { type, at: spots[i] }, now));
+  return true;
+}
+// Burn a royal seal onto a square (`at`), or a random free one at least 3 from the player and clear of the king's own eight; a minion
+// rises from it. False while every seal is in use; a type with none left is passed over
+function summon(king, { type, trickle, parity, riderless, at }, now) {
+  const [k] = freeSeals();
   if (k === undefined) return false;
   const e = enemies.find(o => o.type === type && o.steel === king.steel && o.mode === 'off' && !o.cut && !o.def?.after);
   if (!e) return true;
   const held = occupied(), all = LV.cells.filter(([x, z]) => walkable(x, z) && !held.has(sqKey(x, z)) && cheb([x, z], king.sq) >= 2 && (parity === undefined || (x + z) % 2 === parity));
   const far = all.filter(q => cheb(q, state.sq) >= 3), from = far.length ? far : all;
-  if (!from.length) return true;
-  const sq = from[Math.floor(Math.random() * from.length)].slice(0, 2);
-  Object.assign(e, { mode: 'seal', sq, dir: [0, 1], t0: now, sealK: k, stunUntil: 0, def: { type, steel: king.steel, sq, dir: [0, 1], still: !(type in KING_MIX), seek: true, sealed: true, trickle: !!trickle } });
+  if (!at && !from.length) return true;
+  const sq = at ?? from[Math.floor(Math.random() * from.length)].slice(0, 2);
+  Object.assign(e, { mode: 'seal', sq, dir: [0, 1], t0: now, sealK: k, stunUntil: 0, def: { type, steel: king.steel, sq, dir: [0, 1], still: !(type in KING_MIX || type === 'captain'), seek: true, sealed: true, trickle: !!trickle, riderless } });
   king.castAt = now;
   return true;
 }
@@ -1712,7 +1730,7 @@ function kingHit(e, now) {
   const woke = e.mode === 'sleep', wave = woke ? null : KING_WAVES[maxHp(e) - e.hp - 1];
   Object.assign(e, { mode: 'idle', t0: now, rested: now + 0.5, pulseAt: now, blocked: false });
   if (woke) { e.wokeAt = now; e.cad = 0.6; flash('The king wakes'); }
-  if (wave) { const p = Math.floor(Math.random() * 2); for (let n = 0; n < wave[1]; n++) e.queue.push({ type: wave[0], ...(wave[0] === 'bishop' ? { parity: (p + n) % 2 } : {}) }); }   // (bishops: one on each colour)
+  if (wave) { const p = Math.floor(Math.random() * 2); wave.forEach((w, n) => e.queue.push({ ...w, ...(w.type === 'bishop' ? { parity: (p + n) % 2 } : {}) })); }   // (bishops: one on each colour)
   kingPulse(e, now);
 }
 // The pulse throws the player straight away from him to the edge of the board, over anything in between
@@ -3381,7 +3399,7 @@ window.__level = k => loadLevel(k - 1); window.__play = startPlay; // for tests
 // The Sandbox panel (sandbox.js): only while the Sandbox level is loaded; while it's open, game input is ignored
 const sandbox = createSandboxPanel(tune, TUNE_DEFAULTS, {
   apply() { applyTune(); state.zoomScale = SANDBOX_ON ? tune.zoom : state.zoomScale; showHp(); showStamina(); },
-  spawn: (type, still, steel = false) => state.phase === 'play' && spawnEnemy(type, still, gameNow(), !!steel), types: TYPES.filter(t => POOL.includes(t)),
+  spawn: (type, still, steel = false) => state.phase === 'play' && spawnEnemy(type, still, gameNow(), !!steel), types: [...TYPES.filter(t => POOL.includes(t)), ...(POOL.includes('knight') ? ['horse'] : [])],
   clear: clearEnemies,
   pause(on) { sandboxClock.paused = on; },
   step() { sandboxClock.step(); },
@@ -3868,9 +3886,9 @@ function start() {
         if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
         const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
         if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.4 : e.type === 'rook' ? ROOK_TOP + 0.45 : e.type === 'queen' ? QUEEN_TOP + 0.4 : e.type === 'king' ? KING_TOP + 0.3 : 1.85, ep.z]; }
-        for (let k = 0; k < n; k++) {
+        for (let k = 0; k < Math.max(n, maxHpOf(e.type) + (e.steel ? STEEL.hp : 0)); k++) {   // (a knight without a rider has fewer than its slot holds)
           const full = `e${e.i}heart${k}`, empty = full + 'x';
-          if (!show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
+          if (k >= n || !show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
           const per = n > HEART_ROW + 1 ? HEART_ROW : n, row = Math.floor(k / per), rows = Math.ceil(n / per), inRow = Math.min(per, n - row * per);
           const d = (k % per - (inRow - 1) / 2) * (HEART_W + HEART_GAP), c = e.heartsPos;   // the first hearts on top
           const at = [c[0] + CAM_RIGHT[0] * d, c[1] + (rows - 1 - row) * (HEART_W + HEART_GAP), c[2] + CAM_RIGHT[2] * d];

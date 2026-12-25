@@ -114,7 +114,7 @@ export const LEVERS = [
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
 const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
-  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['captain', false, 'Captain'], ['knight', true, 'Knight (boss)'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)'], ['king', true, 'King (boss)']];
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['captain', false, 'Captain'], ['knight', true, 'Knight (boss)'], ['horse', true, 'Knight, no rider'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)'], ['king', true, 'King (boss)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));
