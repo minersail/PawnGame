@@ -252,6 +252,8 @@ const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
   L.walls ??= []; L.boxes ??= []; L.spikes ??= []; L.pits ??= [];
   L.wallSet = keysOf(L.walls); L.pitSet = keysOf(L.pits);
+  // Marsh squares: the wet ground along a pond's banks. Looks only: whether they slow anyone is Jordan's to say
+  if (L.marsh) L.marshSet = new Set(L.pits.flatMap(([x, z]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => (x + a) + ',' + (z + b))).filter(k => !L.pitSet.has(k)));
   L.cells = ART.cellsFrom(L.grid);
   L.has = new Set(L.cells.map(([x, z]) => x + ',' + z));
   L.w = Math.max(...L.grid.map(r => r.length)); L.h = L.grid.length;
@@ -530,7 +532,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 // ---------- bake ----------
 
 // STAND-IN marsh look, until the art thread's: green squares, and flat water with a few ripples in place of a pit
-const MARSH_LIGHT = { r: [32, 32, 33] }, MARSH_DARK = { r: [31, 31, 32] };
+const MARSH_LIGHT = { r: [32, 32, 33] }, MARSH_DARK = { r: [31, 31, 32] }, WET_LIGHT = MARSH_LIGHT, WET_DARK = MARSH_DARK;   // (the wet ones look the same until their art comes)
 const POND = { r: [34], em: true, rf: (x, y, z) => [Math.sin(x * 2.1 + 1.3 * Math.sin(z * 1.7)) + Math.sin(z * 9) > 1.55 ? 36 : Math.sin(x * 1.3 - z * 0.9) > 0.3 ? 35 : 34] };
 function bakeSquare(ramp, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], bevelSquare(ramp), seed, -0.04, 0.07); }
 // Board bevel (art thread, Jordan's pick 2026-11-30): each square's top is painted, per splat, a touch lighter along its
@@ -3819,6 +3821,7 @@ function start() {
   const t0 = performance.now();
   const light = bakeSquare(LV.marsh ? MARSH_LIGHT : { r: [9, 10, 11] }, 21);
   const dark = bakeSquare(LV.marsh ? MARSH_DARK : { r: [6, 7, 8] }, 22);
+  const wet = LV.marsh ? { wetLight: bakeSquare(WET_LIGHT, 23), wetDark: bakeSquare(WET_DARK, 24) } : {};
   const { world, rig, capture, sun } = bakeWorld();
 
   // The level's board: its squares in the art thread's frame on the tabletop, all drawn as instances. Each level's
@@ -3828,8 +3831,8 @@ function start() {
   rebuildBoard = () => {
     if (!arenas.has(LV)) arenas.set(LV, bakeArena(LV));
     const placements = [{ id: 'arena', prototype: 'arena', position: [0, 0, 0] }];
-    for (const [i, j] of LV.cells) if (!LV.wallSet.has(i + ',' + j)) placements.push({ id: `sq-${i}-${j}`, prototype: (i + j) & 1 ? 'dark' : 'light', position: [i * SQ, 0, j * SQ] });
-    board = createSplatInstances({ light, dark, arena: arenas.get(LV) }, placements);
+    for (const [i, j] of LV.cells) if (!LV.wallSet.has(i + ',' + j)) placements.push({ id: `sq-${i}-${j}`, prototype: LV.marshSet?.has(i + ',' + j) ? (i + j) & 1 ? 'wetDark' : 'wetLight' : (i + j) & 1 ? 'dark' : 'light', position: [i * SQ, 0, j * SQ] });
+    board = createSplatInstances({ light, dark, ...wet, arena: arenas.get(LV) }, placements);
   };
   rebuildBoard();
 
