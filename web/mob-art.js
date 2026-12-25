@@ -15,9 +15,10 @@ const frame = (at, F) => {
 // The captain's helm accents (Jordan: accent colours are fine on the helmet): a red crest on a gold base, a gold brow band.
 // Fixed, so a steel captain keeps them.
 export const CAPTAIN_ACCENT = { crest: { r: [28, 29, 30] }, band: { r: [19, 20] } };
-// The captain's armour is metal set against its body (Jordan, 2026-12-25: "show more as armor"): polished iron over an
-// ebony body; over a steel body (or any other), dark blued gunmetal, so a normal and a steel captain stay apart.
-export const captainArmour = ramp => ramp.r[0] === 12 ? { r: [13, 37, 38, 39, 48, 49] } : { r: [12, 34, 37, 38, 39] };
+// The captain's armour is metal set against its body (Jordan, 2026-12-25: "show more as armor", kept near the body colour):
+// bronze over an ebony body; over a steel body (or any other), dark blued gunmetal, so a normal and a steel captain stay apart.
+export const CAPTAIN_METAL = { ebony: { r: [21, 22, 23, 24] }, other: { r: [12, 34, 37, 38, 39] } };   // bronze on ebony; dark blued gunmetal on steel
+export const captainArmour = ramp => ramp.r[0] === 12 ? CAPTAIN_METAL.ebony : CAPTAIN_METAL.other;
 export const tone = (ramp, a, b) => { const r = ramp.r, n = r.length - 1;
   return { r: r.slice(Math.round(a * n), Math.max(Math.round(a * n), Math.round(b * n)) + 1) }; };
 
@@ -48,9 +49,11 @@ export function sculptArmor(S, at, F, style, tag, ramp = { r: [12, 13, 14, 15, 1
     const metal = captainArmour(ramp), plate = tone(metal, 0.2, 0.85), trim = tone(metal, 0.7, 1), slit = { r: [12, 12] };
     // breastplate: a lathe a little outside the body from the waist to the collar, its back half carved away (baked
     // on its own, so the carving can't touch the helm)
-    S.lathe(at, 0.8, t => pawnProfile(0.2 + t * 0.6) + 0.04, plate, { res: 0.03, tag });
-    S.lathe(f.p(0, 0.78, 0), 0.03, [pawnProfile(0.82) + 0.05, pawnProfile(0.82) + 0.05], trim, { res: 0.02, tag });   // collar rim
-    S.lathe(f.p(0, 0.16, 0), 0.03, [pawnProfile(0.2) + 0.05, pawnProfile(0.2) + 0.05], trim, { res: 0.02, tag });     // waist rim
+    // the body lathe spans 1.9 * PK, so the plate follows the profile at the same heights (t 0.2 to 0.8), a clear gap outside it
+    const BH = 1.9 * PK, gap = 0.05;
+    S.lathe(f.p(0, 0.2 * BH, 0), 0.6 * BH, t => pawnProfile(0.2 + t * 0.6) + gap, plate, { res: 0.03, tag });
+    S.lathe(f.p(0, 0.8 * BH - 0.015, 0), 0.03, [pawnProfile(0.8) + gap + 0.012, pawnProfile(0.8) + gap + 0.012], trim, { res: 0.02, tag });   // collar rim
+    S.lathe(f.p(0, 0.2 * BH - 0.015, 0), 0.03, [pawnProfile(0.2) + gap + 0.012, pawnProfile(0.2) + gap + 0.012], trim, { res: 0.02, tag });   // waist rim
     S.box(f.p(0, 0.48, 0.3), [0.012, 0.28, 0.02], trim, { res: 0.014, ax: f.up, tag });                               // centre ridge
     S.box(f.p(0, 0.5, -0.6), [0.8, 0.8, 0.6], plate, { neg: true, ax: f.up, tag });
     S.bake();
