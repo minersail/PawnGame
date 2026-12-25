@@ -13,6 +13,7 @@ import * as BOSS from './boss-art.js';   // the knight boss and the poker chip (
 import * as BISHOP from './bishop-art.js';   // the bishop boss
 import * as KINGART from './king-art.js';   // the king boss
 import * as NAPO from './napoleonic-art.js';   // the napoleonics (art thread)
+import * as MARSH from './marsh-art.js';   // marsh levels: their squares, ponds, bank and background (art thread)
 import { CARDS, iconSVG } from './intro-cards.js';
 import { badgeIcon, pipSVG } from './badge-art.js';   // the intro cards' tips and pixel icons (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
@@ -27,7 +28,8 @@ const PALETTE = [0x0b0d14, 0x3a2f2a, 0x7a634f, 0xb89c7c, 0xe2cfae, 0xfff4dc,
   0x6e2622, 0xa8443a,     // 17–18: danger-square marks
   0xc9a227, 0xf2dc6b,     // 19–20: stun orbs
   ...ART.LEVEL_PALETTE,   // 21–47: level art (walnut, maple, oak, prop reds / greens / blues, iron)
-  0xa4aab6, 0xd2d8e2];    // 48–49: light steel greys (the steel pawn's highlight)
+  0xa4aab6, 0xd2d8e2,     // 48–49: light steel greys (the steel pawn's highlight)
+  ...MARSH.MARSH_PALETTE];   // 50–57: the marsh
 const STEEL_RAMP = [34, 37, 38, 39, 48, 49, 5];   // the steel pawn: blued steel with a polished highlight (art thread, Jordan picked C, 2026-11-30)
 const SQ = 1.3;          // square size, as in hop.js
 let HOP = 0.6;       // seconds per player hop (was 1.0, as in hop.js; same curve, just quicker)
@@ -531,10 +533,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 // ---------- bake ----------
 
-// STAND-IN marsh look, until the art thread's: green squares, and flat water with a few ripples in place of a pit
-const MARSH_LIGHT = { r: [32, 32, 33] }, MARSH_DARK = { r: [31, 31, 32] }, WET_LIGHT = { r: [26, 26, 27] }, WET_DARK = { r: [25, 25, 26] };   // (mud)
-const POND = { r: [34], em: true, rf: (x, y, z) => [Math.sin(x * 2.1 + 1.3 * Math.sin(z * 1.7)) + Math.sin(z * 9) > 1.55 ? 36 : Math.sin(x * 1.3 - z * 0.9) > 0.3 ? 35 : 34] };
-function bakeSquare(ramp, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], bevelSquare(ramp), seed, -0.04, 0.07); }
+function bakeTile(mat, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], mat, seed, -0.04, 0.07); }
+function bakeSquare(ramp, seed) { return bakeTile(bevelSquare(ramp), seed); }
 // Board bevel (art thread, Jordan's pick 2026-11-30): each square's top is painted, per splat, a touch lighter along its
 // far and left edges and darker along its near and right ones, thinning inward through a Bayer threshold. Painted at
 // the square's own 0.07 grid, so it adds no splats and costs nothing per frame.
@@ -581,17 +581,18 @@ function bakeArena(L) {
   const B = makeBuilder(31, PALETTE);
   const S = K.sculpt(makeSculpt(B));
   // a square board keeps level 1's frame; any other shape gets the art thread's frame that follows its outline
-  const edges = L.frame === 'chess' ? ART.sculptBoardFrame(S, { n: L.w, sq: SQ }) : ART.sculptBoardFrameCells(S, [...L.cells, ...L.pits], { sq: SQ });   // pits sit inside the frame
+  const edges = L.marsh ? MARSH.sculptMarshBank(S, [...L.cells, ...L.pits], { sq: SQ }) : L.frame === 'chess' ? ART.sculptBoardFrame(S, { n: L.w, sq: SQ }) : ART.sculptBoardFrameCells(S, [...L.cells, ...L.pits], { sq: SQ });   // pits sit inside the frame
   S.bake();
   const half = Math.max(edges.hi[0] - edges.lo[0], edges.hi[1] - edges.lo[1]) / 2;
-  ART.sculptTable(S, [(edges.lo[0] + edges.hi[0]) / 2, (edges.lo[1] + edges.hi[1]) / 2], Math.max(20, half + 12)); S.bake();
-  ART.sculptTableProps(S, edges, () => S.bake());
+  const middle = [(edges.lo[0] + edges.hi[0]) / 2, (edges.lo[1] + edges.hi[1]) / 2], reach = Math.max(20, half + 12);
+  if (L.marsh) { MARSH.sculptMarshland(S, middle, reach, edges); S.bake(); }
+  else { ART.sculptTable(S, middle, reach); S.bake(); ART.sculptTableProps(S, edges, () => S.bake()); }
   // The level's still elements: walls, pits (what shows through the gap) and the spikes' plates (their spikes are pieces)
   const halfSet = new Set((L.halfWalls ?? []).map(q => q.join()));   // half walls (Jordan, 2026-11-30): the same wall at half height
   for (const [x, z] of L.walls) ART.sculptWall(S, [x * SQ, z * SQ], { sq: SQ, ...(halfSet.has(x + ',' + z) ? { h: ART.WALL.h / 2 } : {}) });
   // a pit's sides that join another pit stay open, so neighbouring pits read as one hole (far -z, near +z, left -x, right +x)
   const pit = (a, b) => L.pitSet.has(a + ',' + b);
-  for (const [x, z] of L.pits) if (L.marsh) S.box([x * SQ, -0.1, z * SQ], [SQ / 2, 0.02, SQ / 2], POND, { res: 0.05 }); else ART.sculptPit(S, [x * SQ, z * SQ], SQ, { open: { far: pit(x, z - 1), near: pit(x, z + 1), left: pit(x - 1, z), right: pit(x + 1, z) } });
+  for (const [x, z] of L.pits) (L.marsh ? MARSH.sculptPond : ART.sculptPit)(S, [x * SQ, z * SQ], SQ, { open: { far: pit(x, z - 1), near: pit(x, z + 1), left: pit(x - 1, z), right: pit(x + 1, z) } });
   L.spikes.forEach(({ sq: [x, z], group }, k) => ART.sculptSpikes(only(S, t => t?.endsWith('base'), true), [x * SQ, 0, z * SQ], group, `spike${k}`, SQ));
   if (L.walls.length || L.pits.length || L.spikes.length) S.bake();
   const w = B.finish({ detail: 14, dither: 0.2, radius: 30 });
@@ -3821,9 +3822,9 @@ function createPerf() {
 
 function start() {
   const t0 = performance.now();
-  const light = bakeSquare(LV.marsh ? MARSH_LIGHT : { r: [9, 10, 11] }, 21);
-  const dark = bakeSquare(LV.marsh ? MARSH_DARK : { r: [6, 7, 8] }, 22);
-  const wet = LV.marsh ? { wetLight: bakeSquare(WET_LIGHT, 23), wetDark: bakeSquare(WET_DARK, 24) } : {};
+  const light = LV.marsh ? bakeTile(MARSH.MARSH_TILE.light, 21) : bakeSquare({ r: [9, 10, 11] }, 21);
+  const dark = LV.marsh ? bakeTile(MARSH.MARSH_TILE.dark, 22) : bakeSquare({ r: [6, 7, 8] }, 22);
+  const wet = LV.marsh ? { wetLight: bakeTile(MARSH.MARSH_TILE.wetLight, 23), wetDark: bakeTile(MARSH.MARSH_TILE.wetDark, 24) } : {};
   const { world, rig, capture, sun } = bakeWorld();
 
   // The level's board: its squares in the art thread's frame on the tabletop, all drawn as instances. Each level's

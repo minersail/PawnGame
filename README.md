@@ -137,7 +137,7 @@ Long Live the King (level 15) is his demo stage. 5 HP. He never leaves his thron
 
 ### The marsh
 
-Still Waters (level 16) is the napoleonics' demo stage: two each of the ranger, engineer and quartermaster, cloaked among ponds; all six must fall. A level with `marsh: true` draws its pits as ponds and its squares as grass. A pond is a pit in every rule: no one stands on it, a dash carries over one square of it, bullets fly over it, and a bomb stops at its edge (its blast still reaches across). Marsh squares (`,` in the map) slow everyone's hops off them as slick oil does, 1.75 times as long; a dash isn't slowed. They cover only parts of the banks, so there is always a dry way round. PLACEHOLDER: the name, layout and Swift times.
+Still Waters (level 16) is the napoleonics' demo stage: two each of the ranger, engineer and quartermaster, cloaked among ponds; all six must fall. A level with `marsh: true` draws its pits as ponds, its squares as meadow and mud, and an earth bank and open marshland in place of the wooden frame, table and props (`web/marsh-art.js`). A pond is a pit in every rule: no one stands on it, a dash carries over one square of it, bullets fly over it, and a bomb stops at its edge (its blast still reaches across). Marsh squares (`,` in the map) slow everyone's hops off them as slick oil does, 1.75 times as long; a dash isn't slowed. They cover only parts of the banks, so there is always a dry way round. PLACEHOLDER: the name, layout and Swift times.
 
 ### The archer
 
