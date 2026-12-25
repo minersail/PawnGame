@@ -53,6 +53,21 @@ export const LEVERS = [
   { group: 'Captain', note: 'Placeholders. 2 HP, immune across its front 180°, follows you', items: [
     { key: 'captainStep', label: 'Waits between steps and turns', min: 0.1, max: 2.5, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
     { key: 'captainWheels', label: 'Turns on you when hit', kind: 'toggle' }] },
+  { group: 'Napoleonics', note: 'Placeholders, but for the 2 s bomb timer', items: [
+    { key: 'napReveal', label: 'Reveal', min: 0.2, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'napStep', label: 'Waits between steps', min: 0, max: 2, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'rangerTell', label: 'Ranger: dash tell', min: 0.05, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'rangerSq', label: 'Ranger: dash, per square', min: 0.03, max: 0.3, step: 0.01, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'rangerWind', label: 'Ranger: dagger wind-up', min: 0.1, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'rangerRest', label: 'Ranger: rest', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'engineerEvery', label: 'Engineer: time between bombs', min: 0.5, max: 8, step: 0.25, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'engineerTell', label: 'Engineer: throw tell', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'bombFuse', label: 'Bomb timer', min: 0.5, max: 5, step: 0.25, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'qmTell', label: 'Quartermaster: aim', min: 0.1, max: 2, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'qmSpeed', label: 'Quartermaster: bullet speed', min: 3, max: 24, step: 1, fmt: v => v.toFixed(0) + ' sq/s' },
+    { key: 'qmReload', label: 'Quartermaster: reload', min: 0.3, max: 6, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'qmWind', label: 'Quartermaster: saber wind-up', min: 0.1, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
+    { key: 'qmRest', label: 'Quartermaster: rest after saber', min: 0, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' }] },
   { group: 'Bishop', note: 'Placeholders', items: [
     { key: 'bishopAttack', label: 'Attack', kind: 'choice', names: PATTERNS },
     { key: 'bishopRest', label: 'Rest between attacks', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
@@ -114,7 +129,7 @@ export const LEVERS = [
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
 const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
-  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['captain', false, 'Captain'], ['knight', true, 'Knight (boss)'], ['horse', true, 'Knight, no rider'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)'], ['king', true, 'King (boss)']];
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['captain', false, 'Captain'], ['ranger', true, 'Ranger'], ['engineer', true, 'Engineer'], ['quartermaster', true, 'Quartermaster'], ['knight', true, 'Knight (boss)'], ['horse', true, 'Knight, no rider'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)'], ['king', true, 'King (boss)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));

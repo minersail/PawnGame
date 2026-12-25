@@ -12,6 +12,7 @@ import { markSVG } from './combo-mark.js';   // the combo annotation mark (art t
 import * as BOSS from './boss-art.js';   // the knight boss and the poker chip (art thread)
 import * as BISHOP from './bishop-art.js';   // the bishop boss
 import * as KINGART from './king-art.js';   // the king boss
+import * as NAPO from './napoleonic-art.js';   // the napoleonics (art thread)
 import { CARDS, iconSVG } from './intro-cards.js';
 import { badgeIcon, pipSVG } from './badge-art.js';   // the intro cards' tips and pixel icons (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
@@ -206,8 +207,8 @@ LEVELS.push(Object.assign(fromMap('Long Live the King', Array.from({ length: 11 
   { wide: 1.6,   // PLACEHOLDER: the view, this many times the usual one: from the edge he throws you to, he would be off the screen
     summons: { pawn: 8, spear: 2, checker: 2, armored: 2, captain: 1, knight: 2, bishop: 2, rook: 2 } }));   // (pawns: 4 of his trickle and 4 in the row; his knights have no riders)
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 3,
-    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 2 } } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 3, ranger: 3, engineer: 2, quartermaster: 2,
+    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 2, ranger: 1, engineer: 1, quartermaster: 1 } } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -255,7 +256,7 @@ let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook', 'queen', 'king', 'captain'];
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook', 'queen', 'king', 'captain', 'ranger', 'engineer', 'quartermaster'];
 // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one, steel with a steel knight).
 // Steel variants get slots of their own, baked in the steel ramp: POOL_STEEL[i] says which.
 const slotsFor = (L, type, steel) => L.pool ? (steel ? L.pool.steel?.[type] : L.pool[type]) ?? 0
@@ -382,7 +383,31 @@ const RISE = 0.75, SEALS = KINGS ? 8 : 0, PULSE_N = 32, PULSE_LIFE = 0.7;   // s
 const CAPTAIN_HP = 2;
 let CAPTAIN_STEP = 0.8;   // (P) seconds it waits between steps and turns
 let CAPTAIN_WHEELS = true;   // (P) a blow that lands makes it turn on the player at once, as the brute does
-const maxHpOf = type => type === 'captain' ? CAPTAIN_HP : type === 'king' ? KING_HP : type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1;
+// The napoleonics (Jordan, 2026-12-25). Each stands cloaked and dormant until the player comes within two squares, then throws off its cloak
+// and fights. (P): a placeholder with a Sandbox lever; other values not in Jordan's words are placeholders too.
+//  ranger: 1 HP. Dashes up to three squares in a straight line and swings a dagger in a small arc at the player, 1 damage
+//  engineer: 2 HP. Wanders in random directions and rolls bombs at the player, up to two squares, straight or diagonally. A bomb goes off
+//    after its timer over its own square and the eight round it: 1 damage to the player and to other enemies alike
+//  quartermaster: 3 HP. A pistol down a straight line or diagonal, up to four squares, 1 damage, which can be parried; beside the player,
+//    a saber in a wide arc, 2 damage
+const NAPS = ['ranger', 'engineer', 'quartermaster'], isNap = type => NAPS.includes(type), NAP_HP = { ranger: 1, engineer: 2, quartermaster: 3 };
+const NAP_WAKE = 2, RANGER_DASH = 3, BOMB_ROLLS = 2, PISTOL_RANGE = 4, SABER_DAMAGE = 2;   // (Jordan) squares, and the saber's damage
+let NAP_REVEAL = 0.6;   // (P) seconds the reveal takes: it doesn't attack yet, and can be hit
+let RANGER_TELL = 0.35, RANGER_SQ = 0.07, RANGER_WIND = 0.25, RANGER_REST = 1.2;   // (P) the crouch before a dash, seconds a square, the dagger's wind-up, the rest after
+let ENGINEER_EVERY = 2.5, ENGINEER_TELL = 0.4, BOMB_FUSE = 2;   // (P) seconds between bombs, the tell before one; its timer from when it stops rolling (Jordan: 2 s to start)
+let QM_TELL = 0.6, QM_SPEED = 12, QM_RELOAD = 1.8, QM_WIND = 0.5, QM_REST = 1;   // (P) aiming, the bullet's squares a second, reloading; the saber's wind-up and the rest after it
+let NAP_STEP = 0.5;   // (P) seconds the engineer and quartermaster stand between steps
+const BOMB_SQ = 0.22, BOOM = 0.3;   // seconds a bomb takes to roll a square; seconds the blast shows
+const NAP_BIG = { ranger: 1.3, quartermaster: 1.5 };   // the art's blades drawn this much larger, so the saber reaches every square of its arc
+const napTs = (len, k) => { const out = [], end = (len + 0.06) * k; for (let t = 0.1; t < end; t += 0.05) out.push(t); return [...out, end]; };
+const DAGGER_TS = napTs(NAPO.NAPO_SIZE.dagger, NAP_BIG.ranger), SABER_TS = napTs(NAPO.NAPO_SIZE.saber, NAP_BIG.quartermaster);
+const NAP_HOLD = [0.06, 0.55, -0.42];   // where the hand comes to in a swing
+const NAP_BLADE = { ranger: { arc: 0.8, slash: 0.16, recover: 0.2, ts: DAGGER_TS, near: 1 }, quartermaster: { arc: 2.0, slash: 0.28, recover: 0.25, ts: SABER_TS, near: 9 } };   // the arc either side of its aim; near: it lunges till the player is this close
+let BULLET_PARRY = 0.2;   // PLACEHOLDER: how near the shield a bullet must pass to be parried. It crosses the shield's sweep in 40 ms, so at an arrow's reach the timing would be all but exact
+const NAP_GUN_REST = -1.1;   // the pistol's muzzle hangs down until he aims
+const NAP_PIPS = { ranger: 1, engineer: 0, quartermaster: 8 };
+const BOMB_SLOTS = 3 * POOL.filter(t => t === 'engineer').length, BULLET_SLOTS = 2 * POOL.filter(t => t === 'quartermaster').length;
+const maxHpOf = type => isNap(type) ? NAP_HP[type] : type === 'captain' ? CAPTAIN_HP : type === 'king' ? KING_HP : type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1;
 // A knight without a rider (Jordan, 2026-12-25), a piece of its own: just what is left once a knight's rider is knocked off, 3 HP, steel or not
 const maxHp = e => e.def?.riderless ? KNIGHT_HP - KNIGHT_UNSEAT : maxHpOf(e.type) + (e.steel ? STEEL.hp : 0), hasRider = e => e.type === 'knight' && !e.def?.riderless;
 const heartsOf = (type, steel) => maxHpOf(type) + (steel ? STEEL_HEARTS : 0);
@@ -560,6 +585,7 @@ const PK = 0.5;
 const EREST = i => [30 + 3 * i, 0, 40];
 // Squares an enemy threatens, in its own frame (x right, -z ahead): a pawn's front three, the brute's seven
 const threatOffsets = type => type === 'knight' ? KNIGHT_MOVES
+  : isNap(type) ? Array.from({ length: NAP_PIPS[type] }, (_, k) => [0, -1 - k])   // each placed on its own square
   : type === 'king' ? [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
   : type === 'queen' ? Array.from({ length: QUEEN_MAX }, (_, k) => [0.3 * Math.floor(k / 13), -1 - k % 13])   // baked in short rows; each placed on its own square
   : type === 'rook' ? Array.from({ length: ROOK_MAX }, (_, k) => [0, -1 - k])
@@ -594,7 +620,7 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, captain: 3, brute: 5, knight: 5, bishop: 5, rook: 5, queen: 5, king: 10 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, captain: 3, ranger: 2, engineer: 2, quartermaster: 3, brute: 5, knight: 5, bishop: 5, rook: 5, queen: 5, king: 10 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
@@ -629,6 +655,8 @@ const ARC_GROUPS = 5, DUST_N = 4;   // the arc dissolves in 5 dither groups (tai
 // Cardboard boxes and spike clusters: pooled parts for the busiest level, each baked on its own and placed by the rig
 const BOXES_MAX = Math.max(0, ...BAKED.map(L => L.boxes.length)), SPIKES_MAX = Math.max(0, ...BAKED.map(L => L.spikes.length));
 const BOX_REST = k => [30 + 3 * k, 0, 150], SPIKE_REST = k => [30 + 2 * k, 0, 170];   // stun orbs bake on their own, away from everything
+const NAP_REST = (i, k) => [30 + 3 * i, 0, 240 + 4 * k], BOMB_REST = k => [30 + 3 * k, 0.13, 252], BOMB_PIP = (k, j) => [30 + 3 * k, 0.007, 256 + j], BOOM_REST = k => [30 + 5 * k, 0, 272], BULLET_REST = k => [30 + 2 * k, 0, 280];   // the napoleonics' cloaks and scraps, bombs, blasts and bullets
+const NAP_DUST = POOL.some(isNap) ? 2 : 0, NAP_DUST_REST = k => [30 + 3 * k, 0, 284];
 const OIL_REST = k => [30 + 2 * (k % 16), 0, 210 + 2 * Math.floor(k / 16)], FLAME_REST = k => [70 + 2 * (k % 16), 0, 210 + 2 * Math.floor(k / 16)], LOB_REST = k => [30 + 2 * k, 0, 204];   // oil, its flames, and lobs in the air
 const GHOST_REST = (i, k) => [30 + 3 * k, 0, 190 + 3 * i];   // the bishop's bolts, and its afterimages
 const KING_REST_AT = (i, k) => [-60 - 4 * k, 0, 110 + 4 * i];   // the king's eyes, hands, fists and threads
@@ -646,8 +674,8 @@ function sculptPawn(S, ramp, tag, fine, [x, y, z] = [0, 0, 0], k = 1) {
   S.ball([x, y + 2.55 * PK * k, z], 0.55 * PK * k, ramp, { res: r[1] * k, tag });
 }
 
-const HANDOF = e => e?.type === 'queen' ? QUEEN_HAND : e?.type === 'knight' ? RIDER_PIVOT : e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
-const hasWeapon = type => !['checker', 'bishop', 'rook', 'king'].includes(type);   // these have no weapon part
+const HANDOF = e => e?.type === 'ranger' ? NAPO.NAPO_GRIP.dagger : e?.type === 'quartermaster' ? NAPO.NAPO_GRIP.saber : e?.type === 'queen' ? QUEEN_HAND : e?.type === 'knight' ? RIDER_PIVOT : e?.boss ? scale(HAND, BRUTE_K) : e?.type === 'spear' ? SPEAR_HAND : HAND;
+const hasWeapon = type => !['checker', 'bishop', 'rook', 'king', 'engineer'].includes(type);   // these have no weapon part
 
 // A sword with its grip at [hx, hy, hz], blade straight up
 function sculptSword(S, [hx, hy, hz], c, tag, res) {
@@ -766,6 +794,14 @@ function bakeWorld() {
       BISHOP.sculptStaff(S, rm, add(EREST(i), BISHOP.STAFF.at), `e${i}prop`); S.bake();
       continue;
     }
+    if (isNap(POOL[i])) {   // body and hat; the cloak and its scraps; the weapons, each its own part
+      const F = [0, 0, -1], at = EREST(i), t = `e${i}`;
+      NAPO.sculptNapoleonic(S, at, F, rm, POOL[i], t); S.bake();
+      if (POOL[i] === 'ranger') NAPO.sculptDagger(S, add(at, NAPO.NAPO_GRIP.dagger), t + 'sword', rm);
+      if (POOL[i] === 'quartermaster') { NAPO.sculptSaber(S, add(at, NAPO.NAPO_GRIP.saber), t + 'sword', rm, F); S.bake(); NAPO.sculptPistol(S, add(at, NAPO.NAPO_GRIP.pistol), t + 'gun', rm, F); }
+      S.bake(); NAPO.sculptCloak(S, NAP_REST(i, 0), F, rm, t + 'cloak'); S.bake(); NAPO.sculptCloakScraps(S, NAP_REST(i, 1), rm, t + 'scraps'); S.bake();
+      continue;
+    }
     if (boss) ART.sculptBrute(S, rm, `e${i}`, EREST(i));
     else if (POOL[i] === 'checker') MOB.sculptChecker(S, EREST(i), `e${i}`, rm);
     else sculptPawn(S, rm, `e${i}`, false, EREST(i));
@@ -781,11 +817,18 @@ function bakeWorld() {
     S.bake();
   }
   for (const { part, rest, draw, echo } of bishopFx()) { draw(S, rest, part); S.bake(); if (echo) for (let g = 0; g < ECHO_GROUPS; g++) rig.part(part + g); }
+  for (let k = 0; k < BOMB_SLOTS; k++) {
+    NAPO.sculptRollingBomb(S, BOMB_REST(k), `bomb${k}`, ebony); S.bake(); NAPO.sculptBlast(S, BOOM_REST(k), `boom${k}`, SQ); S.bake();
+    for (let j = 0; j < 9; j++) S.lathe(BOMB_PIP(k, j), 0.008, 0.1, { r: [17, 18] }, { res: 0.03, tag: `bomb${k}p${j}` });
+    S.bake();
+  }
+  for (let k = 0; k < BULLET_SLOTS; k++) { NAPO.sculptBullet(S, BULLET_REST(k), `bullet${k}`); S.bake(); }
+  if (NAP_DUST) for (let k = 0; k < NAP_DUST; k++) { FX.sculptDustCloud(S, NAP_DUST_REST(k), `napDust${k}`, 1.6); S.bake(); }
   // Stun orbs: three small yellow balls that circle above a stunned enemy's head; baked far off, carried by the rig
   for (let i = 0; i < ENEMIES; i++) {
     for (let k = 0; k < 3; k++) {
       const a = k * 2 * Math.PI / 3;
-      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : POOL[i] === 'bishop' ? BISHOP_TOP + 0.15 : POOL[i] === 'rook' ? ROOK_TOP + 0.15 : POOL[i] === 'queen' ? QUEEN_TOP + 0.15 : POOL[i] === 'king' ? KING_TOP + 0.1 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
+      S.ball(add(STUN_BAKE(i), [0.24 * Math.cos(a), POOL[i] === 'checker' ? CHECKER_FLOAT + 0.5 : POOL[i] === 'knight' ? KNIGHT_TOP + 0.15 : POOL[i] === 'bishop' ? BISHOP_TOP + 0.15 : POOL[i] === 'rook' ? ROOK_TOP + 0.15 : POOL[i] === 'queen' ? QUEEN_TOP + 0.15 : POOL[i] === 'king' ? KING_TOP + 0.1 : isNap(POOL[i]) ? NAPO.NAPO_TOP[POOL[i]] + 0.1 : STUN_Y * (POOL[i] === 'brute' ? BRUTE_K : 1), 0.24 * Math.sin(a)]), 0.055, { r: [19, 20] }, { res: 0.02, tag: `e${i}stun` });
     }
     S.bake();
   }
@@ -1089,7 +1132,7 @@ function enemyClaims(e) {
   if (e.mode === 'charge') for (let k = 1; k <= e.chargeN; k++) out.push(sqKey(e.sq[0] + k * e.dir[0], e.sq[1] + k * e.dir[1]));
   if (e.mode === 'jump') out.push(sqKey(e.sq[0] + 2 * e.mv[0], e.sq[1] + 2 * e.mv[1]));
   if (e.mode === 'leap' || e.mode === 'mirage' || e.mode === 'slide') out.push(sqKey(...e.land));
-  if (e.mode === 'lunge' || e.mode === 'flee') for (const q of e.path) out.push(sqKey(...q));   // the queen's way, so nothing steps into it
+  if (e.mode === 'lunge' || e.mode === 'flee' || e.mode === 'dart') for (const q of e.path) out.push(sqKey(...q));   // the queen's way, so nothing steps into it
   return out;
 }
 
@@ -1596,11 +1639,11 @@ function stepQueen(e, now) {
 // state.oil: { sq, t0, k (its drawn slot) }, one a square (fresh oil replaces old); state.lobs: { from, to, t0, k }
 const oilAge = (o, now) => now - o.t0;
 const oilBurns = (o, now) => oilAge(o, now) < OIL_BURN, oilSlick = (o, now) => !oilBurns(o, now) && oilAge(o, now) < OIL_BURN + OIL_SLICK;
-const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'ktell', 'boltTell', 'mirageTell', 'queenTell', 'poise'];   // modes with a piece on its square, not in the air or rushing
+const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'ktell', 'boltTell', 'mirageTell', 'queenTell', 'poise', 'cloaked', 'reveal', 'rangerTell', 'lob', 'level'];   // modes with a piece on its square, not in the air or rushing
 // An enemy's hop off a slick square is slowed as the player's is (hopLength); PLACEHOLDER: charges, jumps and leaps aren't
 const slowOff = (e, now) => { const o = oilAt(e.sq); return o && oilSlick(o, now) ? OIL_SLOW : 1; };
 const oilAt = sq => state.oil?.find(o => same(o.sq, sq));
-function clearOil() { state.beams = []; state.oil = []; state.lobs = []; state.burn = 0; }
+function clearOil() { state.beams = []; state.bombs = []; state.oil = []; state.lobs = []; state.burn = 0; }
 function addOil(sq, now) {
   if (!OIL_SLOTS || !walkable(...sq)) return;   // never on a wall, box, pit or the goal
   state.oil = state.oil.filter(o => !same(o.sq, sq));
@@ -1795,6 +1838,165 @@ function kingPose(e, now) {
   return { x: x + shake, y: 0, z, A: K.M.mul(scaleY(sy), rotY(phi)), grip: [0, 0, 0], swordA: I3, slashing: false, phi, now, sdf: kingSDF, weapon: [], weaponR: 0 };
 }
 function kingSDF([x, y, z]) { return Math.max(Math.abs(x) - 0.62, Math.abs(z) - 0.6, Math.abs(y - KING_TOP / 2) - KING_TOP / 2); }
+// ---- the napoleonics ----
+// e.face: the way it looks (it turns there from e.turnFrom); e.aim: the way it dashes, rolls or shoots; e.line: the squares its danger marks show
+const phiTo = (e, sq) => phiOf([sq[0] - e.sq[0], sq[1] - e.sq[1]]);
+function napDo(e, mode, now, more = {}) {
+  const face = more.face ?? e.face, f = facingVec(face);
+  Object.assign(e, { mode, t0: now, turnFrom: e.face, line: null, ...more, face, dir: Math.abs(f[0]) > Math.abs(f[1]) + 1e-6 ? [Math.sign(f[0]), 0] : [0, Math.sign(f[1])] });
+}
+function napWakes(e, now) { napDo(e, 'reveal', now, { face: same(state.sq, e.sq) ? e.face : phiTo(e, state.sq) }); }
+const napSwingLength = e => { const b = NAP_BLADE[e.type]; return napWind(e) + b.slash + b.recover; };
+const napWind = e => (e.type === 'ranger' ? RANGER_WIND : QM_WIND) * tellK(e);
+// The squares a blade reaches from here, swung at the player: the ranger's just theirs, the saber's all those in its arc
+function napSwing(e, now) {
+  const face = phiTo(e, state.sq), line = e.type === 'ranger' ? [state.sq.slice()] : WAYS8.filter(d => Math.abs(wrapAngle(phiOf(d) - face)) < NAP_BLADE[e.type].arc + 0.1).map(d => [e.sq[0] + d[0], e.sq[1] + d[1]]);
+  napDo(e, 'swing', now, { face, line, side: Math.random() < 0.5 ? 1 : -1, struck: false, blocked: false, gap: SQ * Math.hypot(state.sq[0] - e.sq[0], state.sq[1] - e.sq[1]) });
+}
+// The ranger's dash: up to three squares along a row or column, to a square beside the player if it can (one straight beside them for
+// choice; already beside them it may stay), else to the one nearest them. Never through a piece or the player
+function rangerPlan(e) {
+  const busy = enemySquares(e), you = new Set(playerSquares()), far = q => Math.hypot(q[0] - state.sq[0], q[1] - state.sq[1]), all = [];
+  const score = q => { const c = cheb(q, state.sq); return c === 1 ? 20 - far(q) : -far(q); };
+  for (const d of WAYS8) {
+    if (d[0] && d[1]) continue;
+    for (let k = 1, path = []; k <= RANGER_DASH; k++) { const q = [e.sq[0] + k * d[0], e.sq[1] + k * d[1]]; if (!walkable(...q) || busy.has(sqKey(...q)) || you.has(sqKey(...q))) break; path = [...path, q]; all.push({ d, path, score: score(q) }); }
+  }
+  const stay = score(e.sq); if (stay > 0) all.push({ d: e.dir, path: [], score: stay });
+  const top = Math.max(...all.map(o => o.score));
+  return top > stay || stay > 0 ? anyOf(all.filter(o => o.score > top - 1e-6)) : null;
+}
+// The engineer's bomb: the way and how far it rolls so its blast covers the player; it stops short of anything in the way. As far from
+// himself as he can. Null when none would reach them
+function bombPlan(e) {
+  const busy = enemySquares(e), opts = [];
+  for (const d of WAYS8) for (let n = 1; n <= BOMB_ROLLS; n++) {
+    const q = [e.sq[0] + n * d[0], e.sq[1] + n * d[1]];
+    if (!walkable(...q) || busy.has(sqKey(...q)) || same(q, state.sq) || state.bombs.some(b => same(b.sq, q))) break;
+    if (cheb(q, state.sq) <= 1) opts.push({ d, n, score: 10 * n - Math.hypot(q[0] - state.sq[0], q[1] - state.sq[1]) });
+  }
+  const top = Math.max(...opts.map(o => o.score));
+  return anyOf(opts.filter(o => o.score > top - 1e-6));
+}
+// The quartermaster's shot from square sq: the way, if the player stands on a clear row, column or diagonal within the pistol's range
+function pistolLine(e, sq, busy = enemySquares(e)) {
+  const v = [state.sq[0] - sq[0], state.sq[1] - sq[1]], n = cheb(state.sq, sq);
+  if (n < 2 || n > PISTOL_RANGE || v[0] && v[1] && Math.abs(v[0]) !== Math.abs(v[1])) return null;
+  const d = [Math.sign(v[0]), Math.sign(v[1])];
+  for (let k = 1; k < n; k++) { const q = [sq[0] + k * d[0], sq[1] + k * d[1]]; if (!boltPasses(...q) || busy.has(sqKey(...q))) return null; }
+  return d;
+}
+function pistolSquares(sq, d) { const out = []; for (let k = 1; k <= PISTOL_RANGE; k++) { const q = [sq[0] + k * d[0], sq[1] + k * d[1]]; if (!boltPasses(...q)) break; out.push(q); } return out; }
+function napHop(e, d, now) { napDo(e, 'hop', now, { mv: d, slow: slowOff(e, now), face: phiOf(d) }); }
+const napOpen = e => { const busy = occupied(); return WAYS8.filter(d => { const q = [e.sq[0] + d[0], e.sq[1] + d[1]]; return walkable(...q) && !busy.has(sqKey(...q)); }); };
+function stepNap(e, now) {
+  if (e.mode === 'off' || e.mode === 'dying') return false;
+  const u = now - e.t0, held = introActive(now) || SANDBOX_ON && tune.freeze, over = state.dead || state.phase === 'won';
+  if (e.mode === 'drop') { Object.assign(e, { face: phiOf(e.dir), turnFrom: phiOf(e.dir), blocked: false, line: null, nextBomb: 0, reload: 0 }); if (u >= 0.75) napDo(e, 'cloaked', now); return true; }
+  if (e.mode === 'cloaked') { if (!held && !over && cheb(state.sq, e.sq) <= NAP_WAKE) napWakes(e, now); return true; }
+  if (e.mode === 'reveal') { if (u >= NAP_REVEAL) napDo(e, 'idle', now, { rested: now, wait: 0 }); return true; }
+  if (e.mode === 'hop') { if (u >= hopLength(e)) { e.sq = [e.sq[0] + e.mv[0], e.sq[1] + e.mv[1]]; napDo(e, 'idle', now, { wait: NAP_STEP * rand(0.7, 1.6) }); } return true; }
+  if (e.mode === 'swing') { if (u >= napSwingLength(e)) napDo(e, 'idle', now, { rested: Math.max(now, e.stunUntil ?? 0) + (e.type === 'ranger' ? RANGER_REST : QM_REST) * paceOf(e), wait: NAP_STEP }); return true; }
+  if (e.mode === 'rangerTell' && u >= RANGER_TELL * tellK(e)) {   // the dash it crouched for, or as much of it as is still clear
+    const busy = enemySquares(e), you = new Set(playerSquares()), k = e.plan.findIndex(q => !walkable(...q) || busy.has(sqKey(...q)) || you.has(sqKey(...q))), path = k < 0 ? e.plan : e.plan.slice(0, k);
+    if (path.length) napDo(e, 'dart', now, { path, line: e.line, face: phiOf(e.aim) }); else rangerLands(e, now);
+    return true;
+  }
+  if (e.mode === 'dart') { if (u >= e.path.length * RANGER_SQ) { e.sq = e.path[e.path.length - 1].slice(); e.minor = e.aim; if (same(state.sq, e.sq)) displacePlayer(e, now); rangerLands(e, now); } return true; }
+  if (e.mode === 'lob') { if (u >= ENGINEER_TELL * tellK(e)) { rollBomb(e, now); napDo(e, 'idle', now, { wait: NAP_STEP }); } return true; }
+  if (e.mode === 'level') { if (u >= QM_TELL * tellK(e)) { fireBullet(e, now); napDo(e, 'idle', now, { reload: now + QM_RELOAD * paceOf(e), wait: NAP_STEP, firedAt: now }); } return true; }
+  if (e.mode !== 'idle') return true;
+  if (now < (e.stunUntil ?? 0) || held) { e.t0 = now; return true; }
+  if (over || now < (e.rested ?? 0)) return true;
+  if (e.type === 'ranger') {
+    const o = rangerPlan(e);
+    if (!o) e.rested = now + 0.3;
+    else if (!o.path.length) napSwing(e, now);
+    else napDo(e, 'rangerTell', now, { plan: o.path, aim: o.d, face: phiOf(o.d), line: [state.sq.slice()] });
+    return true;
+  }
+  if (e.type === 'engineer') {
+    const o = now >= e.nextBomb && freeBomb() !== undefined && bombPlan(e);
+    if (o) napDo(e, 'lob', now, { aim: o.d, roll: o.n, face: phiOf(o.d) });
+    else if (u >= e.wait * paceOf(e) / ESPEED) { const d = anyOf(napOpen(e)); if (d) napHop(e, d, now); else e.t0 = now; }
+    return true;
+  }
+  if (cheb(state.sq, e.sq) <= 1) { napSwing(e, now); return true; }   // beside the player: the saber
+  const d = pistolLine(e, e.sq);
+  if (d) { if (now >= e.reload) napDo(e, 'level', now, { aim: d, face: phiOf(d), line: pistolSquares(e.sq, d) }); else e.face = phiTo(e, state.sq), e.turnFrom = e.face; return true; }   // a clear shot: it holds its ground and reloads
+  if (u >= e.wait * paceOf(e) / ESPEED) {   // none: it steps to where it has one, or nearer the player
+    const busy = enemySquares(e), gap = q => Math.hypot(q[0] - state.sq[0], q[1] - state.sq[1]), ways = napOpen(e).map(w => { const q = [e.sq[0] + w[0], e.sq[1] + w[1]]; return { w, s: (pistolLine(e, q, busy) ? 100 : 0) - gap(q) }; }).sort((a, b) => b.s - a.s);
+    if (ways.length && (ways[0].s > 50 || -ways[0].s < gap(e.sq))) napHop(e, ways[0].w, now); else e.t0 = now;
+  }
+  return true;
+}
+function rangerLands(e, now) {
+  if (!state.dead && cheb(state.sq, e.sq) === 1) napSwing(e, now);
+  else napDo(e, 'idle', now, { rested: now + RANGER_REST / 2 * paceOf(e) });   // it fell short: a shorter rest, then it comes again
+}
+const freeSlot = (list, n) => { const used = new Set(list.map(a => a.k)); return [...Array(n).keys()].find(k => !used.has(k)); };
+const freeBomb = () => freeSlot(state.bombs, BOMB_SLOTS);
+function rollBomb(e, now) {
+  const k = freeBomb(), busy = enemySquares(e); let n = 0;
+  while (n < e.roll) { const q = [e.sq[0] + (n + 1) * e.aim[0], e.sq[1] + (n + 1) * e.aim[1]]; if (!walkable(...q) || busy.has(sqKey(...q)) || same(q, state.sq)) break; n++; }
+  if (k === undefined || !n) { e.nextBomb = now + 0.5; return; }   // someone stepped in the way
+  state.bombs.push({ k, from: e.sq.slice(), d: e.aim, n, sq: [e.sq[0] + n * e.aim[0], e.sq[1] + n * e.aim[1]], t0: now, goes: now + n * BOMB_SQ + BOMB_FUSE, boom: null, steel: !!e.steel });
+  e.nextBomb = now + ENGINEER_EVERY * paceOf(e);
+}
+const bombSquares = b => [[0, 0], ...WAYS8].map(d => [b.sq[0] + d[0], b.sq[1] + d[1]]);
+// Bombs whose time is up go off: 1 damage to whoever is over the nine squares, but one dashing or in i-frames, an engineer (PLACEHOLDER: as the
+// rook with its oil) or a king. Being in mid-hop is no help. No parry
+function stepBombs(now, stage, rig) {
+  state.bombs = state.bombs.filter(b => b.boom === null || now - b.boom < BOOM);
+  for (const b of state.bombs) {
+    if (b.boom !== null || now < b.goes) continue;
+    b.boom = now; juice('boom');
+    const [bx, bz] = toRender(b.sq), under = p => cheb([Math.round(p.x / SQ + state.origin[0]), Math.round(p.z / SQ + state.origin[1])], b.sq) <= 1;
+    for (const e of enemies) {
+      if (e.type === 'engineer' || e.type === 'king' || !LIVE.includes(e.mode) || e.mode === 'drop') continue;
+      const ep = enemyPose(e, now);
+      for (let n = 0; n < (b.steel ? STEEL.damage : 1) && LIVE.includes(e.mode) && under(ep); n++) hazardHit(e, norm([ep.x - bx, 0.001, ep.z - bz]), now, stage, rig);
+    }
+    if (state.dead || state.phase !== 'play') continue;
+    const p = pose(now);
+    if (!under(p) || dashing(now) || now - state.hurtAt < INVULN) continue;
+    const dir = norm([p.x - bx, 0.001, p.z - bz]);
+    state.hurtAt = now; state.hp -= godMode() ? 0 : b.steel ? STEEL.damage : 1; juice('hurt'); showHp(); clearQueue(); state.staggerUntil = now + HIT_STAGGER;
+    if (state.hp > 0) { flash('Hit'); continue; }
+    killPlayerBy(null, 0, p, stage, now, { ...arrowCut([p.x, 0, p.z], p.phi, dir, now),
+      crumble: { p, band: 0, bands: 1, dir, hit: [p.x - dir[0] * 0.4, 0.4, p.z - dir[2] * 0.4], burst: { pieces: 14, speed: 3, life: 0.9 } } });
+  }
+}
+function fireBullet(e, now) {
+  const k = freeSlot(arrows.filter(a => a.bullet), BULLET_SLOTS);
+  if (k !== undefined) arrows.push({ k, bullet: true, flown: 0, sq: [e.sq[0] + 0.45 * e.aim[0], e.sq[1] + 0.45 * e.aim[1]], dir: e.aim.slice(), speed: QM_SPEED, reflected: false, t0: now, at: now, steel: !!e.steel });
+}
+// Where it is and how it holds itself. gun: how far the pistol is raised, 0 to 1; reveal: how far the reveal has run (0 cloaked, 1 done)
+function napPose(e, now) {
+  let [x, z] = toRender(e.sq), y = 0, pitch = 0, sweep = 0, lean = 0, slashing = false, sy = 1, gun = 0, hold = 0;
+  const u = Math.max(0, now - e.t0), face = e.face ?? phiOf(e.dir), phi = face - wrapAngle(face - (e.turnFrom ?? face)) * (1 - ease(Math.min(1, u / 0.15))), [fx, fz] = facingVec(phi);
+  let lift = null;
+  if (e.mode === 'drop') { if (u < 0.4) { const f = u / 0.4; y = 4 * (1 - f * f); } else sy = hopPose(0.7 + 0.3 * Math.min(1, (u - 0.4) / 0.35)).sy; }
+  else if (e.mode === 'hop') { const h = hopPose(Math.min(1, u / hopLength(e))); x += e.mv[0] * SQ * h.along; z += e.mv[1] * SQ * h.along; y = h.y; lift = hopMatrix(h, norm([e.mv[0], 0, e.mv[1]]).filter((_, i) => i !== 1)); }
+  else if (e.mode === 'rangerTell') { const w = ease(Math.min(1, u / (RANGER_TELL * tellK(e)))); sy = 1 - 0.14 * w; pitch = 0.22 * w; lean = -0.5 * w; }
+  else if (e.mode === 'dart') { const k = Math.min(e.path.length, u / RANGER_SQ); x += e.aim[0] * SQ * k; z += e.aim[1] * SQ * k; pitch = 0.38; sy = 0.92; lean = 0.6; }
+  else if (e.mode === 'swing') {
+    const b = NAP_BLADE[e.type], W = napWind(e), s0 = e.side * b.arc, flat = Math.PI / 2, go = Math.max(0, e.gap - b.near); let l = 0;
+    if (u < W) { const w = ease(u / W); sweep = s0 * w; lean = flat * w + 0.04 * Math.sin(u * 45) * w; sy = 1 - 0.07 * w; hold = w; l = u < 0.5 * W ? -0.08 * w : -0.08 * w + (go + 0.08) * ease((u / W - 0.5) / 0.5); }   // it closes in before the blade comes round, so the arc reaches only the square it is meant for
+    else if (u < W + b.slash) { const f = (u - W) / b.slash; sweep = s0 * (1 - 2 * f); lean = flat; hold = 1; slashing = !e.blocked; pitch = 0.12; l = go; }
+    else { const w = ease(Math.min(1, (u - W - b.slash) / b.recover)); sweep = -s0 * (1 - w); lean = flat * (1 - w); l = go * (1 - w); hold = 1 - w; }
+    x += fx * l; z += fz * l;
+    if (e.blocked) { const j = Math.sin(Math.PI * Math.min(1, (now - e.blockedAt) / 0.45)); lean *= 1 - 0.7 * j; pitch -= 0.4 * j; }
+  }
+  else if (e.mode === 'lob') { const w = Math.min(1, u / (ENGINEER_TELL * tellK(e))); pitch = w < 0.7 ? -0.2 * ease(w / 0.7) : -0.2 + 0.5 * ease((w - 0.7) / 0.3); sy = 1 - 0.06 * w; }
+  else if (e.mode === 'level') { gun = ease(Math.min(1, u / (0.5 * QM_TELL * tellK(e)))); pitch = -0.04 * gun; }
+  const shot = now - (e.firedAt ?? -9);
+  if (shot >= 0 && shot < 0.35 && e.mode === 'idle') { gun = 1 - ease(shot / 0.35); pitch -= 0.16 * Math.sin(Math.PI * Math.min(1, shot / 0.25)); }
+  const fl = now - (e.flinchAt ?? -9), roll = fl >= 0 && fl < FLINCH ? 0.2 * Math.sin(Math.PI * fl / FLINCH) : 0, base = K.M.mul(scaleY(sy), rotY(phi));
+  const A = K.M.mul(K.M.rot([fx, 0, fz], roll), K.M.mul(K.M.rot([-fz, 0, fx], -pitch), lift ? K.M.mul(lift, base) : base));
+  return { x, y, z, A, grip: mv(rotY(sweep), HANDOF(e).map((v, i) => v + (NAP_HOLD[i] - v) * hold)), swordA: K.M.mul(rotY(sweep), K.M.rot([1, 0, 0], -lean)), slashing, phi, now, gun, reveal: e.mode === 'drop' || e.mode === 'cloaked' ? 0 : e.mode === 'reveal' ? Math.min(1, u / NAP_REVEAL) : 1,
+    sdf: pawnSDF, weapon: NAP_BLADE[e.type]?.ts ?? [], weaponR: BLADE_R };
+}
 function stepEnemies(now) {
   for (const e of enemies) {
     if (e.mode === 'seal') { stepSeal(e, now); continue; }
@@ -1803,6 +2005,7 @@ function stepEnemies(now) {
     if (e.type === 'bishop' && stepBishop(e, now)) continue;
     if (e.type === 'rook' && stepRook(e, now)) continue;
     if (e.type === 'queen' && stepQueen(e, now)) continue;
+    if (isNap(e.type) && stepNap(e, now)) continue;
 
     if (e.mode === 'off' && e.def?.after && state.phase === 'play' && state.taken >= e.def.after) dropIn(e, now);
     if (e.mode === 'draw' && now - e.t0 >= ARCHER_DRAW * tellK(e)) {   // the arrow leaves the string
@@ -1881,7 +2084,7 @@ function stepEnemies(now) {
 const arrows = [];
 window.__arrows = arrows; // for tests
 function fireArrow(e, now) {
-  const mine = arrows.filter(a => !a.bolt), used = new Set(mine.map(a => a.k));
+  const mine = arrows.filter(a => !a.bolt && !a.bullet), used = new Set(mine.map(a => a.k));
   let k = [...Array(ARROWS).keys()].find(k => !used.has(k));
   if (k === undefined) { k = mine[0].k; arrows.splice(arrows.indexOf(mine[0]), 1); }   // all in flight: the oldest goes
   arrows.push({ k, sq: [e.sq[0] + 0.45 * e.dir[0], e.sq[1] + 0.45 * e.dir[1]], dir: e.dir.slice(), speed: ARROW_SPEED, reflected: false, t0: now, at: now, steel: !!e.steel });
@@ -1892,28 +2095,29 @@ function arrowBlade(a, now) {
   const [x, z] = toRender([a.sq[0] + a.dir[0] * a.speed * (now - a.at), a.sq[1] + a.dir[1] * a.speed * (now - a.at)]);
   return { x, y: ARROW_Y, z, A: I3, grip: [0, 0, 0], swordA: K.M.rot([a.dir[1], 0, -a.dir[0]], Math.PI / 2), now };
 }
-const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), -ART.ARROW.tip);
-const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap', 'boltTell', 'mirageTell', 'mirage', 'slideTell', 'slide', 'queenTell', 'lunge', 'poise', 'flee', 'sleep', 'fistTell', 'fist'];
+const arrowTip = (a, now) => bladePoint(arrowBlade(a, now), a.bullet ? 0 : -ART.ARROW.tip);
+const LIVE = ['idle', 'hop', 'drop', 'swing', 'turn', 'draw', 'aim', 'charge', 'recover', 'tell', 'jump', 'ktell', 'leap', 'boltTell', 'mirageTell', 'mirage', 'slideTell', 'slide', 'queenTell', 'lunge', 'poise', 'flee', 'sleep', 'fistTell', 'fist', 'cloaked', 'reveal', 'rangerTell', 'dart', 'lob', 'level'];
 // Fly each arrow from prevNow to now in sub-steps: off the board it is gone; an archer's arrow meets the player's
 // shield (a parry sends it back the way the player faces after the parry, twice as fast) or the player (1 damage);
 // a parried arrow cuts down the first enemy it meets.
 function stepArrows(prevNow, now, stage, rig) {
-  const STEPS = 4;
   for (const a of [...arrows]) {
+    const STEPS = a.bullet ? stepsFor(now - prevNow) : 4;   // (a bullet is quick enough to skip through a shield)
     for (let s = 1; s <= STEPS; s++) {
       const t0 = prevNow + (now - prevNow) * (s - 1) / STEPS, tm = prevNow + (now - prevNow) * s / STEPS;
       a.at = t0;
       const tip = arrowTip(a, tm);
       a.sq = [a.sq[0] + a.dir[0] * a.speed * (tm - t0), a.sq[1] + a.dir[1] * a.speed * (tm - t0)];
       a.at = tm;
+      if (a.bullet && (a.flown += a.speed * (tm - t0)) > PISTOL_RANGE + 0.05) { arrows.splice(arrows.indexOf(a), 1); break; }   // spent (it left the barrel 0.45 out, so this is just past the middle of the last square)
       const rx = Math.round(a.sq[0]), rz = Math.round(a.sq[1]);   // off the board it is gone (it flies over a pit); a wall or box stops it
       if ((!inBoard(rx, rz) && !LV.pitSet?.has(sqKey(rx, rz))) || solid(rx, rz)) { arrows.splice(arrows.indexOf(a), 1); break; }
       if (!a.reflected) {
         if (state.dead || state.phase === 'won') continue;
         const p = pose(tm);
-        if (p.parrying && touchesShield(p, tip, ART.ARROW.r)) {
+        if (p.parrying && touchesShield(p, tip, a.bullet ? BULLET_PARRY : ART.ARROW.r)) {
           const act = state.act;
-          a.dir = a.bolt ? [-a.dir[0], -a.dir[1]] : facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
+          a.flown = 0; a.dir = a.bolt || a.bullet ? [-a.dir[0], -a.dir[1]] : facingDir(state.phi + (act ? act.side * (act.q || 1) * Math.PI / 2 : 0));
           a.speed *= 2; a.reflected = true; flash('Parried'); juice('parry'); parryBurst(p);
           continue;
         }
@@ -2203,7 +2407,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
   bishopAttack: 0,
   rookBurst: ROOK_BURST, rookGap: ROOK_GAP, rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
-  queenPause: QUEEN_PAUSE, kingEvery: KING_EVERY, kingCap: KING_CAP, kingSeal: KING_SEAL, kingStep: KING_STEP, kingSeek: KING_SEEK, kingTell: KING_TELL, kingRest: KING_REST, kingDamage: KING_DAMAGE, kingPush: KING_PUSH, kingLast: KING_LAST, captainStep: CAPTAIN_STEP, captainWheels: CAPTAIN_WHEELS,
+  queenPause: QUEEN_PAUSE, kingEvery: KING_EVERY, kingCap: KING_CAP, kingSeal: KING_SEAL, kingStep: KING_STEP, kingSeek: KING_SEEK, kingTell: KING_TELL, kingRest: KING_REST, kingDamage: KING_DAMAGE, kingPush: KING_PUSH, kingLast: KING_LAST, captainStep: CAPTAIN_STEP, captainWheels: CAPTAIN_WHEELS, napReveal: NAP_REVEAL, napStep: NAP_STEP, rangerTell: RANGER_TELL, rangerSq: RANGER_SQ, rangerWind: RANGER_WIND, rangerRest: RANGER_REST, engineerEvery: ENGINEER_EVERY, engineerTell: ENGINEER_TELL, bombFuse: BOMB_FUSE, qmTell: QM_TELL, qmSpeed: QM_SPEED, qmReload: QM_RELOAD, qmWind: QM_WIND, qmRest: QM_REST,
   queenTell: QUEEN_TELL, queenSq: QUEEN_SQ, queenWindup: QUEEN_WINDUP, queenRest: QUEEN_REST, queenFast: QUEEN_FAST,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
 const tune = { ...TUNE_DEFAULTS };
@@ -2256,6 +2460,8 @@ function applyTune() {
   BISHOP_PATTERN = t.bishopAttack;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
   QUEEN_PAUSE = t.queenPause; KING_EVERY = t.kingEvery / ESPEED; KING_CAP = t.kingCap; KING_SEAL = t.kingSeal; KING_STEP = t.kingStep / ESPEED; KING_SEEK = t.kingSeek; KING_TELL = t.kingTell * t.windup; KING_REST = t.kingRest; KING_DAMAGE = t.kingDamage; KING_PUSH = t.kingPush; KING_LAST = t.kingLast; CAPTAIN_STEP = t.captainStep; CAPTAIN_WHEELS = t.captainWheels;
+  NAP_REVEAL = t.napReveal; NAP_STEP = t.napStep; RANGER_TELL = t.rangerTell * t.windup; RANGER_SQ = t.rangerSq; RANGER_WIND = t.rangerWind * t.windup; RANGER_REST = t.rangerRest;
+  ENGINEER_EVERY = t.engineerEvery; ENGINEER_TELL = t.engineerTell * t.windup; BOMB_FUSE = t.bombFuse; QM_TELL = t.qmTell * t.windup; QM_SPEED = t.qmSpeed; QM_RELOAD = t.qmReload; QM_WIND = t.qmWind * t.windup; QM_REST = t.qmRest;
   QUEEN_TELL = t.queenTell * t.windup; QUEEN_SQ = t.queenSq; QUEEN_WINDUP = t.queenWindup * t.windup; QUEEN_REST = t.queenRest; QUEEN_FAST = t.queenFast;
   ROOK_BURST = t.rookBurst; ROOK_GAP = t.rookGap; ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
   ROOK_LOBS = t.rookLobs; ROOK_RADIUS = t.rookRadius; OIL_BURN = t.oilBurn; OIL_SLICK = t.oilSlick; OIL_SLOW = t.oilSlow;
@@ -2557,6 +2763,7 @@ function basePose(e, now) {
   if (e.type === 'queen') return queenPose(e, now);
   if (e.type === 'knight') return knightPose(e, now);
   if (e.type === 'bishop') return bishopPose(e, now);
+  if (isNap(e.type)) return napPose(e, now);
 
   let [x, z] = toRender(e.sq), y = 0;
   let phi0 = phiOf(e.dir);
@@ -2698,7 +2905,7 @@ function checkEnemyHits(prevNow, now, stage, rig) {
       if (!hit) continue;
       e.struck = true;
       if (tm - state.hurtAt < INVULN || dashing(tm)) break;
-      state.hurtAt = tm; state.hp -= godMode() ? 0 : (e.boss ? BRUTE_DAMAGE : 1) * dmgK(e); juice('hurt');
+      state.hurtAt = tm; state.hp -= godMode() ? 0 : (e.boss ? BRUTE_DAMAGE : e.type === 'quartermaster' ? SABER_DAMAGE : 1) * dmgK(e); juice('hurt');
       showHp(); clearQueue(); state.staggerUntil = tm + HIT_STAGGER;
       if (state.hp <= 0) killPlayer(e, ep, p, hit[0], stage, tm);
       else { flash('Hit'); if (e.boss) stunPlayer(tm, BRUTE_STUN); }
@@ -2991,7 +3198,8 @@ function wound(e, by, now) {
   if (e.type === 'king' && e.mode === 'sleep') { e.heartsHit = true; e.flinchAt = now; kingHit(e, now); return false; }   // the first hit only wakes him
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
-  if (e.hp > 0 && (e.steel || e.type === 'queen' || e.type === 'king' || e.type === 'captain') && now !== undefined) e.flinchAt = now;
+  if (e.hp > 0 && (e.steel || e.type === 'queen' || e.type === 'king' || e.type === 'captain' || isNap(e.type)) && now !== undefined) e.flinchAt = now;
+  if (e.mode === 'cloaked' && e.hp > 0 && now !== undefined) napWakes(e, now);   // PLACEHOLDER: a hit from afar wakes it too
   if (e.type === 'king' && e.hp > 0) kingHit(e, now);
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.type === 'knight' && e.hp > 0 && now !== undefined && e.mode !== 'leap') knightFlee(e, now);
@@ -3655,6 +3863,33 @@ function start() {
     }
   };
   // The queen's danger pips: all she sees; while she swings, the squares round her the blade sweeps (all but the one straight behind)
+  // A napoleonic's cloak, its scraps and dust as it is thrown off, and the quartermaster's pistol. The cloak whips up and out over 0.2 s
+  const drawNapFx = (e, now, rig) => {
+    const part = `e${e.i}`, live = LIVE.includes(e.mode), u = e.mode === 'reveal' ? now - e.t0 : e.mode === 'drop' || e.mode === 'cloaked' ? -1 : 9, dust = `napDust${e.i % NAP_DUST}`;
+    if (live && u < 0.2) { const ep = enemyPose(e, now), f = easeOut(Math.max(0, u / 0.2)); rig.set(part + 'cloak', K.M.mul(ep.A, uniform(1 + 0.3 * f)), NAP_REST(e.i, 0), [ep.x, ep.y + 0.5 * f, ep.z]); } else rig.set(part + 'cloak', ...HIDDEN);
+    const s = (u - 0.18) / 0.42, [x, z] = toRender(e.sq);
+    if (live && s >= 0 && s < 1) rig.set(part + 'scraps', K.M.mul(rotY(0.6 * s), uniform((1 + 0.6 * easeOut(s)) * (s > 0.7 ? (1 - s) / 0.3 : 1) + 0.001)), NAP_REST(e.i, 1), [x, 1.5 + 0.3 * s - 1.3 * s * s, z]); else rig.set(part + 'scraps', ...HIDDEN);
+    if (live && u >= 0 && u < 0.5) { state.napDust = { ...state.napDust, [dust]: e }; const f = u / 0.5; rig.set(dust, uniform((0.7 + 0.6 * f) * (f > 0.6 ? (1 - f) / 0.4 : 1) + 0.001), NAP_DUST_REST(e.i % NAP_DUST), [x, 0.1 * f, z]); }
+    else if (!state.napDust?.[dust] || state.napDust[dust] === e) rig.set(dust, ...HIDDEN);
+  };
+  // Bombs: rolling, then ticking, the fuse blinking faster to the end, with the nine squares marked; then the blast
+  const drawBombs = (now, rig) => {
+    const live = new Map(state.bombs.map(b => [b.k, b]));
+    for (let k = 0; k < BOMB_SLOTS; k++) {
+      const b = live.get(k), on = b && b.boom === null, part = `bomb${k}`;
+      if (!on) { rig.set(part, ...HIDDEN); rig.set(part + 'Fuse', ...HIDDEN); }
+      else {
+        const f = easeOut(Math.min(1, (now - b.t0) / (b.n * BOMB_SQ))), [x0, z0] = toRender(b.from), dist = b.n * SQ * Math.hypot(...b.d), h = NAPO.NAPO_SIZE.bomb, left = b.goes - now, tick = 1 - Math.min(1, Math.max(0, left / BOMB_FUSE));
+        const spin = 2 * Math.PI * Math.round(dist / (2 * Math.PI * h)) * f, swell = left < 0.3 ? 1 + 0.25 * (1 - left / 0.3) : 1;   // (whole turns, so it comes to rest with its fuse up)
+        rig.set(part, K.M.mul(K.M.rot([b.d[1], 0, -b.d[0]], spin), uniform(1.35 * swell)), BOMB_REST(k), [x0 + b.d[0] * b.n * SQ * f, 1.35 * h, z0 + b.d[1] * b.n * SQ * f]);
+        rig.child(part + 'Fuse', part, uniform(Math.sin(2 * Math.PI * (3 * tick * BOMB_FUSE + 4 * tick * tick * BOMB_FUSE)) > -0.2 ? 1.3 : 0.4), add(BOMB_REST(k), [0.03, 0.24, 0]), add(BOMB_REST(k), [0.03, 0.24, 0]));
+      }
+      const sqs = on && DANGER_MARKS && bombSquares(b);
+      for (let j = 0; j < 9; j++) { const q = sqs && sqs[j]; if (q && pipSquare(...q)) { const [x, z] = toRender(q); rig.set(`${part}p${j}`, I3, BOMB_PIP(k, j), [x, 0.007, z]); } else rig.set(`${part}p${j}`, ...HIDDEN); }
+      const v = b && b.boom !== null ? (now - b.boom) / BOOM : 1;
+      if (v >= 0 && v < 1) { const [x, z] = toRender(b.sq); rig.set(`boom${k}`, K.M.mul(rotY(k), uniform(v < 0.4 ? 0.6 + 0.4 * easeOut(v / 0.4) : 1 - 0.6 * ease((v - 0.4) / 0.6))), BOOM_REST(k), [x, 0.01, z]); } else rig.set(`boom${k}`, ...HIDDEN);
+    }
+  };
   const drawQueenPips = (e, now, rig) => {
     const swing = e.mode === 'swing', f = swing && facingVec(e.face);
     const show = !DANGER_MARKS || now < (e.stunUntil ?? 0) ? [] : ['idle', 'queenTell', 'poise'].includes(e.mode) ? queenSight(e)
@@ -3885,7 +4120,7 @@ function start() {
         if (n < 2) continue;
         if (e.heartsHit) { e.heartsHit = false; e.heartsAt = p.now; e.heartsLost = Math.max(0, e.hp); }
         const u = p.now - (e.heartsAt ?? -99), show = u >= 0 && u < HEARTS_SHOW && e.mode !== 'off';
-        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.4 : e.type === 'rook' ? ROOK_TOP + 0.45 : e.type === 'queen' ? QUEEN_TOP + 0.4 : e.type === 'king' ? KING_TOP + 0.3 : 1.85, ep.z]; }
+        if (show && LIVE.includes(e.mode)) { const ep = enemyPose(e, p.now); e.heartsPos = [ep.x, e.boss ? ART.BRUTE_H + 0.9 : e.type === 'knight' ? KNIGHT_TOP + 0.5 : e.type === 'bishop' ? BISHOP_TOP + 0.4 : e.type === 'rook' ? ROOK_TOP + 0.45 : e.type === 'queen' ? QUEEN_TOP + 0.4 : e.type === 'king' ? KING_TOP + 0.3 : isNap(e.type) ? NAPO.NAPO_TOP[e.type] + 0.35 : 1.85, ep.z]; }
         for (let k = 0; k < Math.max(n, maxHpOf(e.type) + (e.steel ? STEEL.hp : 0)); k++) {   // (a knight without a rider has fewer than its slot holds)
           const full = `e${e.i}heart${k}`, empty = full + 'x';
           if (k >= n || !show || !e.heartsPos) { rig.set(full, ...HIDDEN); rig.set(empty, ...HIDDEN); continue; }
@@ -3911,6 +4146,7 @@ function start() {
         // Danger marks follow the enemy across the board, once it has landed and until it dies; a knight's 8 squares
         // light up in its tell, and the rider's (on the side it strikes) in its thrust
         if (e.type === 'bishop') drawBishopFx(e, p.now, rig);
+        else if (isNap(e.type)) { drawPath(e, !stunned && ['rangerTell', 'dart', 'swing', 'level'].includes(e.mode) && !(e.mode === 'swing' && e.blocked), NAP_PIPS[e.type], rig); drawNapFx(e, p.now, rig); }
         else if (e.type === 'queen') { drawQueenPips(e, p.now, rig); drawQueenArc(e, p.now, rig); }
         else if (e.type === 'rook') {
           drawPath(e, e.mode === 'slide' || e.mode === 'slideTell', ROOK_MAX, rig);
@@ -3952,7 +4188,7 @@ function start() {
           e.cut = null; e.restore = false;
         }
         if (e.mode === 'off' || e.mode === 'seal') {
-          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [body + 'spearR', body + 'spearL'] : e.type === 'bishop' ? [body + 'prop'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
+          if (e.dirty) { for (const n of [body, cut, shadow, ...(armed ? [sword] : []), ...(archer ? [sword + 'StrTop', sword + 'StrBot'] : []), ...(e.type === 'knight' ? [body + 'spearR', body + 'spearL'] : e.type === 'bishop' ? [body + 'prop'] : e.type === 'quartermaster' ? [body + 'gun'] : [])]) rig.set(n, ...HIDDEN); e.dirty = false; }
           continue;
         }
         if (e.mode === 'dying') {
@@ -3962,6 +4198,7 @@ function start() {
           if (e.type === 'knight') { if (!e.mounted) { if (!riderOff(e, p.now, rig)) rig.set(sword, ...HIDDEN); } else rig.child(sword, body, I3, swordAt, swordAt); rig.set(body + 'spearR', ...HIDDEN); rig.set(body + 'spearL', ...HIDDEN); }
           else if (armed) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }
           if (e.type === 'bishop') { const g = add(EREST(e.i), BISHOP.STAFF.at); rig.child(body + 'prop', body, I3, g, g); }
+          if (e.type === 'quartermaster') { const g = add(EREST(e.i), NAPO.NAPO_GRIP.pistol); rig.child(body + 'gun', body, K.M.rot([1, 0, 0], NAP_GUN_REST), g, g); }
           rig.set(shadow, uniform(Math.max(0.001, 0.9 * d.shrink)), d.rest, d.basePos);
           continue;
         }
@@ -3976,7 +4213,9 @@ function start() {
             if (e.mounted && (ep.side ?? 1) === sd) rig.child(part, body, K.M.mul(ep.spearA, uniform(SPEAR_REACH / SPEAR_ART_REACH)), g, g); else rig.set(part, ...HIDDEN);
           }
         } else if (archer) { rig.child(sword, body, I3, swordAt, swordAt); strings(); }   // the bow stays in its hand
-        else if (armed) rig.child(sword, body, ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
+        else if (armed) rig.child(sword, body, NAP_BIG[e.type] ? K.M.mul(ep.swordA, uniform(NAP_BIG[e.type])) : ep.swordA, swordAt, add(EREST(e.i), ep.grip));   // child positions are in the parent's bake frame
+        if (e.type === 'quartermaster') { const g = NAPO.NAPO_GRIP.pistol, up = [-0.14, ARROW_Y - 0.07, -0.4]; rig.child(body + 'gun', body, K.M.mul(K.M.rot([1, 0, 0], NAP_GUN_REST * (1 - ep.gun)), uniform(1.25)), add(EREST(e.i), g), add(EREST(e.i), g.map((v, i) => v + (up[i] - v) * ep.gun))); }
+        if (isNap(e.type) && (e.mode === 'drop' || e.mode === 'cloaked')) for (const n of [body, ...(armed ? [sword] : []), ...(e.type === 'quartermaster' ? [body + 'gun'] : [])]) rig.set(n, ...HIDDEN);   // only the cloak shows
         rig.set(cut, ...HIDDEN);
         const s = e.type === 'checker' ? 0.85 * (1 - 0.6 * Math.min(1, (ep.y - CHECKER_FLOAT + CHECKER_BOB[0]) / 1.2))   // a floating checker's shadow: smaller, tighter as it rises
           : 1 - 0.6 * Math.min(1, ep.y / 2);
@@ -3997,7 +4236,7 @@ function start() {
         rig.set(`spike${k}`, I3, SPIKE_REST(k), [sx, -ART.SPIKE.h * (1 - lift), sz]);
       }
       // Arrows in flight, in the look they have now; the rest parked
-      const flying = new Map(arrows.filter(a => !a.bolt).map(a => [a.k, a])), bolts = new Map(arrows.filter(a => a.bolt).map(a => [a.k, a]));
+      const flying = new Map(arrows.filter(a => !a.bolt && !a.bullet).map(a => [a.k, a])), bolts = new Map(arrows.filter(a => a.bolt).map(a => [a.k, a]));
       // a bishop about to fire gathers its embers, growing: one for each shot of a spread, or one at the head of the levelled staff
       const burn = K.M.mul(K.M.rot([0, 0, 1], p.now * 9), uniform(1 + 0.12 * Math.sin(p.now * 47))), gather = [];
       for (const e of enemies) if (e.type === 'bishop' && e.mode === 'boltTell') {
@@ -4011,6 +4250,10 @@ function start() {
         else if (g && !r) { const [ax, az] = toRender(g.at); rig.set(part, K.M.mul(K.M.mul(rotY(phiOf(g.d)), burn), uniform(g.k)), rest, [ax, ARROW_Y, az]); }
         else rig.set(part, ...HIDDEN);
       } }
+      if (BOMB_SLOTS) drawBombs(p.now, rig);
+      if (BULLET_SLOTS) { const shots = new Map(arrows.filter(a => a.bullet).map(a => [a.k, a]));
+        for (let k = 0; k < BULLET_SLOTS; k++) { const a = shots.get(k); if (!a) { rig.set(`bullet${k}`, ...HIDDEN); continue; }
+          const [ax, az] = toRender([a.sq[0] + a.dir[0] * a.speed * (p.now - a.at), a.sq[1] + a.dir[1] * a.speed * (p.now - a.at)]); rig.set(`bullet${k}`, K.M.mul(rotY(phiOf(a.dir)), uniform(1.5)), BULLET_REST(k), [ax, ARROW_Y, az]); } }
       for (let k = 0; k < ARROW_SLOTS; k++) {
         const a = flying.get(k);
         for (const r of [false, true]) {
@@ -4083,17 +4326,17 @@ function start() {
     // makes the next rig.assign (a cut) swap in a new rig.M that the card's bones never see (every piece froze on screen)
     const has = n => rig.has(n) && rig.list[rig.part(n)];
     const owner = new Int16Array(N), rowsOf = enemies.map(() => []);
-    for (const e of enemies) for (const n of [`e${e.i}`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`]) {
+    for (const e of enemies) for (const n of [`e${e.i}`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}cloak`, `e${e.i}gun`]) {
       if (has(n)) for (const i of rig.list[rig.part(n)]) { owner[i] = e.i + 1; rowsOf[e.i].push(i); }
     }
     const turns = [0, 1, 2, 3].map(k => rotY(k * Math.PI / 2));
     // (the sun goes in as o.sun: passed flat, as it was until 2026-11-29, the probe had no sun, so all four tables came
     // out the same rest shading and an enemy's light turned with it)
-    const probe = K.light.system(stage, capture, [], { sun: { ...sun, parts: enemies.flatMap(e => [`e${e.i}`, `e${e.i}sword`]).filter(has) } });
+    const probe = K.light.system(stage, capture, [], { sun: { ...sun, parts: enemies.flatMap(e => [`e${e.i}`, `e${e.i}sword`, `e${e.i}cloak`, `e${e.i}gun`]).filter(has) } });
     const tables = turns.map(A => {
       for (const e of enemies) {
         rig.set(`e${e.i}`, A, EREST(e.i), EREST(e.i));
-        for (const n of [`e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`]) if (has(n)) rig.child(n, `e${e.i}`, I3, EREST(e.i), EREST(e.i));
+        for (const n of [`e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}cloak`, `e${e.i}gun`]) if (has(n)) rig.child(n, `e${e.i}`, I3, EREST(e.i), EREST(e.i));
       }
       rig.apply();
       probe.touch(); probe.update(0);
@@ -4133,10 +4376,12 @@ function start() {
   {
     const isChar = new Uint8Array(N);
     const names = ['pawn', 'pawncut', 'sword', 'shield'];
-    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}spearR`, `e${e.i}spearL`, `e${e.i}prop`, `e${e.i}eyes`, ...[0, 1].flatMap(h => [`e${e.i}hand${h}`, `e${e.i}fist${h}`]));
+    for (const e of enemies) names.push(`e${e.i}`, `e${e.i}cut`, `e${e.i}sword`, `e${e.i}swordStrTop`, `e${e.i}swordStrBot`, `e${e.i}spearR`, `e${e.i}spearL`, `e${e.i}prop`, `e${e.i}cloak`, `e${e.i}gun`, `e${e.i}scraps`, `e${e.i}eyes`, ...[0, 1].flatMap(h => [`e${e.i}hand${h}`, `e${e.i}fist${h}`]));
     for (let k = 0; k < BOLT_SLOTS; k++) names.push(shotPart(k, false), shotPart(k, true));
+    for (let k = 0; k < BOMB_SLOTS; k++) names.push(`bomb${k}`, `bomb${k}Fuse`);
+    for (let k = 0; k < BULLET_SLOTS; k++) names.push(`bullet${k}`);
     for (let k = 0; k < ARROW_SLOTS; k++) names.push(`arrow${k}`, `arrow${k}r`);
-    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n.startsWith('arrow') || n.startsWith('bolt') ? 1 : 2; }   // 2: shown through walls as a 50% checker: the player's and every enemy's (Jordan, 2026-11-30)
+    for (const n of names) { if (!rig.has(n)) continue; const id = rig.part(n); if (rig.list[id]) for (const i of rig.list[id]) isChar[i] = n.startsWith('arrow') || n.startsWith('bolt') || n.startsWith('bullet') || n.startsWith('bomb') ? 1 : 2; }   // 2: shown through walls as a 50% checker: the player's and every enemy's (Jordan, 2026-11-30)
     pass.setPieces(isChar);
   }
   // The board picture: rebuilt when the level, the zoom or the art grid's size changes (while the zoom eases, the
@@ -4305,7 +4550,7 @@ function start() {
   // Camera shake: ink-studio's camera impulses, sampled here and added to the camera target before it snaps to the
   // art grid, so the board picture and the live pieces shake together (the impulses' rotation is not used)
   const shakes = cameraImpulses.create({ maxImpulses: 64 });
-  const SHAKE = { kill: 0.09, parry: 0.16, clang: 0.06, hurt: 0.12, pulse: 0.2 };   // a parry's shake sells its hit-stop (Jordan: 0.06 went unnoticed)   // world units at strength 1 (an art pixel is about 0.04)
+  const SHAKE = { kill: 0.09, parry: 0.16, clang: 0.06, hurt: 0.12, pulse: 0.2, boom: 0.14 };   // a parry's shake sells its hit-stop (Jordan: 0.06 went unnoticed)   // world units at strength 1 (an art pixel is about 0.04)
   const feel = () => SANDBOX_ON ? tune : { hitstop: HITSTOP_DEFAULT, shake: SHAKE_DEFAULT };
   juice = kind => {
     if (kind === 'hurt') { state.fxShell = fxClock(); hudFx('hurt'); if (state.combo) state.combo.n = 0; }   // a hit breaks the chain
@@ -4340,6 +4585,7 @@ function start() {
     checkEnemyHits(prev ? prev.now : now, now, stage, rig);
     stepArrows(prev ? prev.now : now, now, stage, rig);
     if (state.beams.length) stepBeams(prev ? prev.now : now, now, stage, rig);
+    if (state.bombs.length) stepBombs(now, stage, rig);
     stepSpikes(now, stage);
     stepOil(prev ? prev.now : now, now, stage, rig);
     showBadges(now);

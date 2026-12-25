@@ -17,6 +17,8 @@ src = src.replace(/^import .*$/mg, '');
 const art = fs.readFileSync(root + '/web/level-art.js', 'utf8').replace(/^export /mg, '');
 const mob = fs.readFileSync(root + '/web/mob-art.js', 'utf8').replace(/^export /mg, '');
 src = `const MOB = (function () { ${mob}; return { SPEAR, CHECKER }; })();\n` + src;
+const napo = fs.readFileSync(root + '/web/napoleonic-art.js', 'utf8').replace(/^import .*$/mg, '').replace(/^export /mg, '');
+src = `const NAPO = (function () { ${napo}; return { NAPO_GRIP, NAPO_SIZE, NAPO_TOP }; })();\n` + src;
 src = `const ART = (function () { ${art}; return { LEVEL_PALETTE, bruteSDF, TABLE_Y, HAMMER, cellsFrom, ARROW, BOW, FIRE, BOX, SPIKE, WALL }; })();\n` + src;
 src = src.slice(0, src.indexOf('// ---------- HUD ----------'));
 const el = () => ({ textContent: '', hidden: true, addEventListener() {}, classList: { add() {}, remove() {} } });
