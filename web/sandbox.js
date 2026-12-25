@@ -50,6 +50,9 @@ export const LEVERS = [
     { key: 'checkerStun', label: 'Checker stun on you', min: 0, max: 1, step: 0.05, fmt: v => v.toFixed(2) + ' s' },
     { key: 'armorArc', label: 'Armored front, ± degrees', min: 20, max: 90, step: 5, fmt: v => '±' + v + '°' },
     { key: 'bruteStun', label: 'Brute stun on you', min: 0, max: 1.5, step: 0.05, fmt: v => v.toFixed(2) + ' s' }] },
+  { group: 'Captain', note: 'Placeholders. 2 HP, immune across its front 180°, follows you', items: [
+    { key: 'captainStep', label: 'Waits between steps and turns', min: 0.1, max: 2.5, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
+    { key: 'captainWheels', label: 'Turns on you when hit', kind: 'toggle' }] },
   { group: 'Bishop', note: 'Placeholders', items: [
     { key: 'bishopAttack', label: 'Attack', kind: 'choice', names: PATTERNS },
     { key: 'bishopRest', label: 'Rest between attacks', min: 0.2, max: 4, step: 0.1, fmt: v => v.toFixed(1) + ' s' },
@@ -111,7 +114,7 @@ export const LEVERS = [
     { key: 'perf', label: 'Perf readout', kind: 'toggle' }] }
 ];
 const SPAWNS = [['pawn', false, 'Pawn (march)'], ['pawn', true, 'Pawn (guard)'], ['archer', true, 'Archer'], ['brute', true, 'Brute'],
-  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['knight', true, 'Knight (boss)'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)'], ['king', true, 'King (boss)']];
+  ['spear', false, 'Spear (march)'], ['spear', true, 'Spear (guard)'], ['checker', false, 'Checker'], ['armored', false, 'Armored (march)'], ['armored', true, 'Armored (guard)'], ['captain', false, 'Captain'], ['knight', true, 'Knight (boss)'], ['bishop', true, 'Bishop (boss)'], ['rook', true, 'Rook (boss)'], ['queen', true, 'Queen (boss)'], ['king', true, 'King (boss)']];
 
 const CSS = `
 .sb-toggle { position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 180px); right: max(16px, env(safe-area-inset-right, 0px));

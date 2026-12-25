@@ -12,7 +12,9 @@ const frame = (at, F) => {
   const p = (r, u, d) => [at[0] + R[0] * r + F[0] * d, at[1] + u, at[2] + R[2] * r + F[2] * d];
   return { R, U, F, p, up: [R, U, [-F[0], 0, -F[2]]], fwd: [R, F, U] };
 };
-const IRON = { r: [37, 38, 39] }, GOLD = { r: [19, 20] }, DARK = { r: [12, 12] };   // the saved helm look only (Jordan: kept for a later idea)
+// The captain's helm accents (Jordan: accent colours are fine on the helmet): a red crest on a gold base, a gold brow band.
+// Fixed, so a steel captain keeps them.
+export const CAPTAIN_ACCENT = { crest: { r: [28, 29, 30] }, band: { r: [19, 20] } };
 export const tone = (ramp, a, b) => { const r = ramp.r, n = r.length - 1;
   return { r: r.slice(Math.round(a * n), Math.max(Math.round(a * n), Math.round(b * n)) + 1) }; };
 
@@ -26,7 +28,8 @@ export function sculptPawnBody(S, ramp, [x, y, z], tag, res = 0.04) {
 // Armored pawn, three looks. Call after the body is baked (S.bake()), then bake again: 'breast' carves with a
 // negative box, which must not touch the body.
 //  'tower':  THE ARMORED PAWN: a tall tower shield held in front, a lighter rim, boss and rivets, all in the mob's ramp
-//  'helm':   SAVED FOR LATER (Jordan): a closed iron helm (dark visor slit, gold crest) and a breastplate over the front half of the body
+//  'helm':   THE CAPTAIN PAWN (Jordan, 2026-12-25): a closed helm (dark visor slit, red crest, gold band) and a breastplate over the
+//            front half of the body, in the mob's ramp. Bakes the breastplate itself (it carves with a negative box)
 //  'shell':  no extra pieces: pass shellMaterial(ebony, at, F) as the body's material (front half painted iron, gold seam)
 export function sculptArmor(S, at, F, style, tag, ramp = { r: [12, 13, 14, 15, 16] }) {
   const f = frame(at, F);
@@ -38,16 +41,23 @@ export function sculptArmor(S, at, F, style, tag, ramp = { r: [12, 13, 14, 15, 1
       S.box(f.p(-0.08 + r, 0.56 + u, 0.5 + t + 0.008), [sw, sh, 0.01], rim, { res: 0.02, ax: f.up, tag });
     S.ball(f.p(-0.08, 0.6, 0.5 + t + 0.02), 0.07, stud, { res: 0.02, tag });   // boss
     for (const [r, u] of [[-0.2, 0.28], [0.04, 0.28], [-0.2, -0.28], [0.04, -0.28]]) S.ball(f.p(-0.08 + r, 0.56 + u, 0.5 + t + 0.015), 0.022, stud, { res: 0.015, tag });   // rivets
-  } else if (style === 'helm') {
+  } else if (style === 'helm') {   // the captain pawn (Jordan, 2026-12-25): helm and breastplate in the mob's ramp, accents on the helm only
+    const plate = tone(ramp, 0.3, 0.9), trim = tone(ramp, 0.75, 1), helm = tone(ramp, 0.4, 1), slit = tone(ramp, 0, 0);
+    // breastplate: a lathe a little outside the body from the waist to the collar, its back half carved away (baked
+    // on its own, so the carving can't touch the helm)
+    S.lathe(at, 0.8, t => pawnProfile(0.2 + t * 0.6) + 0.04, plate, { res: 0.03, tag });
+    S.lathe(f.p(0, 0.78, 0), 0.03, [pawnProfile(0.82) + 0.05, pawnProfile(0.82) + 0.05], trim, { res: 0.02, tag });   // collar rim
+    S.lathe(f.p(0, 0.16, 0), 0.03, [pawnProfile(0.2) + 0.05, pawnProfile(0.2) + 0.05], trim, { res: 0.02, tag });     // waist rim
+    S.box(f.p(0, 0.48, 0.3), [0.012, 0.28, 0.02], trim, { res: 0.014, ax: f.up, tag });                               // centre ridge
+    S.box(f.p(0, 0.5, -0.6), [0.8, 0.8, 0.6], plate, { neg: true, ax: f.up, tag });
+    S.bake();
     const hc = f.p(0, 2.55 * PK, 0);
-    S.ball(hc, 0.55 * PK + 0.04, IRON, { res: 0.03, tag });
-    S.box(f.p(0, 2.55 * PK + 0.02, 0.31), [0.15, 0.022, 0.02], DARK, { res: 0.015, ax: f.up, tag });          // visor slit
-    S.box(f.p(0, 2.55 * PK - 0.06, 0.305), [0.016, 0.06, 0.02], DARK, { res: 0.015, ax: f.up, tag });          // nasal
-    S.box(f.p(0, 2.55 * PK + 0.26, 0), [0.025, 0.05, 0.24], GOLD, { res: 0.02, ax: f.up, tag });               // crest
-    // breastplate: a lathe a little outside the body from the waist to the collar, back half carved away
-    S.lathe(at, 0.8, t => pawnProfile(0.2 + t * 0.6) + 0.04 + 0.0 * t, IRON, { res: 0.03, tag, ...{} });
-    S.lathe(f.p(0, 0.78, 0), 0.03, [pawnProfile(0.82) + 0.05, pawnProfile(0.82) + 0.05], GOLD, { res: 0.02, tag });
-    S.box(f.p(0, 0.5, -0.6), [0.8, 0.8, 0.6], IRON, { neg: true, ax: f.up, tag });
+    S.ball(hc, 0.55 * PK + 0.04, helm, { res: 0.03, tag });
+    S.lathe(f.p(0, 2.55 * PK - 0.05, 0), 0.035, [0.55 * PK + 0.045, 0.55 * PK + 0.045], CAPTAIN_ACCENT.band, { res: 0.016, tag });   // gold brow band
+    S.box(f.p(0, 2.55 * PK + 0.04, 0.31), [0.15, 0.022, 0.02], slit, { res: 0.015, ax: f.up, tag });          // visor slit
+    S.box(f.p(0, 2.55 * PK - 0.09, 0.305), [0.016, 0.06, 0.02], slit, { res: 0.015, ax: f.up, tag });         // nasal
+    S.box(f.p(0, 2.55 * PK + 0.29, -0.02), [0.03, 0.06, 0.26], CAPTAIN_ACCENT.crest, { res: 0.02, rd: 0.03, ax: f.up, tag });   // red crest
+    S.box(f.p(0, 2.55 * PK + 0.22, -0.02), [0.04, 0.02, 0.22], CAPTAIN_ACCENT.band, { res: 0.016, ax: f.up, tag });             // its gold base
   }
 }
 // The 'shell' look: the body's front half (within ~±60° of facing) painted iron with a gold seam where it meets ebony

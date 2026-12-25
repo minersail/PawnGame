@@ -206,8 +206,8 @@ LEVELS.push(Object.assign(fromMap('Long Live the King', Array.from({ length: 11 
   { wide: 1.6,   // PLACEHOLDER: the view, this many times the usual one: from the edge he throws you to, he would be off the screen
     summons: { pawn: 9, spear: 4, checker: 2, armored: 2, knight: 2, bishop: 2, rook: 2 } }));   // (spears: 2 of his own and the 2 knights' riders)
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
-  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1,
-    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1 } } }));
+  { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 3,
+    steel: { pawn: 4, archer: 3, brute: 1, spear: 4, checker: 3, armored: 3, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 2 } } }));
 // The new mobs in the levels (design thread, 2026-11-30; design/level-layouts): a pawn swapped for another type, extra
 // mobs [x, z, type, facing] (spears and checkers march; a swapped pawn keeps its guard or march), and the new kill count
 function recast(name, { swap = [], extra = [], kills }) {
@@ -255,7 +255,7 @@ let levelIndex = BOOT ?? 0;
 let LV = LEVELS[levelIndex];
 const EMPTY = false;   // tests (the node sims): an empty board, no enemies
 // The enemy pool: enough of each type for the level (the Sandbox: its spawn pool); pawns first, then archers, then the brute
-const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook', 'queen', 'king'];
+const TYPES = ['pawn', 'archer', 'brute', 'spear', 'checker', 'armored', 'knight', 'bishop', 'rook', 'queen', 'king', 'captain'];
 // (a knight's rider becomes a spear pawn once it is knocked off, so each knight brings one, steel with a steel knight).
 // Steel variants get slots of their own, baked in the steel ramp: POOL_STEEL[i] says which.
 const slotsFor = (L, type, steel) => L.pool ? (steel ? L.pool.steel?.[type] : L.pool[type]) ?? 0
@@ -376,7 +376,12 @@ const KING_SPIN = 0.5, KING_FIST_R = 0.26, KING_FIST_Y = 0.75;   // PLACEHOLDER:
 let KING_PUSH = 0.06;   // (P) seconds a square of being thrown; nothing can hurt the player on the way
 let KING_LAST = true;   // (P) his minions fall with him
 const RISE = 0.75, SEALS = KINGS ? 8 : 0, PULSE_N = 32, PULSE_LIFE = 0.7;   // seconds a minion takes to rise; seals burning at once; the pulse ring's pieces, and seconds it takes to cross the board
-const maxHpOf = type => type === 'king' ? KING_HP : type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
+// The captain (Jordan, 2026-12-25): an elite pawn in a helm and breastplate. 2 HP, immune to any blow from its front 180 degrees, and it
+// follows the player. (P): a placeholder with a Sandbox lever.
+const CAPTAIN_HP = 2;
+let CAPTAIN_STEP = 0.8;   // (P) seconds it waits between steps and turns
+let CAPTAIN_WHEELS = true;   // (P) a blow that lands makes it turn on the player at once, as the brute does
+const maxHpOf = type => type === 'captain' ? CAPTAIN_HP : type === 'king' ? KING_HP : type === 'queen' ? QUEEN_HP : type === 'brute' ? BRUTE_HP : type === 'knight' ? KNIGHT_HP : type === 'bishop' ? BISHOP_HP : type === 'rook' ? ROOK_HP : 1, maxHp = e => maxHpOf(e.type) + (e.steel ? STEEL.hp : 0);
 const heartsOf = (type, steel) => maxHpOf(type) + (steel ? STEEL_HEARTS : 0);
 const tellK = e => e?.steel ? STEEL.wind : 1, paceOf = e => e?.steel ? STEEL.move : 1, dmgK = e => e?.steel ? STEEL.damage : 1;
 const windupOf = e => ENEMY_WINDUP * tellK(e);   // an enemy's swing wind-up
@@ -586,7 +591,7 @@ const SPARK_LIFE = 0.14;
 // bounce onto the free squares round the kill (at most 2 a square); one on your square or next to it is pulled in;
 // left alone it blinks after CHIP_BLINK s and is gone at CHIP_FADE s. A level's chips are banked only when it is won;
 // the total is kept per browser. The look is a placeholder until the art thread's chip.
-let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, brute: 5, knight: 5, bishop: 5, rook: 5, queen: 5, king: 10 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
+let CHIP_DROP = { pawn: 1, spear: 1, archer: 1, checker: 1, armored: 2, captain: 3, brute: 5, knight: 5, bishop: 5, rook: 5, queen: 5, king: 10 }, CHECKER_CHIP_EVERY = 2;   // (P) a checker: every other one
 let CHIP_FADE = 10, CHIP_BLINK = 8;   // (P; Jordan, 2026-11-30: 10 s, blinking the last 2)
 // the magnet's reach, squares from the pawn's square to a chip (Jordan, 2026-11-30: 25% of the first one, which took
 // everything on the 8 squares round you, ~1.5): about its own square; and how far out a drop scatters
@@ -763,6 +768,7 @@ function bakeWorld() {
     else sculptPawn(S, rm, `e${i}`, false, EREST(i));
     S.bake();
     if (POOL[i] === 'armored') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'tower', `e${i}`, rm); S.bake(); }   // the tower shield moves with the body
+    if (POOL[i] === 'captain') { MOB.sculptArmor(S, EREST(i), [0, 0, -1], 'helm', `e${i}`, rm); S.bake(); }   // the art thread's helm and breastplate, in its own ramp
     if (POOL[i] === 'checker') continue;
     if (POOL[i] === 'spear') MOB.sculptSpear(S, EREST(i), [0, 0, -1], `e${i}sword`, { ramp: rm });   // upright; the rig lowers it about the grip
     else if (boss) ART.sculptWarhammer(S, add(EREST(i), HANDOF({ boss })), `e${i}sword`, 0.028, rm);
@@ -1689,6 +1695,18 @@ function seekDir(e) {
   if (!KING_SEEK || state.dead || d[0] * e.dir[0] + d[1] * e.dir[1] > 0 || !d[0] && !d[1]) return null;
   return Math.abs(d[0]) > Math.abs(d[1]) ? [Math.sign(d[0]), 0] : d[1] ? [0, Math.sign(d[1])] : null;
 }
+// The captain's next step after the player: along the longer way to them, or the other if that is blocked; it turns first if it must.
+// The player's own square counts as open, so it turns to face them when they are beside it
+function captainStep(e, now) {
+  const d = [state.sq[0] - e.sq[0], state.sq[1] - e.sq[1]], busy = enemySquares(e), ways = [[Math.sign(d[0]), 0], [0, Math.sign(d[1])]].filter(([a, b]) => a || b);
+  const gap = w => (w[0] ? Math.abs(d[0]) : Math.abs(d[1])) + (same(w, e.dir) ? 2.5 : 0);   // (it keeps its line a while, or it would turn at every step along a diagonal)
+  ways.sort((a, b) => gap(b) - gap(a));
+  const to = state.dead ? null : ways.find(w => { const q = [e.sq[0] + w[0], e.sq[1] + w[1]]; return same(q, state.sq) || walkable(...q) && !busy.has(sqKey(...q)); });
+  if (!to) Object.assign(e, { t0: now, wait: CAPTAIN_STEP / 2 });   // boxed in: it looks again soon
+  else if (!same(to, e.dir)) Object.assign(e, { mode: 'turn', t0: now, turnFrom: phiOf(e.dir), turnBy: wrapAngle(phiOf(to) - phiOf(e.dir)) || Math.PI, dir: to });
+  else if (!occupied().has(sqKey(e.sq[0] + to[0], e.sq[1] + to[1]))) Object.assign(e, { mode: 'hop', t0: now, mv: to.slice(), slow: slowOff(e, now) });
+  else e.t0 = now;
+}
 // A hit: the first wakes him, the others bring their wave; all of them set off the pulse
 function kingHit(e, now) {
   const woke = e.mode === 'sleep', wave = woke ? null : KING_WAVES[maxHp(e) - e.hp - 1];
@@ -1818,6 +1836,7 @@ function stepEnemies(now) {
       else Object.assign(e, { mode: 'swing', t0: now, side: enemySwingSide(e), struck: false, blocked: false });
       continue;
     }
+    if (e.mode === 'idle' && e.type === 'captain' && !e.def?.still) { if (now - e.t0 >= Math.min(e.wait, CAPTAIN_STEP / ESPEED) * paceOf(e)) captainStep(e, now); continue; }
     if (e.mode === 'idle' && e.def?.seek && !e.def.still && e.type !== 'checker') e.wait = Math.min(e.wait, KING_STEP);
     if (e.mode === 'idle' && e.def?.seek && !e.def.still && now - e.t0 >= e.wait * paceOf(e)) {   // a king's minion
       const to = seekDir(e);
@@ -1897,7 +1916,7 @@ function stepArrows(prevNow, now, stage, rig) {
         if (e) {
           arrows.splice(arrows.indexOf(a), 1);
           const ep = enemyPose(e, tm), dir = [a.dir[0], 0, a.dir[1]];
-          if (e.type === 'armored' && onArmor(ep, tip)) { clang(tm, tip, false); break; }   // the shield stops a parried arrow too
+          if (e.type === 'armored' && onArmor(ep, tip) || e.type === 'captain' && captainBlocks(ep, [-a.dir[0], -a.dir[1]], a.dir)) { clang(tm, tip, false); break; }   // the shield stops a parried arrow too
           if (!wound(e, a, tm)) break;   // the brute takes it and stands
           knockChunk({ rows: e.rows, owner: e, part: `e${e.i}`, A: ep.A, o: EREST(e.i), P: [ep.x, ep.y, ep.z], hit: tip, dir, r: CHUNK.r, now: tm });
           killEnemy(e, ep, null, 0, stage, rig, tm, null, arrowCut([ep.x, e.type === 'checker' ? ep.y : 0, ep.z], ep.phi, dir, tm));
@@ -2166,7 +2185,7 @@ const TUNE_DEFAULTS = { speed: 1, hop: 1, dash: 1, swing: 1, parry: 1, blend: BL
   bishopRest: BISHOP_REST, boltTell: BISHOP_BOLT_TELL, boltSpeed: BISHOP_BOLT_SPEED, mirageTell: BISHOP_DASH_TELL, mirageSq: BISHOP_DASH_SQ, mirageCooldown: BISHOP_DASH_COOLDOWN,
   bishopAttack: 0,
   rookBurst: ROOK_BURST, rookGap: ROOK_GAP, rookRest: ROOK_REST, rookTell: ROOK_TELL, rookSlide: ROOK_SLIDE_SQ, rookCharge: ROOK_CHARGE_SQ, rookLobs: ROOK_LOBS, rookRadius: ROOK_RADIUS, oilBurn: OIL_BURN, oilSlick: OIL_SLICK, oilSlow: OIL_SLOW,
-  queenPause: QUEEN_PAUSE, kingEvery: KING_EVERY, kingCap: KING_CAP, kingSeal: KING_SEAL, kingStep: KING_STEP, kingSeek: KING_SEEK, kingTell: KING_TELL, kingRest: KING_REST, kingDamage: KING_DAMAGE, kingPush: KING_PUSH, kingLast: KING_LAST,
+  queenPause: QUEEN_PAUSE, kingEvery: KING_EVERY, kingCap: KING_CAP, kingSeal: KING_SEAL, kingStep: KING_STEP, kingSeek: KING_SEEK, kingTell: KING_TELL, kingRest: KING_REST, kingDamage: KING_DAMAGE, kingPush: KING_PUSH, kingLast: KING_LAST, captainStep: CAPTAIN_STEP, captainWheels: CAPTAIN_WHEELS,
   queenTell: QUEEN_TELL, queenSq: QUEEN_SQ, queenWindup: QUEEN_WINDUP, queenRest: QUEEN_REST, queenFast: QUEEN_FAST,
   steelHp: STEEL.hp, steelMove: STEEL.move, steelWind: STEEL.wind };
 const tune = { ...TUNE_DEFAULTS };
@@ -2213,12 +2232,12 @@ function applyTune() {
   ENEMY_WINDUP = BASE.ENEMY_WINDUP * t.windup; BRUTE_WINDUP = BASE.BRUTE_WINDUP * t.windup; ARCHER_DRAW = BASE.ARCHER_DRAW * t.windup;
   ENEMY_SWING = ENEMY_WINDUP + ENEMY_SLASH; BRUTE_SWING = BRUTE_WINDUP + BRUTE_SLASH + BRUTE_RECOVER;
   ARROW_SPEED = t.arrowSpeed; STUN = t.stun + 0.1 * u.stun;
-  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute, queen: t.chipBrute, king: 2 * t.chipBrute });
+  Object.assign(CHIP_DROP, { pawn: t.chipPawn, spear: t.chipPawn, archer: t.chipPawn, checker: 1, armored: t.chipArmored, captain: t.chipArmored + 1, brute: t.chipBrute, knight: t.chipBrute, bishop: t.chipBrute, rook: t.chipBrute, queen: t.chipBrute, king: 2 * t.chipBrute });
   CHECKER_CHIP_EVERY = t.chipChecker; CHIP_FADE = t.chipFade + u.linger; CHIP_MAGNET = t.chipMagnet + 0.25 * u.magnet; CHIP_BLINK = Math.max(0, CHIP_FADE - 2);
   BISHOP_REST = t.bishopRest; BISHOP_BOLT_TELL = t.boltTell * t.windup; BISHOP_BOLT_SPEED = t.boltSpeed;
   BISHOP_PATTERN = t.bishopAttack;
   BISHOP_DASH_TELL = t.mirageTell * t.windup; BISHOP_DASH_SQ = t.mirageSq; BISHOP_DASH_COOLDOWN = t.mirageCooldown;
-  QUEEN_PAUSE = t.queenPause; KING_EVERY = t.kingEvery / ESPEED; KING_CAP = t.kingCap; KING_SEAL = t.kingSeal; KING_STEP = t.kingStep / ESPEED; KING_SEEK = t.kingSeek; KING_TELL = t.kingTell * t.windup; KING_REST = t.kingRest; KING_DAMAGE = t.kingDamage; KING_PUSH = t.kingPush; KING_LAST = t.kingLast;
+  QUEEN_PAUSE = t.queenPause; KING_EVERY = t.kingEvery / ESPEED; KING_CAP = t.kingCap; KING_SEAL = t.kingSeal; KING_STEP = t.kingStep / ESPEED; KING_SEEK = t.kingSeek; KING_TELL = t.kingTell * t.windup; KING_REST = t.kingRest; KING_DAMAGE = t.kingDamage; KING_PUSH = t.kingPush; KING_LAST = t.kingLast; CAPTAIN_STEP = t.captainStep; CAPTAIN_WHEELS = t.captainWheels;
   QUEEN_TELL = t.queenTell * t.windup; QUEEN_SQ = t.queenSq; QUEEN_WINDUP = t.queenWindup * t.windup; QUEEN_REST = t.queenRest; QUEEN_FAST = t.queenFast;
   ROOK_BURST = t.rookBurst; ROOK_GAP = t.rookGap; ROOK_REST = t.rookRest; ROOK_TELL = t.rookTell * t.windup; ROOK_SLIDE_SQ = t.rookSlide; ROOK_CHARGE_SQ = t.rookCharge;
   ROOK_LOBS = t.rookLobs; ROOK_RADIUS = t.rookRadius; OIL_BURN = t.oilBurn; OIL_SLICK = t.oilSlick; OIL_SLOW = t.oilSlow;
@@ -2631,7 +2650,7 @@ function checkHits(prev, cur, stage, rig) {
       const tm = !prev ? cur.now : prev.now + (cur.now - prev.now) * s / STEPS;
       const p = s === STEPS || !prev ? cur : pose(tm), ep = enemyPose(e, tm);
       const t = BLADE_TS.find(t => touchesPawn(ep, bladePoint(p, t)));
-      if (t !== undefined && state.act !== e.hitBy && e.type === 'armored' && onArmor(ep, bladePoint(p, t))) { e.hitBy = state.act; clang(tm, bladePoint(p, t)); break; }   // front: the shield takes it (no stun, PLACEHOLDER)
+      if (t !== undefined && state.act !== e.hitBy && (e.type === 'armored' && onArmor(ep, bladePoint(p, t)) || e.type === 'captain' && captainBlocks(ep, [p.x - ep.x, p.z - ep.z], bladeWay([p.x - ep.x, p.z - ep.z])))) { e.hitBy = state.act; clang(tm, bladePoint(p, t)); break; }   // front: the shield takes it (no stun, PLACEHOLDER)
       if (t !== undefined && state.act !== e.hitBy) { if (wound(e, state.act, tm)) killEnemy(e, ep, p, t, stage, rig, tm); else break; }
     }
   }
@@ -2803,6 +2822,14 @@ function onArmor(ep, q) {
   const v = [q[0] - ep.x, q[2] - ep.z], l = Math.hypot(...v) || 1, f = facingVec(ep.phi);
   return (v[0] * f[0] + v[1] * f[1]) / l > Math.cos(ARMOR_ARC * DEG);
 }
+// The captain's armor: a blow from someone in front of it is stopped, and one from behind lands. From directly beside it the blade's way
+// decides (Jordan): sweeping in from its rear angle lands, from its forward angle doesn't. from: the way to the attacker; way: the blade's
+function captainBlocks(ep, from, way) {
+  const f = facingVec(ep.phi), c = (from[0] * f[0] + from[1] * f[1]) / (Math.hypot(...from) || 1);
+  return c > 0.3 || c > -0.3 && way[0] * f[0] + way[1] * f[1] <= 1e-6;
+}
+// The way a swing carries the blade past a piece standing at -from: a left swing (side 1) goes anticlockwise, seen from above
+const bladeWay = from => { const k = state.act?.side ?? 1; return [-k * from[1], k * from[0]]; };
 // A blade (or a parried arrow) meeting the shield: no harm done, a spark where they meet, and a swing knocked back a little
 function clang(now, at, swing = true) {
   juice('clang');
@@ -2946,13 +2973,13 @@ function wound(e, by, now) {
   if (e.type === 'king' && e.mode === 'sleep') { e.heartsHit = true; e.flinchAt = now; kingHit(e, now); return false; }   // the first hit only wakes him
   e.hp = (e.hp ?? 1) - 1;
   if (maxHp(e) > 1) e.heartsHit = true;
-  if (e.hp > 0 && (e.steel || e.type === 'queen' || e.type === 'king') && now !== undefined) e.flinchAt = now;
+  if (e.hp > 0 && (e.steel || e.type === 'queen' || e.type === 'king' || e.type === 'captain') && now !== undefined) e.flinchAt = now;
   if (e.type === 'king' && e.hp > 0) kingHit(e, now);
   if (e.type === 'knight' && e.mounted && e.hp <= KNIGHT_HP - KNIGHT_UNSEAT && e.hp > 0 && now !== undefined) unseat(e, now);
   if (e.type === 'knight' && e.hp > 0 && now !== undefined && e.mode !== 'leap') knightFlee(e, now);
   if (e.type === 'rook' && e.hp > 0 && now !== undefined) rookErupts(e, now);   // PLACEHOLDER: the last hit doesn't erupt
   if (e.type === 'bishop' && e.hp > 0 && now !== undefined && e.mode !== 'mirage') bishopHit(e, now);
-  if (e.hp > 0 && e.boss && now !== undefined) {
+  if (e.hp > 0 && (e.boss || e.type === 'captain' && CAPTAIN_WHEELS && e.mode !== 'hop' && e.mode !== 'drop') && now !== undefined) {
     const dx = state.sq[0] - e.sq[0], dz = state.sq[1] - e.sq[1];
     const to = Math.abs(dx) >= Math.abs(dz) ? [Math.sign(dx) || e.dir[0], 0] : [0, Math.sign(dz)];
     if (to[0] !== e.dir[0] || to[1] !== e.dir[1]) {

@@ -197,6 +197,19 @@ run(`this.realKill = killEnemy; killEnemy = e => { e.mode = 'dying'; };`);
 const front = swingAt([6, 6], [0, -1]), back = swingAt([6, 4], [0, 1]);
 run(`killEnemy = realKill;`);
 check('armored: a hit on its front clangs off; from behind it dies', front !== 'dying' && back === 'dying', JSON.stringify({ front, back }));
+// ---- the captain (Jordan, 2026-12-25) ----
+const capHit = run(`(() => { const bad = []; let landed = 0, stopped = 0; CAPTAIN_WHEELS = false; for (const cd of [[0, 1], [1, 0], [0, -1], [-1, 0]]) for (const d of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) for (const q of [1, 2]) for (const f of [[0, 1], [1, 0], [0, -1], [-1, 0]]) for (const side of [1, -1]) {
+  const e = place('captain', [6, 5], cd, true); e.hp = 2; e.rested = 99; state.sq = [6 + d[0], 5 + d[1]]; state.phi = phiOf(f); state.act = { kind: 'swing', side, q, t0: 0 };
+  let prev = null; for (let t = 0; t <= SWING; t += 1 / 60) { const p = pose(t); checkHits(prev, p, null, null); prev = p; }
+  if (!e.hitBy) continue; const c = d[0] * cd[0] + d[1] * cd[1], left = d[0] * cd[1] - d[1] * cd[0] > 0;   // left: the player stands on its left; a left swing (side 1) turns anticlockwise, seen from above
+  const lands = c < 0 || c === 0 && (side > 0) === left; if (lands !== (e.hp === 1)) bad.push([cd, d, f, side, q, e.hp].join()); lands ? landed++ : stopped++; } CAPTAIN_WHEELS = true; return { bad, landed, stopped }; })()`);
+check('captain: every swing from its front half is stopped, every one from behind lands; from beside it, only those sweeping in from its rear; 2 HP', !capHit.bad.length && capHit.landed > 50 && capHit.stopped > 50 && run(`maxHpOf('captain')`) === 2, JSON.stringify(capHit).slice(0, 400));
+const capWheel = run(`(() => { const e = place('captain', [6, 5], [0, 1]); e.hp = 2; state.sq = [6, 4]; const a = wound(e, 'a', 0), m = e.mode, d = e.dir.join(); return [a, m, d, wound(e, 'b', 1)].join(); })()`);
+check('captain: hit from behind it turns on the player; the second hit kills', capWheel === 'false,turn,0,-1,true', capWheel);
+const capFollow = run(`(() => { let reach = 0, worst = 0; for (let r = 0; r < 60; r++) { const e = place('captain', [Math.floor(Math.random() * 14), Math.floor(Math.random() * 14)], [0, 1]); e.wait = 0; state.sq = [7, 7]; if (same(e.sq, state.sq)) { reach++; continue; } state.hp = 1e6; let at = null; runFor(e, 0, 25, t => { state.hp = 5; state.hurtAt = 1e9; if (at === null && cheb(e.sq, state.sq) <= 1) at = t; }); if (at !== null) reach++; worst = Math.max(worst, at ?? 99); } return { reach, worst }; })()`);
+check('captain: from anywhere on the board it reaches the player', capFollow.reach === 60, JSON.stringify(capFollow));
+const capCircle = run(`(() => { const e = place('captain', [6, 6], [0, 1]); e.rested = 99; state.sq = [6, 7]; const seen = []; for (const [k, q] of [[0, [7, 6]], [1, [6, 5]], [2, [5, 6]]]) { state.sq = q; runFor(e, k * 1.5, (k + 1) * 1.5); seen.push(e.dir.join()); } return seen.join(' ') + ' ' + e.sq; })()`);
+check('captain: it keeps turning to face a player who circles it', capCircle === '1,0 0,-1 -1,0 6,6', capCircle);
 // a floating checker sits at sword height: a plain swing into its square hits it, at the top and bottom of its bob
 const checkerSwing = (t0, sq = [6, 5]) => run(`(() => { const e = place('checker', ${JSON.stringify(sq)}, [0, 1]); e.wait = 99; e.t0 = ${t0};
   state.sq = [7, 5]; state.phi = phiOf([0, -1]); state.act = { kind: 'swing', side: 1, q: 1, t0: ${t0} };   // the sweep crosses the square to its left
