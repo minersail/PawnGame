@@ -146,6 +146,7 @@ function fromMap(name, map, kills, { guard = [], intro } = {}) {
     [...row].forEach((c, x) => {
       g += c === 'o' ? '.' : '#';
       if (c === 'o') L.pits.push([x, z]);
+      else if (c === ',') (L.mud ??= []).push([x, z]);   // marsh: a square that slows a hop off it
       else if (c === '#') L.walls.push([x, z]);
       else if (c === '=') { L.walls.push([x, z]); L.halfWalls.push([x, z]); }   // a half wall: lower, so it hides less; PLACEHOLDER: it blocks like a wall
       else if (c === 'x') L.boxes.push([x, z]);
@@ -212,18 +213,18 @@ LEVELS.push(Object.assign(fromMap('Long Live the King', Array.from({ length: 11 
 // cloak over three squares from the start, so they wake a few at a time. PLACEHOLDER: its name and layout
 LEVELS.push(Object.assign(fromMap('Still Waters', [
   '.....G......',
-  '..3......oo.',
-  '.....o...ooo',
-  '.oo..oo...o.',
-  '.ooo....2...',
-  '..o...1.....',
-  '.......oo..3',
-  '.2..o..ooo..',
-  '...ooo...o..',
-  '...oo.......',
-  '.........1..',
+  '..3.....,oo.',
+  '.....o,.,ooo',
+  '.oo,.oo,.,o.',
+  '.ooo,.,.2...',
+  '.,o,..1.....',
+  '......,oo,.3',
+  '.2.,o,,ooo,.',
+  '..,ooo,.,o,.',
+  '..,oo,...,..',
+  '...,,....1..',
   '.....@......'], 6,
-  { intro: ['Cloaked figures wait in the marsh. Come within two squares and they throw off their cloaks.', 'A dash carries you over one square of water. Bullets fly over it, but bombs do not roll across.'] }),
+  { intro: ['Cloaked figures wait in the marsh. Come within two squares and they throw off their cloaks.', 'A dash carries you over one square of water. Bullets fly over it, but bombs do not roll across.', 'Mud drags at every hop out of it, yours and theirs. A dash is as quick as ever.'] }),
   { marsh: true }));
 LEVELS.push(Object.assign(fromMap('Sandbox', Array.from({ length: 14 }, (_, z) => z === 12 ? '......@.......' : '..............'), 0),
   { goal: { sq: [-99, -99], kills: 0 }, sandbox: true, pool: { pawn: 9, archer: 9, brute: 3, spear: 9, checker: 9, armored: 9, knight: KNIGHT_ON ? 1 : 0, bishop: 1, rook: 1, queen: 1, king: 1, captain: 3, ranger: 3, engineer: 2, quartermaster: 2,
@@ -252,8 +253,7 @@ const keysOf = list => new Set(list.map(q => (q.sq ?? q).join(',')));
 for (const L of LEVELS) {
   L.walls ??= []; L.boxes ??= []; L.spikes ??= []; L.pits ??= [];
   L.wallSet = keysOf(L.walls); L.pitSet = keysOf(L.pits);
-  // Marsh squares: the wet ground along a pond's banks. Looks only: whether they slow anyone is Jordan's to say
-  if (L.marsh) L.marshSet = new Set(L.pits.flatMap(([x, z]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => (x + a) + ',' + (z + b))).filter(k => !L.pitSet.has(k)));
+  if (L.mud) L.marshSet = keysOf(L.mud);   // marsh squares: wet ground on parts of the ponds' banks (all of it would leave no dry way between them)
   L.cells = ART.cellsFrom(L.grid);
   L.has = new Set(L.cells.map(([x, z]) => x + ',' + z));
   L.w = Math.max(...L.grid.map(r => r.length)); L.h = L.grid.length;
@@ -532,7 +532,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 // ---------- bake ----------
 
 // STAND-IN marsh look, until the art thread's: green squares, and flat water with a few ripples in place of a pit
-const MARSH_LIGHT = { r: [32, 32, 33] }, MARSH_DARK = { r: [31, 31, 32] }, WET_LIGHT = MARSH_LIGHT, WET_DARK = MARSH_DARK;   // (the wet ones look the same until their art comes)
+const MARSH_LIGHT = { r: [32, 32, 33] }, MARSH_DARK = { r: [31, 31, 32] }, WET_LIGHT = { r: [26, 26, 27] }, WET_DARK = { r: [25, 25, 26] };   // (mud)
 const POND = { r: [34], em: true, rf: (x, y, z) => [Math.sin(x * 2.1 + 1.3 * Math.sin(z * 1.7)) + Math.sin(z * 9) > 1.55 ? 36 : Math.sin(x * 1.3 - z * 0.9) > 0.3 ? 35 : 34] };
 function bakeSquare(ramp, seed) { return bakeBox([0, -0.1, 0], [SQ / 2, 0.1, SQ / 2], bevelSquare(ramp), seed, -0.04, 0.07); }
 // Board bevel (art thread, Jordan's pick 2026-11-30): each square's top is painted, per splat, a touch lighter along its
@@ -1665,7 +1665,9 @@ const oilAge = (o, now) => now - o.t0;
 const oilBurns = (o, now) => oilAge(o, now) < OIL_BURN, oilSlick = (o, now) => !oilBurns(o, now) && oilAge(o, now) < OIL_BURN + OIL_SLICK;
 const STANDING = ['idle', 'swing', 'turn', 'draw', 'aim', 'recover', 'tell', 'ktell', 'boltTell', 'mirageTell', 'queenTell', 'poise', 'cloaked', 'reveal', 'rangerTell', 'lob', 'level'];   // modes with a piece on its square, not in the air or rushing
 // An enemy's hop off a slick square is slowed as the player's is (hopLength); PLACEHOLDER: charges, jumps and leaps aren't
-const slowOff = (e, now) => { const o = oilAt(e.sq); return o && oilSlick(o, now) ? OIL_SLOW : 1; };
+const MARSH_SLOW = 1.75;   // PLACEHOLDER: as slick oil. Marsh slows everyone's hops the way that does (Jordan)
+const slowAt = (sq, now) => { const o = oilAt(sq); return Math.max(o && oilSlick(o, now) ? OIL_SLOW : 1, LV.marshSet?.has(sqKey(...sq)) ? MARSH_SLOW : 1); };
+const slowOff = (e, now) => slowAt(e.sq, now);
 const oilAt = sq => state.oil?.find(o => same(o.sq, sq));
 function clearOil() { state.beams = []; state.bombs = []; state.oil = []; state.lobs = []; state.burn = 0; }
 function addOil(sq, now) {
@@ -2300,8 +2302,8 @@ function startHop(kind, now) {
   const through = [...Array(n - 1).keys()].some(k => solid(state.sq[0] + (k + 1) * dir[0], state.sq[1] + (k + 1) * dir[1]));
   if (!inBoard(lx, lz) || solid(lx, lz) || through || enemySquares().has(land) && !enemies.some(e => e.mode === 'seal' && same(e.sq, [lx, lz])) || lit) return false;
   state.act = { kind, dir, t0: now };
-  const oil = kind === 'hop' && oilAt(state.sq);
-  if (oil && oilSlick(oil, now)) state.act.slow = OIL_SLOW;   // PLACEHOLDER: only a hop off a slick square drags; a dash doesn't
+  const slow = kind === 'hop' ? slowAt(state.sq, now) : 1;
+  if (slow > 1) state.act.slow = slow;   // PLACEHOLDER: only a hop off a slick or marsh square drags; a dash doesn't
   if (kind === 'dash') spendStamina(now);
   return true;
 }

@@ -71,6 +71,7 @@ export const CARDS = {
   'Still Waters': [
     { icon: 'danger', label: 'Soldiers', text: 'Cloaked figures wait in the marsh. Come within two squares and they throw off their cloaks.' },
     { icon: 'pit', label: 'Ponds', text: 'A dash carries you over one square of water. Bullets fly over it, but bombs do not roll across.' },
+    { icon: 'hop', label: 'Mud', text: 'It drags at every hop out of it, yours and theirs. A dash is as quick as ever.' },
   ],
 };
 export function iconSVG(name, ink, accent, s = 4) {

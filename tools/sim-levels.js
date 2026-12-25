@@ -609,5 +609,12 @@ const marsh2 = run(`(() => { const e = enemies.find(e => e.type === 'quartermast
   e.sq = [1, 5]; state.sq = [4, 5]; g.sq = [11, 11]; const shot = pistolLine(e, e.sq)?.join(); Object.assign(state, { hp: 9, hurtAt: -9, act: null, phi: 0 }); arrows.length = 0; e.aim = [1, 0]; fireBullet(e, 0); let p = 0; for (let t = 0; t < 1; t += 1 / 30) { stepArrows(p, t, null, null); p = t; }
   const hit = state.hp; state.bombs = []; e.sq = [11, 0]; g.sq = [1, 5]; g.aim = [1, 0]; g.roll = 2; rollBomb(g, 0); return { shot, hit, bombs: state.bombs.length }; })()`);
 check('Still Waters: a bullet flies over a pond; a bomb does not roll across', marsh2.shot === '1,0' && marsh2.hit === 8 && marsh2.bombs === 0, JSON.stringify(marsh2));
+const mud = run(`(() => { use('Still Waters'); clearEnemies(); const L = LV, wet = [...L.marshSet], seen = new Set([L.start.sq.join()]), q = [L.start.sq];
+  while (q.length) { const [x, z] = q.shift(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = [x + a, z + b], k = n.join(); if (!seen.has(k) && L.has.has(k) && !L.marshSet.has(k)) { seen.add(k); q.push(n); } } }
+  const dry = [L.goal, ...L.enemies].every(e => seen.has(e.sq.join())), banks = wet.every(k => { const [x, z] = k.split(',').map(Number); return L.has.has(k) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => L.pitSet.has((x + a) + ',' + (z + b))); });
+  Object.assign(state, { dead: null, phase: 'play', oil: [] }); const go = (kind, sq) => { Object.assign(state, { act: null, stamina: 2, sq, phi: phiOf([0, 1]) }); return startHop(kind, 0) ? lengthOf(state.act) : null; };
+  const out = { n: wet.length, dry, banks, hop: go('hop', [2, 9]) / go('hop', [1, 9]), dash: go('dash', [2, 9]) / go('dash', [1, 9]) }; state.act = null;
+  const e = { type: 'engineer', sq: [2, 9] }; e.slow = slowOff(e, 0); out.foe = hopLength(e) / ENEMY_HOP; return out; })()`);
+check('Still Waters: a hop off marsh takes 1.75 times as long, for the player and enemies; a dash does not; the goal and every soldier can be reached dry', mud.dry && mud.banks && Math.abs(mud.hop - 1.75) < 1e-6 && mud.dash === 1 && mud.foe === 1.75, JSON.stringify(mud));
 console.log(fails ? `${fails} check(s) failed` : 'all checks passed');
 process.exit(fails ? 1 : 0);
