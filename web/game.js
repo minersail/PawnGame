@@ -15,6 +15,7 @@ import * as KINGART from './king-art.js';   // the king boss
 import * as NAPO from './napoleonic-art.js';   // the napoleonics (art thread)
 import * as MARSH from './marsh-art.js';   // marsh levels: their squares, ponds, bank and background (art thread)
 import { CARDS, iconSVG } from './intro-cards.js';
+import { BESTIARY } from './bestiary.js';
 import { badgeIcon, pipSVG } from './badge-art.js';   // the intro cards' tips and pixel icons (art thread)
 import * as MOB from './mob-art.js';   // the new mobs' sculpts (art thread): spear, checker, the armored pawn's tower shield
 import { createHaloPass } from './halo-pass.js';   // the art thread's screen-space halo (outline style D)
@@ -3494,7 +3495,35 @@ function renderLevelList() {
 let detail = null;
 const fmtTime = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function showLevelList() { detail = null; document.getElementById('level-list').hidden = false; document.getElementById('level-detail').hidden = true;
-  document.getElementById('menu-head').hidden = false; }
+  document.getElementById('menu-head').hidden = false; document.getElementById('bestiary').hidden = true; menuPanel.classList.remove('wide'); }
+// The bestiary (Jordan, 2026-12-25; a prototype): every enemy with its portrait, a line on what it does and its stats, on a page of the
+// level select. Its stats are the plain enemy's, before Hard's steel
+function bestiaryStats({ id, type = id, riderless }) {
+  const hits = { bishop: [[BISHOP_BOLT_DAMAGE, 'shot'], [BISHOP_DASH_DAMAGE, 'dash']], rook: [[ROOK_DAMAGE, 'charge'], [1, 'oil']], king: [[KING_DAMAGE]], brute: [[BRUTE_DAMAGE]], spear: [[SPEAR_DAMAGE]], checker: [[CHECKER_DAMAGE]],
+    knight: riderless ? [[KNIGHT_DAMAGE]] : [[KNIGHT_DAMAGE, 'leap'], [1, 'spear']], quartermaster: [[1, 'pistol'], [SABER_DAMAGE, 'saber']] }[type] ?? [[1]];
+  const home = LEVELS.findIndex(L => !L.sandbox && (riderless ? !!L.summons?.knight : L.enemies.some(e => e.type === type) || !!L.summons?.[type]));
+  return { hp: maxHp({ type, def: { riderless } }), hits, chips: type === 'checker' ? `1 per ${CHECKER_CHIP_EVERY}` : String(CHIP_DROP[type]), home };
+}
+const menuPanel = document.querySelector('#menu .panel');
+function showBestiary() {
+  detail = { bestiary: true };
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
+  const x = el('button', 'x', '✕'), head = el('div', 'menu-head'), title = el('h1', '', 'Bestiary');
+  x.type = 'button'; x.setAttribute('aria-label', 'Back to the levels'); x.addEventListener('click', showLevelList);
+  head.append(title, x);
+  const card = b => {
+    const s = bestiaryStats(b), row = el('div', 'beast'), body = el('div'), dl = el('dl');
+    const img = Object.assign(el('img'), { src: `bestiary/${b.id}.png`, alt: '', width: 96, height: 96 });
+    for (const [k, v] of [['HP', s.hp], ['Damage', s.hits.map(([n, how]) => how ? `${n} ${how}` : n).join(', ')], ['Chips', s.chips], ['First met', s.home < 0 ? 'Sandbox' : `Level ${s.home + 1}`]]) { const d = el('div'); d.append(el('dt', '', k), el('dd', '', String(v))); dl.append(d); }
+    body.append(el('h2', '', b.name), el('p', '', b.text), dl); row.append(img, body); return row;
+  };
+  const box = document.getElementById('bestiary');
+  box.replaceChildren(head, ...BESTIARY.flatMap(([group, list]) => { const g = el('div', 'beasts'); g.append(...list.map(card)); return [el('div', 'group', group), g]; }),
+    el('p', 'note', `On Hard, enemies are steel: ${STEEL.hp} more HP (the riderless knight gets none), ${STEEL.damage}× damage, ${STEEL_CHIPS}× chips.`));
+  document.getElementById('level-list').hidden = document.getElementById('menu-head').hidden = true; box.hidden = false; menuPanel.classList.add('wide'); menuPanel.scrollTop = 0;
+  x.focus({ preventScroll: true });
+}
+document.getElementById('menu-bestiary').addEventListener('click', showBestiary);
 // A level's page (Jordan, 2026-11-30; the art thread's layout, art/badges/bui.html): number tile, "Tutorial N of 4" and
 // the name; the Normal / Hard toggle (Hard locked until a Normal clear); that tier's badges in a 2×2 grid with "Earned" or
 // their bonus (Swift: its target too); best time, kills needed and best chips; Play.
