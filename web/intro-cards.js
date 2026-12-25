@@ -16,6 +16,7 @@ export const ICONS = {
   pit:    ['.........', '#########', '#.......#', '#.+++++.#', '#.+++++.#', '#.......#', '#########', '.........', '.........'],
   rook:   ['.##.#.##.', '.#######.', '..#+++#..', '..#####..', '..#####..', '..#####..', '.#######.', '#########', '.........'],
   oil:    ['....+....', '...++....', '...+++...', '..++#++..', '..+###+..', '...+#+...', '.........', '.#######.', '#########'],
+  king:   ['....#....', '...###...', '....#....', '.#.###.#.', '.#######.', '..#+#+#..', '..#####..', '.#######.', '#########'],
   queen:  ['#...#...#', '##.###.##', '#########', '.#######.', '..#+++#..', '...###...', '..#####..', '.#######.', '.........'],
   bishop: ['....#....', '...###...', '..##+#...', '..#+###..', '...###...', '...###...', '..#####..', '.#######.', '.........'],
   bolt:   ['.......##', '......###', '.....###.', '....###..', '...##....', '..+......', '.+.......', '+........', '.........'],
@@ -62,6 +63,10 @@ export const CARDS = {
   "Queen's Riposte": [
     { icon: 'queen', label: 'Queen', text: 'She sees along every row, column and diagonal until a piece blocks it. Come within a square of her sight and she flies past you, then swings.' },
     { icon: 'parry', label: 'Riposte', text: 'Parry her swing to stun her, then hit back while she recovers. She gets faster as she weakens.' },
+  ],
+  'Long Live the King': [
+    { icon: 'king', label: 'King', text: 'He sleeps until you strike him. Every hit throws you to the edge of the board and calls up something worse. Six bring him down.' },
+    { icon: 'danger', label: 'Fists', text: 'Stand beside him too long and his fists sweep all eight squares round him.' },
   ],
 };
 export function iconSVG(name, ink, accent, s = 4) {
